@@ -12,8 +12,8 @@
 // ==/UserScript==
 (() => {
 'use strict';
-// 0.7.1.0: Meu dia ganha "Pagamentos e contratos" (só leitura). Cards em Quente e Ag. Ass./PAG cruzados pelo cliente com contratos
-//   e faturas dos últimos 60 dias: contrato não assinado, aguardando pagamento, vencido, pago (encaminhar tarefa e marcar ganho),
+// 0.7.1.0: Meu dia ganha "Pagamentos e contratos" (só leitura). Cards em Quente e Ag. Ass./PAG cruzados pelo cliente com a leitura completa
+//   de faturas, contratos e clientes (venda atual = desde a criação do card): contrato não assinado, aguardando pagamento, vencido, pago (encaminhar tarefa e marcar ganho),
 //   com valor do card x contrato x faturas. Lê as mesmas listagens das páginas Faturas e Contratos e o GET /load do card. Nada é gravado.
 // 0.7.0.1: Perdido passa a ser marcado mesmo quando o CRM tira o card do Kanban logo após a perda (a faixa some junto).
 //   Conferência só de leitura: Central aberta no mesmo card e status ativo "Perdido".
@@ -2133,43 +2133,59 @@ function dayRender(){
  fill(u.resume,resume,x=>'Retomar em '+dm(x.until),'Nenhum retorno vencido.');
  try{payRender();}catch{/* seção de pagamentos ainda não montada */}
 }
-// 0.7.1.0: Pagamentos e contratos no Meu dia. Só leitura: as mesmas listagens que as páginas Faturas e Contratos fazem ao abrir
-// (POST /invoices/table e /contracts/table) e o GET /load do card para saber o cliente. Nada é gravado; nada vai para a memória local.
-const PAY_DAYS=60,PAY_MAX_CARDS=40;
-let payState={busy:false,p:'',at:'',err:'',items:null,note:''};const payClientCache=new Map();
+// 0.7.1.0: Pagamentos e contratos no Meu dia. Só leitura completa: as mesmas listagens que as páginas Faturas, Contratos e Clientes
+// fazem ao abrir (POST /invoices/table, /contracts/table e /clients/table, todas as páginas) e o GET /load do card para saber o cliente.
+// Nada é gravado; nada vai para a memória local (os dados ficam só na memória da aba até recarregar).
+const PAY_MAX_CARDS=60,PAY_PAGE=1000,PAY_BACK_DAYS=180;
+let payState={busy:false,p:'',at:'',err:'',items:null,note:'',sum:null,late:null};const payClientCache=new Map();
 const payNum=s=>{const m=String(s).match(/R\$\s*([\d.]+,\d{2})/);return m?+m[1].replace(/\./g,'').replace(',','.'):NaN;};
 const payDates=s=>(String(s).match(/\d{2}\/\d{2}\/\d{4}/g)||[]).map(t=>t.slice(6)+'-'+t.slice(3,5)+'-'+t.slice(0,2)); // sem matchAll: o CRM troca String.prototype.matchAll
 const payText=h=>norm(new DOMParser().parseFromString(String(h??''),'text/html').body.textContent);
 const payMoney=v=>Number.isFinite(v)?'R$ '+v.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2}):'—';
-async function payTable(path,ncols,len){
+async function payTablePage(path,ncols,start){
  const c=window.csrfData;if(!c?.token_name||!c.hash)throw Error('Token do CRM não encontrado. Recarregue a página.');
- const b=new URLSearchParams({draw:'1',start:'0',length:String(len),'search[value]':'','search[regex]':'false','order[0][column]':'0','order[0][dir]':'desc'});
+ const b=new URLSearchParams({draw:'1',start:String(start),length:String(PAY_PAGE),'search[value]':'','search[regex]':'false','order[0][column]':'0','order[0][dir]':'desc'});
  for(let i=0;i<ncols;i++){b.set(`columns[${i}][data]`,String(i));b.set(`columns[${i}][searchable]`,'true');b.set(`columns[${i}][orderable]`,'true');}
  b.set(c.token_name,c.hash);
  const r=await fetch('/admin/'+path,{method:'POST',body:b,credentials:'same-origin',headers:{'X-Requested-With':'XMLHttpRequest'}});
  if(!r.ok)throw Error('O CRM respondeu '+r.status+' ao ler '+path+'.');
  const j=await r.json(),rows=j?.aaData||j?.data;if(!Array.isArray(rows))throw Error('Resposta inesperada ao ler '+path+'.');
- return rows.map(row=>{const cells=Array.isArray(row)?row:Object.keys(row).filter(k=>/^\d+$/.test(k)).sort((a,b)=>a-b).map(k=>row[k]);return {html:cells.map(String).join(' '),cells:cells.map(payText)};});
+ return {total:+(j.iTotalDisplayRecords??j.recordsFiltered??j.iTotalRecords??rows.length)||rows.length,rows:rows.map(row=>{const cells=Array.isArray(row)?row:Object.keys(row).filter(k=>/^\d+$/.test(k)).sort((a,b)=>a-b).map(k=>row[k]);return {html:cells.map(String).join(' '),cells:cells.map(payText)};})};
+}
+// Leitura completa: página por página até o total que o próprio CRM informa (limite de segurança de 20 páginas).
+async function payTable(path,ncols,label){
+ const out=[];let total=Infinity;
+ for(let start=0,pg=0;start<total&&pg<20;start+=PAY_PAGE,pg++){payState.note='Lendo '+label+'… '+out.length+(Number.isFinite(total)?' de '+total:'');dayRender();
+  const r=await payTablePage(path,ncols,start);total=r.total;out.push(...r.rows);if(!r.rows.length)break;}
+ if(out.length<total)throw Error('Leitura de '+label+' incompleta ('+out.length+' de '+total+'). Nada foi mostrado.');
+ return out;
 }
 const payClientOf=html=>(String(html).match(/clients\/client\/(\d+)/)||[])[1]||'';
 async function payInvoices(){
- // Coluna 0 desc traz as mais novas primeiro (conferido no CRM em 12/12); 400 cobre bem mais que 60 dias.
- return (await payTable('invoices/table',10,400)).map(({html,cells})=>{
-  const ds=cells.flatMap(payDates),st=fold(cells.slice().reverse().find(t=>/^(pago|nao pago|vencido|parcialmente pago|cancelado|rascunho)$/.test(fold(t)))||''),pm=cells.join(' ').match(/Parcela\s*(\d+)\s*\/\s*(\d+)/i);
-  return {client:payClientOf(html),amount:payNum(cells.find(t=>/R\$/.test(t))||''),date:ds[0]||'',due:ds[ds.length-1]||'',status:st,parc:pm?[+pm[1],+pm[2]]:null};
+ return (await payTable('invoices/table',10,'faturas')).map(({html,cells})=>{
+  const ds=cells.flatMap(payDates),st=fold(cells.slice().reverse().find(t=>/^(pago|nao pago|vencido|parcialmente pago|cancelado|rascunho)$/.test(fold(t)))||'');
+  return {client:payClientOf(html),amount:payNum(cells.find(t=>/R\$/.test(t))||''),date:ds[0]||'',due:ds[ds.length-1]||'',status:st};
  }).filter(x=>x.client&&x.date&&Number.isFinite(x.amount));
 }
 async function payContracts(){
- return (await payTable('contracts/table',9,400)).map(({html,cells})=>{
+ return (await payTable('contracts/table',9,'contratos')).map(({html,cells})=>{
   const ds=cells.flatMap(payDates),sig=cells.find(t=>/^(nao )?assinado$/.test(fold(t)));
   return {id:id(cells[0]),client:payClientOf(html),value:payNum(cells.find(t=>/R\$/.test(t))||''),start:ds[0]||'',signed:sig?fold(sig)==='assinado':null};
  }).filter(x=>x.client&&x.start);
 }
-async function payCardClient(cid,stamp){
+// Clientes: guarda só número e nomes (razão social e fantasia), para ligar card sem cliente pelo nome e mostrar quem está vencido.
+async function payClients(){
+ const m=new Map();
+ for(const {html,cells} of await payTable('clients/table',15,'clientes')){const cid=payClientOf(html)||id(cells[1]);if(!cid)continue;m.set(cid,{name:cells[2]||'',alt:cells[12]||''});}
+ return m;
+}
+const payKey=s=>fold(s).replace(/\b(ltda|me|epp|eireli|s\/?a|ss)\b/g,'').replace(/[^a-z0-9]+/g,' ').trim();
+async function payCardInfo(cid,stamp){
  const k=cid+'|'+stamp;if(payClientCache.has(k))return payClientCache.get(k);
  const r=await fetch('/admin/crm_kanban360/opportunity_center/load/'+cid,{credentials:'same-origin',headers:{'X-Requested-With':'XMLHttpRequest'}});
  if(!r.ok)throw Error('O CRM respondeu '+r.status+' ao ler o card #'+cid+'.');
- const o=(await r.json())?.data?.bootstrap?.opportunity||{},v={client:id(o.client_id)&&o.client_id!=='0'?id(o.client_id):'',status:String(o.status||'')};
+ const o=(await r.json())?.data?.bootstrap?.opportunity||{};
+ const v={client:id(o.client_id)&&String(o.client_id)!=='0'?id(o.client_id):'',name:norm(o.header_company_name||o.client_company||o.lead_company),created:/^\d{4}-\d{2}-\d{2}/.test(o.created_at||'')?o.created_at.slice(0,10):''};
  payClientCache.set(k,v);return v;
 }
 function payCandidates(){
@@ -2182,13 +2198,17 @@ function payCandidates(){
  }
  return out;
 }
-function payClassify(card,inv,ctr){
+// Venda atual = contratos e faturas a partir de 7 dias antes da criação do card (no máximo 180 dias para trás).
+// Faturas em aberto mais antigas do mesmo cliente aparecem à parte, como pendência anterior.
+function payClassify(card,since,invAll,ctrAll){
+ const inv=invAll.filter(x=>x.date>=since),ctr=ctrAll.filter(x=>x.start>=since);
+ const older=invAll.filter(x=>x.date<since&&(x.status==='vencido'||x.status==='nao pago'||x.status==='parcialmente pago'));
  const ctrSigned=ctr.filter(x=>x.signed),ctrOpen=ctr.filter(x=>x.signed===false),live=inv.filter(x=>x.status!=='cancelado'&&x.status!=='rascunho');
  const paid=live.filter(x=>x.status==='pago'),late=live.filter(x=>x.status==='vencido'),pend=live.filter(x=>x.status!=='pago');
  const sum=a=>a.reduce((s,x)=>s+(x.amount||x.value||0),0),invTotal=sum(live),ctrTotal=sum(ctrSigned.length?ctrSigned:ctrOpen);
  const ref=ctrSigned.length?ctrTotal:live.length?invTotal:ctrOpen.length?ctrTotal:NaN;
  let rank,label,kind='';
- if(!live.length&&!ctr.length){rank=4;label='Sem contrato nem fatura nos últimos '+PAY_DAYS+' dias';}
+ if(!live.length&&!ctr.length){rank=4;label='Sem contrato nem fatura desde '+dm(since);}
  else if(!ctrSigned.length&&ctrOpen.length&&!paid.length){rank=0;label='Contrato não assinado'+(late.length?' · fatura vencida desde '+dm(late.map(x=>x.due).sort()[0]):live.length?' · fatura emitida, aguardando pagamento':'');kind=late.length?'error':'warn';}
  else if(!live.length){rank=1;label='Contrato assinado · sem fatura ainda';}
  else if(!paid.length){rank=1;label=late.length?'Pagamento vencido desde '+dm(late.map(x=>x.due).sort()[0]):'Aguardando pagamento · vence '+dm(pend.map(x=>x.due).sort()[0]);kind=late.length?'error':'';}
@@ -2198,48 +2218,60 @@ function payClassify(card,inv,ctr){
  if(live.length)parts.push('Faturas '+payMoney(invTotal)+' ('+live.length+')');
  const warn=[];if(Number.isFinite(ref)&&Number.isFinite(card.amount)&&Math.abs(ref-card.amount)>0.01)warn.push('valor do card diferente do '+(ctr.length?'contrato':'faturado'));
  if(ctrSigned.length&&live.length&&Math.abs(ctrTotal-invTotal)>0.01)warn.push('contrato e faturas não batem');
- if(ctr.length>1)warn.push('cliente com mais de um contrato recente: confira qual é deste card');
+ if(ctr.length>1)warn.push('cliente com mais de um contrato no período: confira qual é deste card');
+ if(older.length)warn.push('cliente tem '+older.length+' fatura'+(older.length>1?'s':'')+' anterior'+(older.length>1?'es':'')+' em aberto ('+payMoney(sum(older))+')');
  return {rank,label,kind,line:parts.join(' · '),warn:warn.join('; ')};
 }
 async function payRefresh(){
  if(payState.busy)return;const p=activePipeline();
  if(!DEFAULTS[p]){payState={...payState,err:'Abra o Kanban de um funil.',items:null};dayRender();return;}
  if(scanning||busy||followRunning||quickRunning||resultRunning)throw Error('Aguarde a operação atual.');
- payState={busy:true,p,at:'',err:'',items:null,note:'Lendo faturas e contratos…'};dayRender();
+ payState={busy:true,p,at:'',err:'',items:null,note:'Lendo…',sum:null,late:null};dayRender();
  try{
-  const cards=payCandidates();if(!cards.length){payState={busy:false,p,at:new Date().toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}),err:'',items:[],note:''};return;}
-  const since=followDate(-PAY_DAYS),[inv,ctr]=await Promise.all([payInvoices(),payContracts()]);
-  const invBy=new Map(),ctrBy=new Map();for(const x of inv)if(x.date>=since)(invBy.get(x.client)||invBy.set(x.client,[]).get(x.client)).push(x);for(const x of ctr)if(x.start>=since)(ctrBy.get(x.client)||ctrBy.set(x.client,[]).get(x.client)).push(x);
-  const items=[];let n=0;
+  const inv=await payInvoices(),ctr=await payContracts(),cli=await payClients();
+  const by=(a,k)=>{const m=new Map();for(const x of a)(m.get(x[k])||m.set(x[k],[]).get(x[k])).push(x);return m;},invBy=by(inv,'client'),ctrBy=by(ctr,'client');
+  const byName=new Map();for(const [cid,c] of cli)for(const n of [c.name,c.alt]){const k=payKey(n);if(k.length<4)continue;byName.set(k,byName.has(k)&&byName.get(k)!==cid?'':cid);}
+  const tot=st=>{const a=inv.filter(x=>x.status===st);return {n:a.length,v:a.reduce((s,x)=>s+x.amount,0)};};
+  const sum={paid:tot('pago'),open:tot('nao pago'),late:tot('vencido'),inv:inv.length,ctr:ctr.length,unsigned:ctr.filter(x=>x.signed===false).length,cli:cli.size};
+  const late=[...by(inv.filter(x=>x.status==='vencido'),'client')].map(([cid,a])=>({cid,name:cli.get(cid)?.name||'Cliente '+cid,v:a.reduce((s,x)=>s+x.amount,0),n:a.length,due:a.map(x=>x.due).sort()[0]})).sort((a,b)=>a.due.localeCompare(b.due));
+  const cards=payCandidates(),items=[];let n=0;const floor=followDate(-PAY_BACK_DAYS);
   for(const c of cards.slice(0,PAY_MAX_CARDS)){n++;payState.note='Lendo cards… '+n+' de '+Math.min(cards.length,PAY_MAX_CARDS);dayRender();
-   const info=await payCardClient(c.id,c.stamp);
-   if(!info.client){items.push({...c,rank:5,label:'Card sem cliente vinculado',kind:'',line:'Card '+payMoney(c.amount),warn:''});continue;}
-   items.push({...c,...payClassify(c,invBy.get(info.client)||[],ctrBy.get(info.client)||[])});}
+   const info=await payCardInfo(c.id,c.stamp);let cid=info.client,byNameHit=false;
+   if(!cid&&info.name){const hit=byName.get(payKey(info.name));if(hit){cid=hit;byNameHit=true;}}
+   if(!cid){items.push({...c,rank:5,label:'Card sem cliente vinculado',kind:'',line:'Card '+payMoney(c.amount),warn:''});continue;}
+   let since=info.created?followDate(-7,new Date(info.created+'T12:00:00')):floor;if(since<floor)since=floor;
+   const x=payClassify(c,since,invBy.get(cid)||[],ctrBy.get(cid)||[]);if(byNameHit)x.warn=(x.warn?x.warn+'; ':'')+'cliente achado pelo nome (card sem cliente vinculado): confira';
+   items.push({...c,...x});}
   items.sort((a,b)=>b.rank===2&&a.rank!==2?1:a.rank===2&&b.rank!==2?-1:a.rank-b.rank);
-  payState={busy:false,p,at:new Date().toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}),err:'',items,note:cards.length>PAY_MAX_CARDS?'Mostrando os primeiros '+PAY_MAX_CARDS+' cards.':''};
- }catch(e){payState={busy:false,p,at:'',err:e.message,items:null,note:''};}
+  payState={busy:false,p,at:new Date().toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}),err:'',items,sum,late,note:cards.length>PAY_MAX_CARDS?'Mostrando os primeiros '+PAY_MAX_CARDS+' cards.':''};
+ }catch(e){payState={busy:false,p,at:'',err:e.message,items:null,note:'',sum:null,late:null};}
  finally{payState.busy=false;dayRender();}
 }
 const payUI={};
 {
  const s=el('div',undefined,null,'section');el('h4','Pagamentos e contratos',s);
- el('p','Cards em Quente e Ag. Ass./PAG cruzados com contratos e faturas do mesmo cliente (últimos '+PAY_DAYS+' dias). Só leitura: nada é gravado no CRM.',s,'muted');
+ el('p','Lê todas as faturas, contratos e clientes do CRM e cruza com os cards em Quente e Ag. Ass./PAG pelo cliente. Só leitura: nada é gravado no CRM.',s,'muted');
  const row=el('div',undefined,s,'row');payUI.btn=btn(row,'Atualizar pagamentos',payRefresh);payUI.status=el('span','',row,'muted');
- payUI.list=el('div',undefined,s,'sanList');
+ payUI.sum=el('p','',s,'muted');payUI.list=el('div',undefined,s,'sanList');
+ const lw=el('details',undefined,s);payUI.lateHead=el('summary','Faturas vencidas (todos os clientes)',lw);payUI.late=el('div',undefined,lw,'sanList');payUI.lateBox=lw;
  dayView.insertBefore(s,dayView.children[1]||null); // logo abaixo do resumo do dia
 }
 function payRender(){
  const st=payState,p=activePipeline();payUI.btn.disabled=st.busy;
  payUI.status.textContent=st.busy?' '+st.note:st.err?' '+st.err:st.at?(st.p===p?' Lido às '+st.at+'.':' Lido em outro funil; atualize.')+(st.note?' '+st.note:''):' Ainda não lido.';
  payUI.status.className=st.err?'warn':'muted';
- const box=payUI.list;box.replaceChildren();if(st.busy||!st.items||st.p!==p)return;
- if(!st.items.length){el('p','Nenhum card em Quente ou Ag. Ass./PAG.',box,'muted');return;}
+ const box=payUI.list,lb=payUI.late;box.replaceChildren();lb.replaceChildren();payUI.sum.textContent='';payUI.lateBox.hidden=true;
+ if(st.busy||!st.items||st.p!==p)return;
+ const s=st.sum;payUI.sum.textContent=`${s.inv} faturas: ${s.paid.n} pagas (${payMoney(s.paid.v)}), ${s.open.n} a vencer (${payMoney(s.open.v)}), ${s.late.n} vencidas (${payMoney(s.late.v)}). ${s.ctr} contratos (${s.unsigned} não assinados) e ${s.cli} clientes lidos.`;
+ if(!st.items.length)el('p','Nenhum card em Quente ou Ag. Ass./PAG.',box,'muted');
  const quiet=st.items.filter(x=>x.rank>=4),shown=st.items.filter(x=>x.rank<4);
- if(!shown.length)el('p','Nenhum card com contrato ou fatura recente.',box,'muted');
+ if(st.items.length&&!shown.length)el('p','Nenhum card com contrato ou fatura no período.',box,'muted');
  for(const x of shown){const c=el('div',undefined,box,'sanItem');el('strong',(sanReportName({id:x.id},p)||'Card')+' #'+x.id,c);
-  const lb=el('p',x.label+' · '+x.stage,c,x.kind==='ok'?'good':x.kind?'warn':'muted');if(x.kind==='error')lb.style.color='#a42626';
+  const l=el('p',x.label+' · '+x.stage,c,x.kind==='ok'?'good':x.kind?'warn':'muted');if(x.kind==='error')l.style.color='#a42626';
   el('p',x.line,c,'muted');if(x.warn)el('p','Atenção: '+x.warn+'.',c,'warn');btn(c,'Abrir card #'+x.id,()=>sanOpenReport({id:x.id},p));}
- if(quiet.length)el('p','Sem contrato nem fatura nos últimos '+PAY_DAYS+' dias ('+quiet.length+'): '+quiet.map(x=>'#'+x.id+(x.rank===5?' (sem cliente)':'')).join(', ')+'.',box,'muted');
+ if(quiet.length)el('p','Sem contrato nem fatura na venda atual ('+quiet.length+'): '+quiet.map(x=>'#'+x.id+(x.rank===5?' (sem cliente)':'')).join(', ')+'.',box,'muted');
+ payUI.lateBox.hidden=!st.late.length;payUI.lateHead.textContent='Faturas vencidas (todos os clientes): '+st.late.length;
+ for(const x of st.late.slice(0,50)){const c=el('div',undefined,lb,'sanItem');el('strong',x.name,c);el('p',x.n+' fatura'+(x.n>1?'s':'')+' · '+payMoney(x.v)+' · vencida desde '+dm(x.due),c,'muted');}
 }
 const resultStyle=document.createElement('style');resultStyle.textContent=`
 .sphubs-quick-claim > .sphubs-result{flex:0 0 100%;display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;margin:0;font:12px/1.35 Arial,sans-serif;color:#24354a}
