@@ -2190,7 +2190,7 @@ async function payCardInfo(cid,stamp){
  const r=await fetch('/admin/crm_kanban360/opportunity_center/load/'+cid,{credentials:'same-origin',headers:{'X-Requested-With':'XMLHttpRequest'}});
  if(!r.ok)throw Error('O CRM respondeu '+r.status+' ao ler o card #'+cid+'.');
  const o=(await r.json())?.data?.bootstrap?.opportunity||{};
- const v={client:id(o.client_id)&&String(o.client_id)!=='0'?id(o.client_id):'',name:norm(o.header_company_name||o.client_company||o.lead_company),created:/^\d{4}-\d{2}-\d{2}/.test(o.created_at||'')?o.created_at.slice(0,10):''};
+ const v={client:id(o.client_id)&&String(o.client_id)!=='0'?id(o.client_id):'',name:norm(o.header_company_name||o.client_company||o.lead_company),created:/^\d{4}-\d{2}-\d{2}/.test(o.created_at||'')?o.created_at.slice(0,10):'',rc:id(o.renewal_contract_id)&&String(o.renewal_contract_id)!=='0'?id(o.renewal_contract_id):''};
  payClientCache.set(k,v);return v;
 }
 function payCandidates(){
@@ -2247,7 +2247,7 @@ async function payRefresh(){
    if(!cid&&info.name){const hit=byName.get(payKey(info.name));if(hit){cid=hit;byNameHit=true;}}
    if(!cid){items.push({...c,rank:5,label:'Card sem cliente vinculado',kind:'',line:'Card '+payMoney(c.amount),warn:''});return;}
    let since=info.created?followDate(-7,new Date(info.created+'T12:00:00')):floor;if(since<floor)since=floor;
-   const x=payClassify(c,since,invBy.get(cid)||[],ctrBy.get(cid)||[]);if(byNameHit)x.warn=(x.warn?x.warn+'; ':'')+'cliente achado pelo nome (card sem cliente vinculado): confira';
+   const x=payClassify(c,since,invBy.get(cid)||[],(ctrBy.get(cid)||[]).filter(k=>k.id!==info.rc)); // contrato que está sendo renovado não contaif(byNameHit)x.warn=(x.warn?x.warn+'; ':'')+'cliente achado pelo nome (card sem cliente vinculado): confira';
    if(x.rank===2)x.warn=(x.warn?x.warn+'; ':'')+'abra o card e use "Ganho" na faixa Resultado';
    items.push({...c,...x});});
   items.sort((a,b)=>b.rank===2&&a.rank!==2?1:a.rank===2&&b.rank!==2?-1:a.rank-b.rank);
@@ -2269,7 +2269,7 @@ async function wonPreview(ctx){
  const {r,p}=ctx,info=await payCardInfo(r.id,'won-'+Date.now());
  if(!info.client)return {p,id:r.id,ok:false,text:'Card sem cliente vinculado no CRM. Use o Ganho do próprio CRM.'};
  const raw=await payClientData(info.client),floor=followDate(-PAY_BACK_DAYS);let since=info.created?followDate(-7,new Date(info.created+'T12:00:00')):floor;if(since<floor)since=floor;
- const ctr=raw.ctr.filter(x=>x.client===info.client&&x.start>=since),signed=ctr.filter(x=>x.signed);
+ const ctr=raw.ctr.filter(x=>x.client===info.client&&x.start>=since&&x.id!==info.rc),signed=ctr.filter(x=>x.signed);
  const inv=raw.inv.filter(x=>x.client===info.client&&x.date>=since&&x.status!=='cancelado'&&x.status!=='rascunho'),paid=inv.filter(x=>x.status==='pago');
  if(!signed.length)return {p,id:r.id,ok:false,text:ctr.length?'Contrato ainda não assinado. O ganho espera a assinatura e o pagamento.':'Nenhum contrato deste cliente desde '+dm(since)+'.'};
  if(signed.length>1)return {p,id:r.id,ok:false,text:'O cliente tem '+signed.length+' contratos assinados no período ('+signed.map(x=>payMoney(x.value)).join(', ')+'). Use o Ganho do CRM e escolha o valor.'};
