@@ -2226,7 +2226,7 @@ const payUI={};
  el('p','Cards em Quente e Ag. Ass./PAG cruzados com contratos e faturas do mesmo cliente (últimos '+PAY_DAYS+' dias). Só leitura: nada é gravado no CRM.',s,'muted');
  const row=el('div',undefined,s,'row');payUI.btn=btn(row,'Atualizar pagamentos',payRefresh);payUI.status=el('span','',row,'muted');
  payUI.list=el('div',undefined,s,'sanList');
- const foot=dayView.lastElementChild;dayView.insertBefore(s,foot);
+ dayView.insertBefore(s,dayView.children[1]||null); // logo abaixo do resumo do dia
 }
 function payRender(){
  const st=payState,p=activePipeline();payUI.btn.disabled=st.busy;
@@ -2234,9 +2234,12 @@ function payRender(){
  payUI.status.className=st.err?'warn':'muted';
  const box=payUI.list;box.replaceChildren();if(st.busy||!st.items||st.p!==p)return;
  if(!st.items.length){el('p','Nenhum card em Quente ou Ag. Ass./PAG.',box,'muted');return;}
- for(const x of st.items){const c=el('div',undefined,box,'sanItem');el('strong',(sanReportName({id:x.id},p)||'Card')+' #'+x.id,c);
+ const quiet=st.items.filter(x=>x.rank>=4),shown=st.items.filter(x=>x.rank<4);
+ if(!shown.length)el('p','Nenhum card com contrato ou fatura recente.',box,'muted');
+ for(const x of shown){const c=el('div',undefined,box,'sanItem');el('strong',(sanReportName({id:x.id},p)||'Card')+' #'+x.id,c);
   const lb=el('p',x.label+' · '+x.stage,c,x.kind==='ok'?'good':x.kind?'warn':'muted');if(x.kind==='error')lb.style.color='#a42626';
   el('p',x.line,c,'muted');if(x.warn)el('p','Atenção: '+x.warn+'.',c,'warn');btn(c,'Abrir card #'+x.id,()=>sanOpenReport({id:x.id},p));}
+ if(quiet.length)el('p','Sem contrato nem fatura nos últimos '+PAY_DAYS+' dias ('+quiet.length+'): '+quiet.map(x=>'#'+x.id+(x.rank===5?' (sem cliente)':'')).join(', ')+'.',box,'muted');
 }
 const resultStyle=document.createElement('style');resultStyle.textContent=`
 .sphubs-quick-claim > .sphubs-result{flex:0 0 100%;display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;margin:0;font:12px/1.35 Arial,sans-serif;color:#24354a}
