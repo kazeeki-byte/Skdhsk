@@ -2276,7 +2276,7 @@ async function wonConfirm(ctx,prev){
  const d=verifyDrawer(r),b=one('header .crm360-occ-mark-won[data-id]',d);
  if(!b||!visible(b)||b.disabled||id(b.getAttribute('data-id'))!==r.id)throw Error('Botão de Ganho do CRM não encontrado neste card.');
  wonPending=null;b.click();
- let m=null,inp=null;for(let i=0;i<30&&!(m&&inp);i++){await sleep(100);m=document.getElementById('crm360-modal-won');inp=m&&visible(m)?m.querySelector('#crm360-won-amount'):null;}
+ let m=null,inp=null;for(let i=0;i<30&&!(m&&inp);i++){await new Promise(res=>setTimeout(res,100));m=document.getElementById('crm360-modal-won');inp=m&&visible(m)?m.querySelector('#crm360-won-amount'):null;}
  if(!inp)throw Error('O formulário de Ganho do CRM não abriu.');
  const txt=prev.value.toFixed(2),jq=window.jQuery;if(typeof jq==='function')jq(inp).val(txt).trigger('input').trigger('change');else{inp.value=txt;inp.dispatchEvent(new Event('input',{bubbles:true}));inp.dispatchEvent(new Event('change',{bubbles:true}));}
  if(Math.abs(parseFloat(String(inp.value).replace(',','.'))-prev.value)>0.001)throw Error('Não consegui preencher o Valor final. Confira no formulário do CRM.');
