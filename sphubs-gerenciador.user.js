@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         SPHubs - Gerenciador de Carteira
 // @namespace    caio-sp-segmed
-// @version      0.6.9.6.0
+// @version      0.6.9.7.0
 // @description  Carteira, agenda, leitura, saneamento e reagendamento em lote com prévia e verificação
 // @match        https://app.crmsphubs.com.br/admin/*
 // @run-at       document-idle
@@ -12,6 +12,9 @@
 // ==/UserScript==
 (() => {
 'use strict';
+// 0.6.9.7.0: lote espalha de verdade. O "máximo por dia" passa a contar o que já está em cada dia: prazos dos cards visíveis
+//   no Kanban (fora os que vão ser movidos) + memória local do que os lotes anteriores gravaram (cards fora da tela).
+//   A prévia mostra a ocupação considerada. Só leitura até a sua aprovação; nada muda na gravação.
 // 0.6.9.6.0: lote mais rápido. Com o formulário comprovadamente limpo e sem nenhum modal, o lote passa direto para o próximo card
 //   (mesmo clique nativo no card do Kanban; o CRM troca o card dentro da Central já aberta), sem fechar e reabrir.
 //   Qualquer alteração pendente: fecha pelo X como antes. Aviso de descarte: "Continuar editando" e o lote para.
@@ -1786,11 +1789,22 @@ let rbPlan=null,rbRunning=false,rbStopRequested=false;
 followGlobalStop.addEventListener('click',()=>{if(rbRunning&&!rbStopRequested){rbStopRequested=true;followGlobalStop.textContent='Parando após este card…';}});
 function rbAddDays(day,n){return followDate(n,new Date(day+'T12:00:00'));}
 function rbWeekend(day){const w=new Date(day+'T12:00:00').getDay();return w===0||w===6;}
-function rbOptions(){return {date:rbUI.date.value,keepTime:rbUI.timeMode.value==='keep',time:rbUI.time.value,cap:+rbUI.cap.value||0,skipWeekend:rbUI.weekend.checked};}
+function rbOptions(){return {date:rbUI.date.value,keepTime:rbUI.timeMode.value==='keep',time:rbUI.time.value,cap:+rbUI.cap.value||0,skipWeekend:rbUI.weekend.checked,countExisting:rbUI.existing?.checked!==false};}
+// 0.6.9.7.0: memória local do que cada lote gravou (card -> dia), por funil. Só datas e números de card; some quando o dia passa.
+const RB_LEDGER_KEY='sphubs-rb-ocupacao-v0697';
+function rbLedger(){const v=read(localStorage,RB_LEDGER_KEY),today=followDate(0),out={};for(const [p,m] of Object.entries(v||{})){if(!m||typeof m!=='object')continue;for(const [k,e] of Object.entries(m)){if(e&&/^\d{4}-\d{2}-\d{2}$/.test(e.day||'')&&e.day>=today)(out[p]||(out[p]={}))[k]={day:e.day};}}return out;}
+function rbLedgerPut(p,k,day){try{const v=rbLedger();(v[p]||(v[p]={}))[k]={day};localStorage.setItem(RB_LEDGER_KEY,JSON.stringify(v));}catch{/* memória opcional */}}
+// Ocupação já existente por dia: Kanban visível tem prioridade; memória cobre cards fora da tela. Ignora os cards que serão movidos.
+function rbOccupancy(p,moving){const counts=new Map(),seen=new Set(),src={kanban:0,ledger:0};
+ for(const [k,c] of liveMarkMap()){seen.add(k);if(moving.has(k))continue;const day=(c.closest('.crm360-card')||c).getAttribute('data-next-due-at')?.split(' ')[0]||'';if(!/^\d{4}-\d{2}-\d{2}$/.test(day))continue;counts.set(day,(counts.get(day)||0)+1);src.kanban++;}
+ for(const [k,e] of Object.entries(rbLedger()[p]||{})){if(seen.has(k)||moving.has(k))continue;counts.set(e.day,(counts.get(e.day)||0)+1);src.ledger++;}
+ return {counts,src};}
 // Distribui somente os itens lidos e incluídos; mais atrasados primeiro. Nenhuma leitura no CRM.
 function rbAssign(plan){
- if(!plan)return;const o=rbOptions(),counts=new Map(),max=followDate(30);
+ if(!plan)return;const o=rbOptions(),max=followDate(30);
  const list=plan.items.filter(x=>x.read).sort((a,b)=>a.oldDue.localeCompare(b.oldDue)||(+a.id)-(+b.id));
+ const occ=o.cap&&o.countExisting?rbOccupancy(plan.pipeline,new Set(list.filter(x=>x.include).map(x=>x.id))):{counts:new Map(),src:{kanban:0,ledger:0}};
+ const counts=new Map(occ.counts);plan.base=occ;
  for(const x of list){
   x.ok=false;x.reason='';x.date='';x.time='';x.desired='';
   const time=o.keepTime?x.oldDue.slice(11):o.time;
@@ -1820,6 +1834,9 @@ function rbRender(){
  if(!rbUI)return;const u=rbUI;u.list.replaceChildren();
  const fmt=s=>s?s.slice(8,10)+'/'+s.slice(5,7)+' '+s.slice(11):'';
  const items=[...(rbPlan?.items||[])].sort((a,b)=>(b.ok-a.ok)||String(a.oldDue||'').localeCompare(String(b.oldDue||'')));
+ if(rbPlan){const o=rbOptions(),b=rbPlan.base;if(o.cap&&o.countExisting&&b){const days=new Map(b.counts);for(const x of rbPlan.items)if(x.ok&&x.include)days.set(x.date,(days.get(x.date)||0)+1);const from=o.date,list=[...days].filter(([d])=>d>=from).sort(([a],[c])=>a.localeCompare(c)).slice(0,10);
+  el('p','Já ocupados (fora deste lote): '+(b.src.kanban+b.src.ledger)+' prazos ('+b.src.kanban+' no Kanban, '+b.src.ledger+' da memória dos lotes). Por dia, depois deste lote: '+(list.length?list.map(([d,c])=>fmt(d+' ').trim()+': '+c+(c>o.cap?' (acima do máximo, já estava assim)':'')).join(' · '):'nenhum'),u.list,'muted');}
+  else if(o.cap&&!o.countExisting)el('p','Contando só os cards deste lote no máximo por dia.',u.list,'muted');}
  for(const x of items){const card=el('div',undefined,u.list,'sanItem');const l=el('label',undefined,card);if(x.ok){const cb=el('input',undefined,l);cb.type='checkbox';cb.checked=x.include;cb.onchange=()=>{x.include=cb.checked;u.consent.checked=false;rbAssign(rbPlan);rbRender();};}l.append(document.createTextNode(' '+x.name+' #'+x.id));
   if(x.read)el('p','Prazo atual: '+fmt(x.oldDue)+(x.desired?' → novo: '+fmt(x.desired)+' ('+['dom','seg','ter','qua','qui','sex','sáb'][new Date(x.date+'T12:00:00').getDay()]+')':''),card,x.ok?'good':'muted');
   if(!x.ok)el('p',x.reason,card,'warn');}
@@ -1891,7 +1908,7 @@ async function rbOne(r,p,x,item,next=null){
   const live=tasks[0];
   if(live.key!==x.key)return await skip('A atividade pendente mudou desde a prévia.');
   if(rescheduleTitle(live.title)!==rescheduleTitle(x.title)||live.link!==x.link)return await skip('A atividade mudou desde a prévia.');
-  if(live.due===x.desired){item.status='already_done';item.completed=1;step.idempotent=true;sanPersist();await rbClose(r,step,deadline,next);return 'next';}
+  if(live.due===x.desired){item.status='already_done';item.completed=1;step.idempotent=true;sanPersist();rbLedgerPut(p,x.id,x.date);await rbClose(r,step,deadline,next);return 'next';}
   if(live.due!==x.oldDue)return await skip('O prazo mudou desde a prévia ('+live.due+').');
   if(stageOf(d)!==x.stage)return await skip('A etapa mudou desde a prévia.');
   const target=rescheduleTarget(d,r);if(!taskSame(live,target.task))return await skip('Atividade não identificada de forma única.');
@@ -1914,7 +1931,7 @@ async function rbOne(r,p,x,item,next=null){
   step.formDiagnostic={editFormSame:one('#crm360-occ-edit-form',d)===form,editSignatureUnchanged:quickFormSignature(form)===sig,interactionFormSame:one('#crm360-occ-interaction-form',d)===interactionForm,interactionSignatureUnchanged:interactionSig===null?null:quickFormSignature(interactionForm)===interactionSig,editTracked:quickEditedForms.has(form),draftEmpty:noDraft(d),unsavedModalVisible:rescheduleUnsavedPresent()};
   if(!liveOK)throw Error('Prova da gravação insuficiente. Card mantido aberto; confira o prazo manualmente.');
   rescheduleHistoryChecks.set(p+':'+r.id,{activity:{key:approved.key,title:approved.title,link:approved.link},desired,stage});
-  step.historyStatusAtConfirmation='pending';step.writeConfirmed=true;step.confirmationMode=step.liveProofSource;step.serverAccepted=rescheduleServerEvidence(trace?.finish(),desired);item.completed=1;item.status='done';sanPersist();trace?.mark('reschedule_verified');
+  step.historyStatusAtConfirmation='pending';step.writeConfirmed=true;step.confirmationMode=step.liveProofSource;step.serverAccepted=rescheduleServerEvidence(trace?.finish(),desired);item.completed=1;item.status='done';sanPersist();rbLedgerPut(p,x.id,x.date);trace?.mark('reschedule_verified');
   step.dirtyAfterPost=n.api.hasUnsavedChanges();step.scheduleEditModeAfterPost=n.s.scheduleEditMode;
   if(step.dirtyAfterPost!==false||step.scheduleEditModeAfterPost!==false||!rescheduleFormClean(n,verifyDrawer(r)))step.historyRefresh={result:'form_not_clean_preserved'};
   else if(step.liveProof==='match')step.historyRefresh={result:'match',source:'live_history'};
@@ -1987,6 +2004,7 @@ async function rbExecute(){
  u.time=field(cfg,'Horário fixo','time');u.time.value='09:00';
  u.cap=field(cfg,'Máximo de compromissos por dia','select',[['0','Sem limite (todos na mesma data)'],['3','3 por dia'],['5','5 por dia'],['8','8 por dia'],['10','10 por dia'],['15','15 por dia']]);
  const wl=el('label',undefined,cfg);u.weekend=el('input',undefined,wl);u.weekend.type='checkbox';u.weekend.checked=true;wl.append(document.createTextNode(' Pular sábado e domingo'));
+ const xl=el('label',undefined,cfg);u.existing=el('input',undefined,xl);u.existing.type='checkbox';u.existing.checked=true;xl.append(document.createTextNode(' No máximo por dia, contar o que já está em cada dia (Kanban e lotes anteriores)'));
  el('p','Os mais atrasados recebem as primeiras datas. Limite: até 30 dias à frente e até '+RB_LIMIT+' cards por execução.',cfg,'muted');
  u.preview=btn(cfg,'Conferir marcados (sem gravar)',rbPrepare);u.preview.classList.add('primary');
  const rev=el('div',undefined,v,'section');el('h4','2 · Revise e autorize',rev);u.info=el('p','Nenhuma conferência realizada.',rev,'muted');u.list=el('div',undefined,rev,'sanList');
@@ -1995,7 +2013,7 @@ async function rbExecute(){
  el('p','Durante o lote o painel fica recolhido. Use o botão "Parar lote" no topo para interromper (o card atual termina com segurança).',rev,'muted');
  const res=el('div',undefined,v,'section');el('h4','3 · Último lote',res);u.result=el('div',undefined,res,'sanList');btn(res,'Exportar resumo JSON',exportReport);
  const rbChanged=()=>{if(u.consent)u.consent.checked=false;if(rbPlan){rbAssign(rbPlan);rbRender();}else rbRefresh();};
- for(const e of [u.date,u.time,u.timeMode,u.cap,u.weekend])e.addEventListener('change',rbChanged);u.date.addEventListener('input',rbChanged);
+ for(const e of [u.date,u.time,u.timeMode,u.cap,u.weekend,u.existing])e.addEventListener('change',rbChanged);u.date.addEventListener('input',rbChanged);
  rbUI=u;
  btn(boardBox,'Enviar para reagendamento em lote',()=>{checkedBoardSelection();showTab('resched');rbRefresh();}).classList.add('primary');
  rbRender();
