@@ -9,7 +9,8 @@ const fixture=path.join(__dirname,'central.js');
 async function run(browser){
  const errors=[],externas=[];
  let count=0;
- async function test(name,fn,pipeline='1'){
+ async function test(name,fn,pipeline='1',ids=['22','11']){
+  if(process.env.FILTRO&&!new RegExp(process.env.FILTRO,'i').test(name))return;
   const p=await browser.newPage({timezoneId:'America/Sao_Paulo',viewport:{width:1300,height:860},serviceWorkers:'block'});
   p.setDefaultTimeout(5000);
   p.on('pageerror',e=>errors.push(e.message));
@@ -19,13 +20,15 @@ async function run(browser){
    externas.push(r.request().url());return r.abort();
   });
   try{
-   await p.goto(url);for(const file of [jquery,fixture,script])await p.addScriptTag({path:file});
+   await p.goto(url);
+   if(ids.length>2)await p.evaluate(ids=>window.idsTeste=ids,ids);
+   for(const file of [jquery,fixture,script])await p.addScriptTag({path:file});
    const panel=p.locator('#sphubs-carteira-v02');
    for(const name of ['Abrir','Carteira','Ativar seleção no Kanban'])await panel.getByText(name,{exact:true}).click();
-   for(const id of ['22','11'])await p.getByLabel('Marcar oportunidade '+id+' no SPHubs').check();
+   for(const id of ids)await p.getByLabel('Marcar oportunidade '+id+' no SPHubs').check();
    await panel.getByText('Atender marcados',{exact:true}).click();
-   await p.locator('.sr-position').filter({hasText:'1 de 2'}).waitFor();
-   assert.deepEqual(await p.evaluate(()=>abertos),['22']);
+   await p.locator('.sr-position').filter({hasText:'1 de '+ids.length}).waitFor();
+   assert.deepEqual(await p.evaluate(()=>abertos),[ids[0]]);
    await fn(p);
    assert.deepEqual(errors,[]);assert.deepEqual(externas,[]);
    console.log(++count,name);
@@ -38,12 +41,199 @@ async function run(browser){
  }
  const status=(p,text,timeout=6000)=>p.locator('.sr-state').filter({hasText:text}).waitFor({timeout});
  const noWrite=async p=>assert.deepEqual(await p.evaluate(()=>[abertos,gravados]),[['22'],[]]);
+ const pos=(p,n)=>p.locator('.sr-position').filter({hasText:n+' de 2'}).waitFor();
+ const panel=p=>p.locator('#sphubs-carteira-v02');
+ const makeFuture=async p=>{
+  await p.evaluate(()=>window.futuro());await p.locator('.sr-wait').waitFor();
+ };
+ await test('Contato preserva atividade futura, data e ID após releitura e avança uma vez',async p=>{
+  await makeFuture(p);await p.click('[data-result=whatsapp]');
+  assert.match(await p.innerText('.sr-preview'),/Mantém o retorno.*18:00/);
+  await p.click('.sr-swap');assert.match(await p.innerText('.sr-preview'),/Substitui o compromisso FUTURO/);
+  await p.click('.sr-swap');await p.click('.sr-go');
+  await p.locator('.sr-position').filter({hasText:'2 de 2'}).waitFor({timeout:14000});
+  assert.deepEqual(await p.evaluate(()=>[abertos,gravados.map(x=>[x.id,x.date,x.time]),localStorage['sphubs-resultados-v070']?.includes('whatsapp')]),[['22','11'],[['22','','']],true]);
+ });
+ await test('Programação aberta impede registro sem alterar o compromisso',async p=>{
+  await makeFuture(p);await p.click('[data-result=sem_resposta]');
+  await p.evaluate(()=>document.querySelector('#crm360-occ-schedule-enabled').value='1');
+  await p.click('.sr-go');await status(p,/Programação|Pendência/);await noWrite(p);
+ });
+ await test('Retoma o próximo após fechar o card pelo X',async p=>{
+  await p.click('.crm360-occ-close');
+  await panel(p).getByText(/Continuar do #11/).click();await pos(p,2);
+  assert.deepEqual(await p.evaluate(()=>abertos),['22','11']);
+ });
+ await test('F5 preserva a ordem e requer continuação explícita',async p=>{
+  await p.reload();for(const file of [jquery,fixture,script])await p.addScriptTag({path:file});
+  for(const name of ['Abrir','Carteira'])await panel(p).getByText(name,{exact:true}).click();
+  assert.deepEqual(await p.evaluate(()=>abertos),[]);
+  await panel(p).getByText(/Continuar do #11/).click();await pos(p,2);
+  assert.deepEqual(await p.evaluate(()=>abertos),['11']);
+ });
+ await test('Aviso passageiro não perde a posição, modal real bloqueia e permite conferir sem repetir clique',async p=>{
+  await p.evaluate(()=>{
+   const target=document.querySelector('[data-crm360-open-opportunity="11"]');
+   target.addEventListener('click',()=>{
+    const m=document.createElement('div');m.className='modal in';m.textContent='Confirmação';m.id='janelaTeste';document.body.append(m);
+   });
+  });
+  await p.click('.sr-next');await p.locator('#janelaTeste').waitFor();
+  await p.locator('.sr-retry').waitFor();
+  await p.evaluate(()=>document.querySelector('#janelaTeste').remove());await p.click('.sr-retry');await pos(p,2);
+  assert.deepEqual(await p.evaluate(()=>abertos),['22','11']);
+ });
+ await test('Aviso nativo some sozinho e a rodada continua',async p=>{
+  await p.evaluate(()=>{
+   document.querySelector('[data-crm360-open-opportunity="11"]').addEventListener('click',()=>{
+    const el=document.createElement('div');el.id='crm360-overdue-commitment-dialog';el.textContent='Aviso';document.body.append(el);
+    setTimeout(()=>el.remove(),550);
+   });
+  });
+  await p.click('.sr-next');await pos(p,2);
+  assert.deepEqual(await p.evaluate(()=>abertos),['22','11']);
+ });
+ await test('Trava temporária não exige segundo clique',async p=>{
+  await p.evaluate(()=>new Promise(resolve=>{
+   navigator.locks.request('sphubs-execution-v040',()=>new Promise(done=>{resolve();setTimeout(done,600);}));
+  }));
+  await p.click('.sr-next');await pos(p,2);
+  assert.deepEqual(await p.evaluate(()=>abertos),['22','11']);
+ });
+ await test('Mensagem editada volta só no card de origem, sem armazenamento persistente',async p=>{
+  await p.click('.sr-templates');await p.fill('.sr-message textarea','RASCUNHO PRIVADO');
+  await p.click('[data-crm360-open-opportunity="11"]');
+  await p.locator('[data-sphubs-quick-claim][data-card="11"] .sr-templates').click();
+  assert.notEqual(await p.inputValue('.sr-message textarea'),'RASCUNHO PRIVADO');
+  await p.click('[data-crm360-open-opportunity="22"]');
+  await p.locator('[data-sphubs-quick-claim][data-card="22"] .sr-templates').click();
+  assert.equal(await p.inputValue('.sr-message textarea'),'RASCUNHO PRIVADO');
+  assert.equal(await p.evaluate(()=>JSON.stringify([localStorage,sessionStorage]).includes('RASCUNHO PRIVADO')),false);
+ });
+ await test('Área de transferência sem resposta libera o controle e mantém cópia manual',async p=>{
+  await p.evaluate(()=>{navigator.clipboard.writeText=()=>new Promise(()=>{});document.execCommand=()=>false;});
+  await p.click('.sr-templates');await p.click('.sr-copy');
+  await p.locator('.sr-copy-info').filter({hasText:'Ctrl+C'}).waitFor();
+  assert.ok(await p.isEnabled('.sr-copy'));await noWrite(p);
+ });
+ await test('Atalhos respeitam campos, abrem prévia e permitem cancelar sem gravar',async p=>{
+  await p.focus('#crm360-occ-body');await p.keyboard.press('2');assert.equal(await p.isVisible('.sr-confirm'),false);
+  await p.fill('#crm360-occ-body','');await p.focus('.sr-templates');
+  await p.keyboard.press('3');assert.match(await p.innerText('.sr-preview'),/Proposta/);
+  await p.keyboard.press('Escape');assert.equal(await p.isVisible('.sr-confirm'),false);
+  await noWrite(p);
+ });
+ await test('Retornos relativos pulam fins de semana e o horário ocupado',async p=>{
+  const [day,next]=await p.evaluate(()=>{
+   const target=days=>{
+    const d=new Date();d.setDate(d.getDate()+days);
+    while([6,0].includes(d.getDay()))d.setDate(d.getDate()+1);
+    return d.toLocaleDateString('sv-SE');
+   };
+   document.querySelector('.crm360-card[data-opportunity-id="11"]').dataset.nextDueAt=target(1)+' 09:00:00';
+   return [target(1).split('-').reverse().slice(0,2).join('/'),target(7)];
+  });
+  await p.click('[data-result=sem_resposta]');
+  assert.ok((await p.innerText('.sr-preview')).includes(day+' às 09:15'));
+  await p.click('.sr-cancel');await p.click('.sr-resume');await p.click('.sr-preset[data-days="7"]');
+  assert.equal(await p.inputValue('.sr-presets input'),next);await noWrite(p);
+ });
+ await test('Ganho e Pagamentos mostram a divergência, prévia usa cache, confirmação relê',async p=>{
+  await p.evaluate(()=>{
+   const $=window.jQuery;
+   const col=$('<div class="crm360-kanban-column"><div class="crm360-kanban-column-header">Ag. Ass./PAG</div></div>').appendTo('#crm360-kanban-board');
+   $('.crm360-card[data-opportunity-id="22"]').attr({'data-amount':'80','data-status':'open','data-id':'22','data-updated-at':'agora'}).appendTo(col);
+   window.crm360CenterState.bootstrap.opportunity.client_id=42;
+   $('.crm360-stage-node').attr('data-stage-name','Ag. Ass./PAG');
+   window.csrfData={token_name:'teste',hash:'teste'};
+   const today=new Date().toLocaleDateString('sv-SE'),br=today.split('-').reverse().join('/');
+   window.financeiro=[];
+   const client='<a href="/clients/client/42">Exemplo</a>';
+   window.fetch=async url=>{
+    financeiro.push(url);
+    const cliente=url.endsWith('/42');
+    const inv=['INV-5',client,'R$ 50,00',br,'','','','','','','Pago'];
+    const contract=['59',client,cliente?'R$ 130,00':'R$ 120,00',br,'Assinado','','','',''];
+    const payload=url.includes('opportunity_center')?{data:{bootstrap:{opportunity:{client_id:42,id:22,created_at:today}}}}:
+     url.includes('clients/table')?{recordsFiltered:0,data:[]}:{recordsFiltered:1,data:[url.includes('contracts/table')?contract:inv]};
+    return new Response(JSON.stringify(payload));
+   };
+  });
+  await panel(p).getByRole('button',{name:'Meu dia',exact:true}).click();
+  await panel(p).getByText('Atualizar pagamentos',{exact:true}).click();
+  const note='valor do card diferente do contrato';
+  await panel(p).getByText(new RegExp(note)).waitFor();
+  await p.click('.sr-templates');assert.equal(await p.inputValue('.sr-message select'),'pagamento');
+  await p.click('.sr-templates');await p.click('.sr-won');
+  await p.locator('.sr-preview').filter({hasText:note}).waitFor();
+  assert.match(await p.innerText('.sr-preview'),/leitura de 0 min/);
+  assert.equal(await p.evaluate(()=>financeiro.filter(x=>x.includes('invoices/table')).length),1);
+  await p.click('.sr-ok');await status(p,'dados da venda mudaram');
+  assert.equal(await p.evaluate(()=>financeiro.filter(x=>x.includes('invoices/table')).length),2);
+  await noWrite(p);
+ });
+ await test('Seleção modificada invalida rodada antiga e permite começar outra',async p=>{
+  await p.click('.crm360-occ-close');
+  await p.getByLabel('Marcar oportunidade 33 no SPHubs').check();
+  assert.equal(await panel(p).getByText(/Continuar do #/).isVisible(),false);
+  assert.equal(await p.evaluate(()=>sessionStorage.getItem('sphubs-marcados-v077-1')),null);
+  await noWrite(p);
+ });
+ await test('Rodada expira depois de 12 horas mesmo com as mesmas marcas',async p=>{
+  await p.click('.crm360-occ-close');
+  await p.evaluate(()=>{const key='sphubs-marcados-v077-1',q=JSON.parse(sessionStorage[key]);q.startedAt-=13*3600000;sessionStorage[key]=JSON.stringify(q);});
+  await p.reload();for(const file of [jquery,fixture,script])await p.addScriptTag({path:file});
+  assert.equal(await p.evaluate(()=>sessionStorage.getItem('sphubs-marcados-v077-1')),null);
+  assert.deepEqual(await p.evaluate(()=>abertos),[]);
+ });
+ await test('Mudança no compromisso futuro entre prévia e clique impede o registro',async p=>{
+  await makeFuture(p);await p.click('[data-result=whatsapp]');
+  await p.evaluate(()=>{document.querySelector('ol .note').innerText='Outro compromisso';});
+  await p.click('.sr-go');await status(p,/mudou/);await noWrite(p);
+ });
+ await test('Depois de um contato, próximo card evita o horário já confirmado',async p=>{
+  await p.click('[data-result=whatsapp]');await p.click('.sr-go');
+  await p.locator('.sr-position').filter({hasText:'2 de 2'}).waitFor({timeout:18000});
+  await p.click('[data-result=whatsapp]');
+  assert.match(await p.innerText('.sr-preview'),/09:15/);
+  assert.deepEqual(await p.evaluate(()=>gravados.map(x=>x.time)),['09:00']);
+ });
+ await test('Mensagem personalizada usa só os campos escolhidos e fica fora do armazenamento',async p=>{
+  await p.evaluate(()=>document.querySelector('.crm360-stage-node').dataset.stageName='Ag. Ass./PAG');
+  await p.click('.sr-templates');assert.equal(await p.inputValue('.sr-message select'),'assinatura');
+  await p.click('.sr-personalize');await p.getByLabel('Nome do contato').fill('Fictício');
+  await p.getByLabel('Serviço',{exact:true}).fill('PCMSO');await p.click('.sr-apply');await p.click('.sr-copy');
+  assert.match(await p.evaluate(()=>copias.at(-1)),/Fictício.*\nPCMSO/);
+  assert.ok(await p.evaluate(()=>!JSON.stringify([localStorage,sessionStorage]).includes('Fictício')));
+  await noWrite(p);
+ });
+ const muitos=Array.from({length:31},(_,i)=>String(180-i));
+ for(const fechar of [false,true])await test('Trinta passagens com painel '+(fechar?'recolhido':'aberto'),async p=>{
+  if(fechar)await panel(p).getByText('Recolher',{exact:true}).click();
+  const times=[];
+  for(let i=1;i<muitos.length;i++){
+   const start=Date.now();
+   await p.click('.sr-next');
+   await p.locator('.sr-position').filter({hasText:new RegExp('^'+(i+1)+' de 31 ')}).waitFor();
+   times.push(Date.now()-start);
+   assert.ok(await panel(p).getByText(fechar?'Abrir':'Recolher',{exact:true}).isVisible());
+  }
+  assert.deepEqual(await p.evaluate(()=>[abertos,gravados]),[muitos,[]]);
+  assert.equal(await p.isVisible('.sr-next'),false);
+  console.log('p95 simulado (ms)',times.sort((a,b)=>a-b)[28]);
+ },'1',muitos);
+ await test('Pular só o destino com erro mantém a ordem',async p=>{
+  await p.evaluate(()=>{document.querySelector('.crm360-card[data-opportunity-id="11"]').remove();});
+  await p.click('.sr-next');await p.locator('.sr-skip').waitFor();await p.click('.sr-skip');
+  await p.locator('.sr-position').filter({hasText:'3 de 3'}).waitFor();
+  assert.deepEqual(await p.evaluate(()=>[abertos,gravados]),[['22','33'],[]]);
+ },'1',['22','11','33']);
  await test('Seis prévias sem gravação, prazo editável e cancelamento',async p=>{
   for(const [key,channel] of Object.entries({sem_resposta:'Ligação',whatsapp:'WhatsApp',proposta:'Proposta',negociacao:'WhatsApp',assinatura:'WhatsApp',pagamento:'WhatsApp'})){
    if(['sem_resposta','whatsapp'].includes(key))await p.locator('.sr-fast[data-result='+key+']').click();
    else await p.selectOption('.sr-outcome',key);
    const first=await p.innerText('.sr-preview');assert.ok(first.includes('#22 · '+channel),first);
-   await p.selectOption('.sr-delay','2');
+   await p.selectOption('.sr-delay','15');
    assert.notEqual(await p.innerText('.sr-preview'),first);
    await p.click('.sr-cancel');assert.equal(await p.isVisible('.sr-confirm'),false);
   }

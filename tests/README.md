@@ -1,10 +1,27 @@
-# Teste do atendimento no card
+# SPHubs 0.7.7.0 · Atendimento no card
 
-A suíte executa o userscript completo no Chromium com um Kanban fictício. O Playwright intercepta a navegação e bloqueia a rede externa. A área de transferência também é simulada. Os testes não exigem login ou acesso ao CRM.
+## Como conferir no navegador
 
-## Execução
+1. Em **Carteira**, ative a seleção no Kanban e marque três cards de teste em ordem diferente da exibida. Clique em **Atender marcados** e confira o número do primeiro card.
+2. Use **Próximo marcado** e feche o segundo card com o X. A opção **Continuar** deve indicar o terceiro. **Recomeçar** abre o primeiro. Se o CRM demorar, aguarde a conferência. Em caso de falha, **Tentar de novo** só confere ou abre o card. **Pular este card** passa para o seguinte, se houver.
+3. Com os formulários limpos, pressione F5 e reabra **Carteira**. Confira a retomada e a ordem. A posição vale por 12 horas na aba e no funil da rodada. Alterar as marcações invalida a retomada.
+4. Abra **Mensagens**, personalize um texto fictício, troque de card pelo Kanban e volte ao original. A edição deve aparecer apenas nele. A cópia é manual. O texto não enviado fica na memória desta página até ser copiado ou a página ser recarregada.
+5. Em um card com retorno futuro, selecione **WhatsApp enviado** e confira **Mantém o retorno**. Clique em **Trocar data** para ver a alternativa. Confira o aviso de substituição e selecione **Cancelar**. O histórico deve permanecer intacto.
+6. Em um card sem compromisso, confira se **Não atendeu** sugere o próximo dia útil. As sugestões pulam sábados e domingos, consideram os horários conhecidos do funil e usam o limite diário de **Reagendar lote** quando configurado. Verifique a data antes de confirmar. Há compromissos que podem estar fora da carteira carregada.
+7. Com a faixa do card em foco, pressione **1** para Ligação sem atendimento, **2** para WhatsApp, **3** para Proposta ou **4** para Negociação. Cada tecla abre uma prévia. **Esc** cancela e **Enter** aciona o botão em foco. A digitação dentro dos campos deve continuar normal.
+8. Compare os valores de card, contrato e faturas em **Pagamentos** e **Conferir Ganho**. Se houver divergência, confira a venda antes de abrir o formulário do CRM. A confirmação final continua manual.
 
-Use Node.js 20 ou mais recente. Na raiz do repositório, execute os comandos abaixo. Só o ambiente de testes usa estas dependências.
+## Conferência de gravação em ambiente autorizado
+
+Escolha um único contato efetivamente realizado e um card com retorno futuro. Verifique o número da atividade, a data e o horário. Confira na prévia se o resultado escolhido corresponde ao contato e se o retorno será mantido. Use **Confirmar e próximo** uma vez.
+
+O histórico deve mostrar uma única nova interação, e a atividade original deve continuar aberta com o mesmo número, dia e horário. Se a confirmação falhar, confira o histórico e a aba **Pendências**. Não repita a gravação.
+
+## Testes automatizados
+
+A suíte executa o userscript completo no Chromium com um Kanban fictício. O Playwright intercepta a navegação e bloqueia a rede externa. A área de transferência e as respostas financeiras também são simuladas. Os testes dispensam login.
+
+Use Node.js 20 ou mais recente. Na raiz do repositório, execute os comandos abaixo. Só os testes usam estas dependências.
 
 ```sh
 npm install --no-save --package-lock=false playwright jquery@3
@@ -12,19 +29,10 @@ npx playwright install chromium
 node tests/atendimento.cjs
 ```
 
-Para usar um Chromium e um jQuery 3 já instalados no Linux, informe os caminhos dos arquivos.
+Para usar o Chromium e o jQuery 3 já instalados no Linux, informe os caminhos dos arquivos.
 
 ```sh
 CHROMIUM_PATH=/usr/bin/chromium JQUERY_PATH=/usr/share/javascript/jquery/jquery.min.js node tests/atendimento.cjs
 ```
 
-O último cenário aguarda o prazo real de confirmação do registro. Ele verifica se uma resposta inconclusiva mantém o card atual bloqueado, com apenas um clique de gravação.
-
-## Conferência manual antes de usar em volume
-
-1. Em **Carteira**, ative a seleção no Kanban. Marque dois cards de teste em ordem inversa à da tela e clique em **Atender marcados**.
-2. Confira se o primeiro card é o primeiro que você marcou. Em **Mensagens**, edite e copie um modelo. Confira o texto colando em um editor. O envio fica com você.
-3. Escolha **Não atendeu** e confira o número do card, o canal, a observação e a data. Clique em **Cancelar**. O histórico deve ficar intacto.
-4. Em um atendimento real que corresponda ao resultado, confira a prévia e use **Confirmar e próximo**. O CRM deve ter um único novo registro no card de origem. O segundo card deve abrir sem nenhum registro novo.
-5. Abra novamente o primeiro card e escolha um resultado. Se o gerenciador já registrou o atendimento de hoje nesse navegador, a prévia indica classificação local. Cancele a prévia. O contador deve permanecer igual.
-6. Em caso de pendência, confira o histórico e a aba **Pendências** antes de continuar. Não repita a gravação.
+Duas rodadas verificam 30 passagens cada, com painel aberto e recolhido. Os tempos incluem a automação local e a Central simulada. O último cenário aguarda o prazo de confirmação e verifica se uma resposta inconclusiva bloqueia o card sem segundo clique.

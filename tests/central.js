@@ -11,6 +11,15 @@ function montarCentral(){
   bootstrap:{opportunity:{owner_id:137,stage_id:1}},open:false,oppId:'',
   interactionBaseline:baseline,scheduleEditMode:false,historyView:'all'
  };
+ const futuros=new Map(),interacoes=new Map();
+ window.futuro=(dias=2)=>{
+  const id=state.oppId,dt=new Date();dt.setDate(dt.getDate()+dias);
+  const date=dt.toLocaleDateString('sv-SE');
+  futuros.set(id,{id,date,time:'18:00',channel:'Ligação',note:'Retorno combinado'});
+  const card=$('.crm360-card[data-opportunity-id="'+id+'"]');
+  card.attr('data-next-due-at',date+' 18:00:00').find('.crm360-card-task-signal').attr('class','crm360-card-task-signal crm360-card-task-signal--ok').attr('data-task-signal-status','ok');
+  render(id);
+ };
  const board=$('<div id="crm360-kanban-board">').appendTo('body');
  const overlay=$('<div id="crm360-opp-center-overlay" style="display:none;width:520px"><div class="crm360-occ-drawer" role="dialog" aria-modal="true"><div id="crm360-opp-center-content"></div></div></div>').appendTo('body');
  const drawer=overlay.find('#crm360-opp-center-content');
@@ -26,7 +35,7 @@ function montarCentral(){
    },150);
   }
  };
- for(const id of ['11','22','33']){
+ for(const id of (window.idsTeste||['11','22','33'])){
   const card=$('<div class="crm360-card crm360-kanban-card" data-opportunity-id="'+id+'">'+
    '<a class="crm360-card-title crm360-kanban-card-title" data-crm360-open-opportunity="'+id+'">Exemplo '+id+'</a>'+
    '<span class="crm360-card-task-signal crm360-card-task-signal--none" data-task-signal-status="none">Sem próxima atividade</span></div>').appendTo(board);
@@ -51,7 +60,7 @@ function montarCentral(){
    <button id="crm360-history-tab-all">Todos</button>
    <form id="crm360-occ-edit-form"><input name="titulo" value="Exemplo"></form>
    <form id="crm360-occ-interaction-form">
-    <textarea id="crm360-occ-body"></textarea>
+    <input type="hidden" id="crm360-occ-schedule-enabled" value="0"><textarea id="crm360-occ-body"></textarea>
     <select id="crm360-occ-next-owner"><option value="137">Caio Nunes Amelotti</option></select>
     <button type="button" id="crm360-occ-next-step-toggle">Programar</button>
     <input style="display:none" id="crm360-occ-next-date" type="date">
@@ -71,15 +80,33 @@ function montarCentral(){
    if(key==='note')tab.addClass('is-active');
   }
   $('#crm360-occ-next-step-toggle').on('click',()=>$('#crm360-occ-next-date,#crm360-occ-next-time').show());
+  function showContact(item){
+   const heading=item.channel+(item.channel==='WhatsApp'?' registrado':' registrada');
+   const li=$('<li class="crm360-occ-timeline-item crm360-history-card" data-kind="interaction" data-interaction-id="771" data-opportunity-id="'+id+'">');
+   li.append($('<div>').text(heading),$('<div>').text(item.note)).prependTo('ol');
+  }
   save.on('click',()=>{
    const item={id,date:$('#crm360-occ-next-date').val(),time:$('#crm360-occ-next-time').val(),
     note:$('#crm360-occ-body').val(),channel:$('.crm360-occ-channel-btn.is-active').text()};
    gravados.push(item);
+   if(futuros.has(id)&&!item.date){
+    const req=$.Deferred(),data=new FormData();
+    data.set('channel',Object.keys(channels).find(c=>channels[c]===item.channel));
+    data.set('body',item.note);data.set('schedule_enabled','0');
+    const opts={url:'/admin/crm_kanban360/opportunity_center/save_interaction/'+id,type:'POST',data};
+    req.readyState=1;$(document).trigger('ajaxSend',[req,opts]);
+    interacoes.set(id,item);$('#crm360-occ-body').val('');showContact(item);
+    req.responseJSON={success:true,interaction_id:771,opportunity_id:id};req.readyState=4;req.status=200;
+    req.resolve(req.responseJSON);$(document).trigger('ajaxComplete',[req,opts]);return;
+   }
    if(window.semProva){state.dirty=true;return;}
    $('#crm360-occ-body').val('');showTask(item);
   });
   const last=gravados.find(x=>x.id===id);
-  if(last&&!window.semProva)showTask(last);
+  if(futuros.has(id)){
+   showTask(futuros.get(id));
+   if(interacoes.has(id))showContact(interacoes.get(id));
+  }else if(last&&!window.semProva)showTask(last);
  }
  function showTask({id,date,time,channel,note}){
   const br=date.split('-').reverse().join('/')+' '+time;
