@@ -1,4 +1,4 @@
-# SPHubs 0.8.0.0 · Atendimento no card
+# SPHubs 0.8.0.2 · Atendimento no card
 
 ## Google Drive
 
@@ -19,9 +19,9 @@ Os testes simulam o CRM. Validar no ambiente real a posição das datas na tabel
 
 ## Silêncio e passagem entre cards
 
-Em **Ajustes → Modo silencioso global do CRM**, escolha **Adiar 1 hora**, **Fechar por enquanto** ou **Desativado**. O botão do cabeçalho desliga e religa a última opção ativa. A preferência é compartilhada entre abas do mesmo navegador. Quem já havia desligado o modo continua com ele desligado.
+Em **Ajustes → Modo silencioso global do CRM**, escolha **Preferir 1 hora ou fechar**, **Fechar por enquanto** ou **Desativado**. O botão do cabeçalho desliga e religa a última opção ativa. A preferência é compartilhada entre abas do mesmo navegador. Quem já havia desligado o modo continua com ele desligado.
 
-O padrão solicita o adiamento pelo botão nativo de 60 minutos. Quando ele está ausente, duplicado, desabilitado ou encoberto, confira o aviso manualmente. O contador indica cliques solicitados. O desaparecimento da janela não comprova que o servidor registrou o adiamento. As filas de leitura continuam usando sua autorização separada de fechamento temporário.
+O padrão solicita o adiamento pelo botão nativo de 60 minutos. Se a opção não aparecer, o modo espera pelo menos 900 ms com o fechamento temporário disponível e confere novamente antes do clique. Se o botão de uma hora estiver duplicado, desabilitado ou encoberto, aguarda. Teste também o X temporário e o carregamento tardio do botão de uma hora. O contador indica cliques solicitados. O desaparecimento da janela não comprova que o servidor registrou o adiamento. As filas de leitura continuam usando sua autorização separada de fechamento temporário.
 
 Em ambiente de teste, abra dois cards marcados e simule um aviso de compromisso na passagem para o segundo. Confira uma única ação no botão escolhido e a continuidade da rodada sem repetir a abertura. Em **Desativado**, o aviso deve permanecer até intervenção manual.
 

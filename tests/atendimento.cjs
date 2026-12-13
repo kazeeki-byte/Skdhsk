@@ -384,6 +384,30 @@ async function run(browser){
   await aviso(p,true);await p.click('.sr-next');await pos(p,2);
   assert.deepEqual(await p.evaluate(()=>[acoes,abertos,gravados]),[['Adiar 1 hora'],['22','11'],[]]);
  });
+ await test('Silêncio fecha temporariamente sem 1h e ignora 15 minutos',async p=>{
+  await aviso(p,false,true);
+  await p.locator('[data-minutes="60"]').evaluate(b=>b.remove());
+  await setSilence(p,'snooze');
+  await p.waitForFunction(()=>acoes.length);await p.waitForTimeout(900);
+  assert.deepEqual(await p.evaluate(()=>acoes),['Fechar por enquanto']);await noWrite(p);
+ });
+ await test('Silêncio espera a opção de uma hora aparecer no aviso',async p=>{
+  await aviso(p);
+  await p.locator('[data-minutes="60"]').evaluate(b=>b.hidden=true);
+  await setSilence(p,'snooze');
+  await p.waitForTimeout(730);
+  await p.locator('[data-minutes="60"]').evaluate(b=>b.hidden=false);
+  await p.waitForFunction(()=>acoes.length);
+  assert.deepEqual(await p.evaluate(()=>acoes),['Adiar 1 hora']);await noWrite(p);
+ });
+ await test('Silêncio usa X temporário nativo se for a única opção',async p=>{
+  await aviso(p);
+  await p.locator('#crm360-overdue-commitment-dialog').evaluate(d=>{
+   d.innerHTML='<button class="crm360-commitment-temp-close-x crm360-overdue-commitment-icon-btn" data-crm360-alert-action="temporary_close">×</button>';
+  });
+  await setSilence(p,'snooze');await p.waitForFunction(()=>acoes.length);
+  assert.deepEqual(await p.evaluate(()=>acoes),['×']);await noWrite(p);
+ });
  await test('Silêncio permite fechar no avanço e restaura a escolha ao religar',async p=>{
   await setSilence(p,'close');
   await panel(p).getByText('Silêncio · Fechar',{exact:true}).click();
