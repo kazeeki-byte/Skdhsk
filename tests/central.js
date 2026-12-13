@@ -1,0 +1,95 @@
+// Central e Kanban fictícios. Os cliques são anotados em memória, sem rede.
+function montarCentral(){
+ const $=jQuery;
+ localStorage.setItem('sphubs-silent-alerts-v058','off');
+ window.CRM360_JS_BUILD='occ-kanban-no-dom-autopen-fix-20260828';
+ window.abertos=[];window.gravados=[];window.copias=[];
+ Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>copias.push(text)}});
+ $.fn.modal=function(){return this;};
+ const baseline=JSON.stringify({body:'',attachment:'0',scheduleEnabled:'0'});
+ const state=window.crm360CenterState={
+  bootstrap:{opportunity:{owner_id:137,stage_id:1}},open:false,oppId:'',
+  interactionBaseline:baseline,scheduleEditMode:false,historyView:'all'
+ };
+ const board=$('<div id="crm360-kanban-board">').appendTo('body');
+ const overlay=$('<div id="crm360-opp-center-overlay" style="display:none;width:520px"><div class="crm360-occ-drawer" role="dialog" aria-modal="true"><div id="crm360-opp-center-content"></div></div></div>').appendTo('body');
+ const drawer=overlay.find('#crm360-opp-center-content');
+ window.Crm360Occ={
+  oppId:()=>state.oppId,hasUnsavedChanges:()=>!!state.dirty,isEditFormDirty:()=>false,
+  isInlineValueDirty:()=>false,captureInteractionFormSnapshot:()=>baseline,
+  reloadCenterShell(){
+   const req=$.Deferred(),opts={url:'/admin/crm_kanban360/opportunity_center/load/'+state.oppId,type:'GET',data:{}};
+   req.readyState=1;$(document).trigger('ajaxSend',[req,opts]);
+   setTimeout(()=>{
+    render(state.oppId);req.readyState=4;req.status=200;req.responseJSON={success:true};
+    req.resolve(req.responseJSON);$(document).trigger('ajaxComplete',[req,opts]);
+   },150);
+  }
+ };
+ for(const id of ['11','22','33']){
+  const card=$('<div class="crm360-card crm360-kanban-card" data-opportunity-id="'+id+'">'+
+   '<a class="crm360-card-title crm360-kanban-card-title" data-crm360-open-opportunity="'+id+'">Exemplo '+id+'</a>'+
+   '<span class="crm360-card-task-signal crm360-card-task-signal--none" data-task-signal-status="none">Sem próxima atividade</span></div>').appendTo(board);
+  card.find('a').on('click',()=>{
+   const actual=window.diferente?'33':id;
+   state.oppId=actual;state.open=true;overlay.show();drawer.text('Carregando');abertos.push(actual);
+   setTimeout(()=>render(actual),40);
+  });
+ }
+ function render(id){
+  drawer.html(`<div class="crm360-opportunity-center">
+   <header class="crm360-center-header">
+    <div>Responsável pela oportunidade: Caio Nunes Amelotti</div>
+    <button data-status="open" class="crm360-center-status-btn is-active">Em andamento</button>
+    <button data-id="${id}" class="crm360-occ-mark-lost">Perdido</button>
+    <button data-id="${id}" class="crm360-occ-mark-won">Ganho</button>
+    <button class="crm360-occ-close" data-crm360-close-opportunity-center>X</button>
+   </header>
+   <div id="crm360-stage-pipeline"><div class="crm360-stage-node is-current" data-stage-name="Etapa">Etapa</div></div>
+   <select id="crm360-occ-timeline-filter"><option value="commercial_activity">Atividades</option></select>
+   <select id="crm360-occ-timeline-sort"><option value="newest">Recente</option></select>
+   <button id="crm360-history-tab-all">Todos</button>
+   <form id="crm360-occ-edit-form"><input name="titulo" value="Exemplo"></form>
+   <form id="crm360-occ-interaction-form">
+    <textarea id="crm360-occ-body"></textarea>
+    <select id="crm360-occ-next-owner"><option value="137">Caio Nunes Amelotti</option></select>
+    <button type="button" id="crm360-occ-next-step-toggle">Programar</button>
+    <input style="display:none" id="crm360-occ-next-date" type="date">
+    <input style="display:none" id="crm360-occ-next-time" type="time">
+    <button type="button" class="crm360-occ-save-btn">Registrar nota</button>
+   </form>
+   <div id="crm360-occ-next-wrap">Sem próxima atividade</div><ol></ol></div>`);
+  $('.crm360-occ-close').on('click',()=>{overlay.hide();drawer.empty();state.open=false;state.oppId='';});
+  const channels={note:'Nota',call:'Ligação',whatsapp:'WhatsApp',proposal:'Proposta'};
+  const save=$('.crm360-occ-save-btn');
+  for(const [key,label] of Object.entries(channels)){
+   const tab=$(`<button type="button" id="crm360-channel-tab-${key}-${id}" role="tab" class="crm360-occ-channel-btn">${label}</button>`).insertBefore(save);
+   tab.on('click',()=>{
+    $('.crm360-occ-channel-btn').removeClass('is-active');tab.addClass('is-active');
+    save.text('Registrar '+label.toLowerCase());
+   });
+   if(key==='note')tab.addClass('is-active');
+  }
+  $('#crm360-occ-next-step-toggle').on('click',()=>$('#crm360-occ-next-date,#crm360-occ-next-time').show());
+  save.on('click',()=>{
+   const item={id,date:$('#crm360-occ-next-date').val(),time:$('#crm360-occ-next-time').val(),
+    note:$('#crm360-occ-body').val(),channel:$('.crm360-occ-channel-btn.is-active').text()};
+   gravados.push(item);
+   if(window.semProva){state.dirty=true;return;}
+   $('#crm360-occ-body').val('');showTask(item);
+  });
+  const last=gravados.find(x=>x.id===id);
+  if(last&&!window.semProva)showTask(last);
+ }
+ function showTask({id,date,time,channel,note}){
+  const br=date.split('-').reverse().join('/')+' '+time;
+  const attrs=`data-activity-id="1${id}" data-due-date="${date}" data-due-time="${time}"`;
+  $('#crm360-occ-next-wrap').html(`<span class="crm360-occ-next" ${attrs}>${br}</span>`);
+  $('ol').html(`<li class="crm360-occ-timeline-item crm360-history-card" data-kind="activity" data-activity-state="scheduled" ${attrs} data-opportunity-id="${id}" data-owner-id="137">
+   <div>Atividade agendada: Retorno referente a ${channel}</div><div class="note"></div>
+   <div>Previsto para: ${br}</div><div>Responsável pelo próximo passo: Caio Nunes Amelotti</div>
+   <input type="checkbox" class="crm360-occ-complete-activity" data-opportunity-id="${id}" data-activity-id="1${id}"></li>`);
+  $('ol .note').text(note);
+ }
+}
+montarCentral();
