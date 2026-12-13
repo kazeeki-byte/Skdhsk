@@ -2543,7 +2543,7 @@ function cardMatches(ctx,h){
  return host?.dataset.card===ctx.r.id&&host.dataset.pipeline===ctx.p&&h.isConnected&&live?.d===ctx.d&&live.d.contains(h)&&live.p===ctx.p&&live.r.id===ctx.r.id;
 }
 // Só em memória enquanto esta página estiver aberta. Nenhum texto no armazenamento do navegador.
-// Venda pessoal. Somente o catálogo explicitamente salvo persiste neste navegador.
+// Venda pessoal. Catálogo e controle manual persistem por escolha do usuário.
 const saleDrafts=new Map(),temporaryPrices=new Map();
 function saleCents(raw){
  const s=String(raw).trim().replace(/^R\$\s*/,'');
@@ -2582,6 +2582,11 @@ function saleCalc(v){
 }
 const MAX_SALE_PAYMENTS=4;
 function salePlan(v,total){
+ if(v.mode==='half'){
+  if(total<2)throw Error('O total precisa permitir dois pagamentos.');
+  const first=Math.ceil(total/2);
+  return [{label:'50% na contratação',date:'',cents:first},{label:'50% na conclusão',date:'',cents:total-first}];
+ }
  const prep=v.mode==='split',entry=prep?saleCents(v.entry||'0'):0,n=prep?Number(v.n):1;
  if(!Number.isInteger(n)||n<1||prep&&n===1&&!entry)throw Error('Confira a entrada e o número de parcelas.');
  if(n+(entry?1:0)>MAX_SALE_PAYMENTS)throw Error('Limite de '+MAX_SALE_PAYMENTS+' pagamentos, incluindo a entrada.');
@@ -2596,7 +2601,40 @@ function salePlan(v,total){
  if(bills.reduce((s,x)=>s+x.cents,0)!==total)throw Error('Soma divergente. Revise os valores.');
  return bills;
 }
-function openSale(ctx,h){
+// Acompanhamento pessoal separado dos rascunhos e das baixas oficiais.
+function receiptKey(ctx){
+ const state=window.crm360CenterState,b=state?.bootstrap,u=id(b?.current_staff_id);
+ if(!u||u==='0'||String(state.oppId)!==ctx.r.id)return '';
+ return ['sphubs-baixas-v1',u,ctx.p,ctx.r.id,id(b.opportunity?.client_id)||'0'].join(':');
+}
+function readReceipts(key){
+ const raw=key&&localStorage.getItem(key);
+ if(!raw)return null;
+ const x=JSON.parse(raw);
+ if(!Array.isArray(x?.amounts)||!x.amounts.length||x.amounts.length>MAX_SALE_PAYMENTS||
+    !Array.isArray(x.paid)||x.paid.length!==x.amounts.length||x.paid.some(a=>typeof a!=='boolean')||
+    x.amounts.some(a=>!Number.isSafeInteger(a)||a<=0||a>99999999999)||
+    !['half','split','cash'].includes(x.mode)||(x.mode==='half'&&x.amounts.length!==2))
+  throw Error('Controle local inválido. Confira a quitação no financeiro.');
+ return x;
+}
+function receiptSummary(x){
+ const balance=x.amounts.reduce((s,a,i)=>s+(x.paid[i]?0:a),0);
+ return (x.mode==='half'?'50/50 · ':'')+x.paid.filter(Boolean).length+'/'+x.paid.length+
+  ' · '+(balance?'Saldo '+saleMoney(balance)+' · Reter documentos':'Quitação confirmada manualmente · Documentos liberáveis');
+}
+function receiptBadge(ctx,h){
+ const b=h.querySelector('.sr-receipt');if(!b)return;
+ let label='';
+ try{const x=readReceipts(receiptKey(ctx));if(x)label=receiptSummary(x);}
+ catch{label='Conferir pagamentos · Reter documentos';}
+ if(b.textContent!==label)b.textContent=label;
+ if(b.hidden!==!label)b.hidden=!label;
+}
+window.addEventListener('storage',e=>{
+ if(!e.key||e.key.startsWith('sphubs-baixas-v1:'))quickSync();
+});
+function openSale(ctx,h,initial=0){
  const {p,r,d}=ctx;
  const boot=()=>window.crm360CenterState?.bootstrap;
  const staff=()=>id(boot()?.current_staff_id);
@@ -2660,7 +2698,7 @@ function openSale(ctx,h){
  el('small','Prévia pessoal. Nada é gravado no CRM. O rascunho deste card dura até recarregar a página.',page);
  const nav=el('nav',undefined,page),totalBar=el('div','',page,'total'),body=el('div',undefined,page),status=el('div','',page,'status');
  status.setAttribute('role','status');
- const tabs=['Serviços','Contrato','Faturas','Dados do cliente','Meus preços'];
+ const tabs=['Serviços','Contrato','Faturas','Dados do cliente','Meus preços','Recebimentos'];
  let dirty=false;
  function total(){
   try{
@@ -2727,7 +2765,7 @@ function openSale(ctx,h){
   const payment=el('article',undefined,body);
   function schedule(){
    payment.replaceChildren();const bar=el('div',undefined,payment,'row');
-   for(const [key,label] of [['cash','À vista'],['split','Parcelado']]){
+   for(const [key,label] of [['cash','À vista'],['split','Parcelado'],['half','50% + 50%']]){
     button(bar,label,()=>{v.mode=key;schedule();}).setAttribute('aria-pressed',String(v.mode===key));
    }
    const row=el('div',undefined,payment,'row');
@@ -2735,6 +2773,10 @@ function openSale(ctx,h){
     field(row,'Entrada (R$)',v,'entry').inputMode='decimal';
     field(row,'Data da entrada',v,'entryDay',()=>{},'date');
     field(row,'Parcelas após entrada',v,'n').inputMode='numeric';
+   }
+   if(v.mode==='half'){
+    el('small','Metade na contratação e metade na conclusão, sem data fixa. Entregue a documentação somente após confirmar os dois pagamentos.',payment);
+    return;
    }
    field(row,v.mode==='split'?'1º vencimento':'Vencimento',v,'first',()=>{},'date');
    if(v.mode==='split')el('small','Até 4x sem entrada ou entrada + até 3 parcelas mensais. Meses mais curtos usam o último dia e os seguintes retomam o dia original.',payment);
@@ -2759,11 +2801,13 @@ function openSale(ctx,h){
   const a=saleCalc(v),bills=salePlan(v,a.total);
   const identification=fields.filter(([,k])=>v[k].trim()).map(([label,k])=>label+' — '+v[k].trim()).join('\n');
   const scope=[...a.items,v.notes.trim()].filter(Boolean).join('\n');
-  const due=b=>b.label+' · '+saleBR(b.date)+' · '+saleMoney(b.cents);
+  const due=b=>b.label+(b.date?' · '+saleBR(b.date):'')+' · '+saleMoney(b.cents);
   const text=['Minuta comercial · oportunidade #'+r.id,identification||'Empresa a conferir', 'Serviços contratados',scope,
    'Vigência — '+(v.term.trim()||'a definir'),'Subtotal '+saleMoney(a.gross)+' · Desconto '+saleMoney(a.discount),
-   'Valor contratado '+saleMoney(a.total),'Pagamento — '+(v.method.trim()||'a definir'),...bills.map(due)].join('\n');
+   'Valor contratado '+saleMoney(a.total),'Pagamento — '+(v.method.trim()||'a definir'),...bills.map(due),
+   ...(v.mode==='half'?['A documentação será entregue somente após a confirmação do segundo pagamento e a quitação integral do valor contratado.']:[])].join('\n');
   el('small',invoice?'Rascunhos para conferência. Confira as cobranças existentes antes de emitir no CRM.':'Use este escopo no modelo de contrato aprovado pela empresa. Confirme dados e cláusulas antes de assinar.',body);
+  button(body,'Acompanhar pagamentos',()=>show(5));
   if(!invoice){
    const box=el('article',undefined,body);el('pre',text,box);
    const bar=el('div',undefined,box,'row');copy(bar,'Copiar minuta',text);copy(bar,'Copiar escopo',scope);
@@ -2776,14 +2820,55 @@ function openSale(ctx,h){
    const box=el('article',undefined,body);el('strong',due(b),box);
    const detail=el('details',undefined,box);el('summary','Descrição',detail);el('pre',descriptions[i],detail);
    const bar=el('div',undefined,box,'row');
-   copy(bar,'Copiar descrição',descriptions[i]);copy(bar,'Valor',saleDecimal(b.cents));copy(bar,'Vencimento',saleBR(b.date));
+   copy(bar,'Copiar descrição',descriptions[i]);copy(bar,'Valor',saleDecimal(b.cents));if(b.date)copy(bar,'Vencimento',saleBR(b.date));
   });
+ }
+ function receipts(){
+  const key=receiptKey(ctx);
+  totalBar.textContent='Controle manual deste card · salvo apenas neste navegador';
+  el('small','Confira cada recebimento integral no financeiro antes de confirmar. Este aviso não bloqueia envios nem registra baixas no CRM.',body);
+  if(!key){el('p','Usuário não identificado. Confira os pagamentos no financeiro antes de liberar documentos.',body);return;}
+  const x=readReceipts(key),snapshot=localStorage.getItem(key);
+  function save(next){
+   if(key!==receiptKey(ctx)||snapshot!==localStorage.getItem(key))throw Error('Controle alterado. Reabra Recebimentos.');
+   if(next)localStorage.setItem(key,JSON.stringify(next));else localStorage.removeItem(key);
+   receiptBadge(ctx,h);show(5);
+  }
+  if(x){
+   const box=el('article',undefined,body);
+   el('b',receiptSummary(x),box);
+   el('p','Total acompanhado '+saleMoney(x.amounts.reduce((s,n)=>s+n,0)),box);
+   x.amounts.forEach((n,i)=>{
+    const label=x.mode==='half'?(i?'Conclusão':'Contratação'):x.mode==='cash'?'À vista':x.entry&&!i?'Entrada':'Parcela '+(i+1-Number(x.entry));
+    const row=el('div',undefined,box,'row'),desc=label+' · '+saleMoney(n);
+    el('span',desc+' · '+(x.paid[i]?'Confirmado':'Pendente'),row);
+    button(row,x.paid[i]?'Desfazer confirmação':'Confirmar recebimento',()=>{
+     if(!confirm((x.paid[i]?'Desfazer a confirmação local?':'Conferiu o pagamento integral no financeiro?')+' '+desc))return;
+     save({...x,paid:x.paid.map((p,j)=>i===j?!p:p)});
+    });
+   });
+   button(box,'Excluir controle local',()=>{if(confirm('Excluir o acompanhamento e todas as confirmações locais deste card?'))save(null);});
+  }
+  if(!v.lines.length){
+   if(!x)el('p','Adicione os serviços e escolha o pagamento para iniciar o controle.',body);
+   return;
+  }
+  const plan=el('article',undefined,body);
+  el('b','Venda em preparação',plan);
+  let bills;
+  try{bills=salePlan(v,saleCalc(v).total);}catch(e){el('p',e.message,plan);return;}
+  bills.forEach(b=>el('p',b.label+' · '+saleMoney(b.cents),plan));
+  if(x)el('small','O controle acima é independente deste rascunho. Substituir zera as confirmações anteriores.',plan);
+  button(plan,x?'Substituir controle':'Iniciar controle',()=>{
+   if(x&&!confirm('Substituir o plano e zerar todas as confirmações deste card?'))return;
+   save({mode:v.mode,entry:bills[0].label==='Entrada',amounts:bills.map(b=>b.cents),paid:bills.map(()=>false)});
+  },'primary');
  }
  function show(i){
   if(dirty&&i!==4)throw Error('Salve os preços antes de sair da tabela.');
   [...nav.children].forEach((b,j)=>b.setAttribute('aria-pressed',String(i===j)));
   body.replaceChildren();total();
-  try{[services,()=>documents(false),()=>documents(true),client,catalog][i]();}
+  try{[services,()=>documents(false),()=>documents(true),client,catalog,receipts][i]();}
   catch(e){el('p',e.message,body);button(body,'Revisar serviços',()=>show(0));}
   modal.scrollTop=0;
  }
@@ -2791,8 +2876,15 @@ function openSale(ctx,h){
  const dismiss=()=>{if(!dirty||confirm('Fechar sem salvar as mudanças na tabela pessoal?'))modal.close();};
  close.onclick=dismiss;modal.oncancel=e=>{e.preventDefault();dismiss();};
  const guard=setInterval(()=>{if(!document.hidden&&!safe())modal.close();},350);
- modal.onclose=()=>{clearInterval(guard);modal.remove();};
- show(0);modal.showModal();
+ const refresh=e=>{
+  if(!e.key||e.key===receiptKey(ctx)){
+   if(!safe()){modal.close();return;}
+   if(nav.children[5].getAttribute('aria-pressed')==='true')show(5);
+  }
+ };
+ window.addEventListener('storage',refresh);
+ modal.onclose=()=>{window.removeEventListener('storage',refresh);clearInterval(guard);modal.remove();};
+ show(initial);modal.showModal();
 }
 
 const messageDrafts=new Map();
@@ -3154,6 +3246,8 @@ function resultSync(ctx,host){
   mk('Conferir Ganho','sr-btn sr-won',closing);mk('Perdido…','sr-btn sr-lost',closing);
   const tools=el('div',undefined,h,'sr-row sr-tools');
   mk('Preparar venda','sr-sale',tools).onclick=()=>openSale(ctx,h);
+  const badge=mk('','sr-receipt',tools);badge.hidden=true;badge.onclick=()=>openSale(ctx,h,5);
+  badge.style.cssText='white-space:normal;max-width:100%;font-weight:bold';
   mk('Mensagens','sr-templates',tools).setAttribute('aria-expanded','false');
   const count=el('span','',tools,'sr-count');count.title='Cards distintos atendidos hoje pelo gerenciador neste funil e navegador. A contagem é local e não inclui outros dispositivos.';
   const pos=el('span','',tools,'sr-position');pos.hidden=true;
@@ -3176,6 +3270,7 @@ function resultSync(ctx,host){
   lab.textContent='Resultado:';for(const ev of ['pointerdown','mousedown','dblclick','keydown','click'])h.addEventListener(ev,e=>e.stopPropagation());
   const actions=host.querySelector(':scope > .sphubs-quick-actions');if(actions)host.insertBefore(h,actions);else host.append(h);
  }
+ receiptBadge(ctx,h);
  const results=resultAll()[p]||{},rec=results[r.id],today=followDate(0),attended=rec?.attended&&rec.day===today;
  const total=Object.values(results).filter(x=>x.attended&&x.day===today).length;
  const count=h.querySelector('.sr-count'),tally=total+(total===1?' card atendido hoje':' cards atendidos hoje');

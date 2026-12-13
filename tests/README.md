@@ -4,11 +4,19 @@
 
 Use dados fictícios. A ferramenta prepara textos e valores para conferência e cópia. Ela não emite cobranças, altera cadastros, movimenta o caixa ou salva o card.
 
-1. Abra **Preparar venda → Meus preços**. Informe um preço de referência de R$ 1.300,00 para PGR e salve. Só os nomes e preços da tabela são salvos no navegador por usuário identificado. Se o usuário não for identificado, a tabela dura até recarregar a página.
+1. Abra **Preparar venda → Meus preços**. Informe um preço de referência de R$ 1.300,00 para PGR e salve. Os nomes e preços da tabela são salvos no navegador por usuário identificado. Se o usuário não for identificado, a tabela dura até recarregar a página.
 2. Em **Serviços**, adicione PGR, quantidade 2, desconto de R$ 100,00 e uma condição fictícia. Confira o total de R$ 2.500,00. Alterações de preço na venda valem só para o card. A tabela pessoal não altera vendas já preparadas.
 3. Escolha **Parcelado**, três parcelas sem entrada e primeiro vencimento em 31 de janeiro de um ano futuro. Preencha **Dados do cliente** com uma empresa fictícia. Confira em **Contrato** a empresa, o escopo, o desconto e as datas. Fevereiro deve usar o último dia e março deve voltar ao dia 31.
 4. Em **Faturas**, confira uma parcela de R$ 833,34 e duas de R$ 833,33. Cada descrição deve conter o escopo e só o valor da respectiva parcela. Confira 4x sem entrada e entrada mais três parcelas. A quinta cobrança deve bloquear tanto a minuta quanto as faturas. À vista deve gerar uma única cobrança pelo total.
 5. Confira **Copiar valor do card** em um editor de texto. Feche a janela e abra outro card. O preço de referência deve permanecer e os dados da primeira venda devem ficar fora do novo card. Recarregar a página apaga os rascunhos. Confira eventuais cobranças existentes antes de lançar valores manualmente.
+
+## Recebimentos e entrega de documentos
+
+Em **Preparar venda**, selecione **50% + 50%**. O valor líquido de R$ 999,99 gera R$ 500,00 na contratação e R$ 499,99 na conclusão, sem vencimento fixo. Confira a condição de entrega na minuta.
+
+Em **Recebimentos**, clique em **Iniciar controle**. Confira cada pagamento integral no financeiro antes de confirmar. Com uma confirmação, o card deve mostrar o saldo e **Reter documentos**, inclusive após recarregar e reabrir. Com ambas, deve indicar quitação manual. Desfaça uma confirmação para verificar o retorno da retenção.
+
+O controle também aceita vendas à vista e parceladas. Os valores e confirmações ficam no navegador por usuário, funil, oportunidade e identificação do cliente disponível. O controle não acompanha mudanças do rascunho ou do CRM. Substituir o plano zera as confirmações. Excluir o controle remove o aviso. A ausência de aviso não comprova pagamento. A entrega continua manual.
 
 ## Como conferir no navegador
 

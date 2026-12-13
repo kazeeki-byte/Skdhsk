@@ -44,6 +44,32 @@ async function run(browser){
  const venda=p=>p.locator('dialog.sphubs-sale');
  const tocar=(p,name)=>venda(p).getByRole('button',{name,exact:true}).click();
  const valor=(p,name,value)=>venda(p).getByLabel(name,{exact:true}).fill(value);
+ await test('Venda 50/50 exige quitação, permite reversão e separa usuários',async p=>{
+  await p.evaluate(()=>{crm360CenterState.bootstrap.current_staff_id=137;});
+  await p.click('.sr-sale');await tocar(p,'Adicionar');await valor(p,'Unitário (R$)','999,99');
+  await tocar(p,'50% + 50%');await tocar(p,'Contrato');
+  const text=await venda(p).locator('pre').innerText();
+  assert.match(text,/contratação.*500,00/);assert.match(text,/conclusão.*499,99/);assert.match(text,/quitação integral/);
+  await tocar(p,'Faturas');assert.equal(await venda(p).locator('strong').count(),2);
+  await tocar(p,'Acompanhar pagamentos');await tocar(p,'Iniciar controle');
+  p.on('dialog',d=>d.accept());
+  const pay=()=>venda(p).getByRole('button',{name:'Confirmar recebimento'}).first().click();
+  await pay();await tocar(p,'Fechar');
+  const badge=p.locator('.sr-receipt');
+  assert.match(await badge.innerText(),/1\/2.*499,99.*Reter/);
+  await p.reload();for(const file of [jquery,fixture,script])await p.addScriptTag({path:file});
+  await p.evaluate(()=>{crm360CenterState.bootstrap.current_staff_id=137;});
+  await p.locator('[data-crm360-open-opportunity="22"]').first().click();
+  await badge.waitFor();assert.match(await badge.innerText(),/1\/2.*499,99.*Reter/);
+  await badge.click();await pay();await tocar(p,'Fechar');
+  assert.match(await badge.innerText(),/2\/2.*liberáveis/);
+  await badge.click();await venda(p).getByText('Desfazer confirmação').first().click();await tocar(p,'Fechar');
+  assert.match(await badge.innerText(),/500,00.*Reter/);
+  await p.evaluate(()=>{crm360CenterState.bootstrap.current_staff_id=221;});
+  await p.click('.sr-sale');await tocar(p,'Recebimentos');
+  assert.equal(await venda(p).getByText('Desfazer confirmação').count(),0);
+  await noWrite(p);
+ });
  await test('Venda pessoal, desconto, escopo e parcelas com ajuste de centavos',async p=>{
   await p.evaluate(()=>{crm360CenterState.bootstrap.current_staff_id=137;});
   await p.click('.sr-sale');await tocar(p,'Meus preços');
