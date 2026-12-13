@@ -2580,9 +2580,11 @@ function saleCalc(v){
  if(total<=0)throw Error('O desconto precisa ser menor que o valor dos serviços.');
  return {items,gross,discount,total};
 }
+const MAX_SALE_PAYMENTS=4;
 function salePlan(v,total){
  const prep=v.mode==='split',entry=prep?saleCents(v.entry||'0'):0,n=prep?Number(v.n):1;
- if(!Number.isInteger(n)||n<1||n>60||prep&&n===1&&!entry)throw Error('Confira a entrada e o número de parcelas (até 60).');
+ if(!Number.isInteger(n)||n<1||prep&&n===1&&!entry)throw Error('Confira a entrada e o número de parcelas.');
+ if(n+(entry?1:0)>MAX_SALE_PAYMENTS)throw Error('Limite de '+MAX_SALE_PAYMENTS+' pagamentos, incluindo a entrada.');
  if(total-entry<n)throw Error('O saldo deve permitir ao menos um centavo por parcela.');
  const dates=saleDates(v.first,n),bills=[];
  if(entry){
@@ -2735,7 +2737,7 @@ function openSale(ctx,h){
     field(row,'Parcelas após entrada',v,'n').inputMode='numeric';
    }
    field(row,v.mode==='split'?'1º vencimento':'Vencimento',v,'first',()=>{},'date');
-   if(v.mode==='split')el('small','Parcelas mensais. Meses mais curtos usam o último dia e os seguintes retomam o dia original.',payment);
+   if(v.mode==='split')el('small','Até 4x sem entrada ou entrada + até 3 parcelas mensais. Meses mais curtos usam o último dia e os seguintes retomam o dia original.',payment);
   }
   schedule();const actions=el('div',undefined,body,'row');
   button(actions,'Preparar contrato',()=>show(1),'primary');button(actions,'Preparar faturas',()=>show(2));

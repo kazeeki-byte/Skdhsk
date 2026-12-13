@@ -51,14 +51,14 @@ async function run(browser){
   await tocar(p,'Salvar meus preços');await tocar(p,'Serviços');await tocar(p,'Adicionar');
   await valor(p,'Qtd.','2');await valor(p,'Desconto (R$)','100');
   await valor(p,'Escopo adicional e condições do contrato','ESCOPO FICTÍCIO');
-  await tocar(p,'Parcelado');await valor(p,'Parcelas após entrada','6');await valor(p,'1º vencimento','2032-01-31');
+  await tocar(p,'Parcelado');await valor(p,'Parcelas após entrada','3');await valor(p,'1º vencimento','2032-01-31');
   await tocar(p,'Preparar contrato');
   const text=await venda(p).locator('pre').innerText();
   assert.match(text,/2\.500,00/);assert.match(text,/29\/02\/2032/);assert.match(text,/31\/03\/2032/);
-  assert.equal(text.match(/416,67/g).length,4);assert.equal(text.match(/416,66/g).length,2);
+  assert.equal(text.match(/833,33/g).length,2);assert.equal(text.match(/833,34/g).length,1);
   await tocar(p,'Ver faturas');await tocar(p,'Copiar todas as cobranças');
   assert.doesNotMatch(await p.evaluate(()=>copias.at(-1)),/2\.500,00|1\.300,00/);
-  assert.equal((await p.evaluate(()=>copias.at(-1))).match(/ESCOPO FICTÍCIO/g).length,6);
+  assert.equal((await p.evaluate(()=>copias.at(-1))).match(/ESCOPO FICTÍCIO/g).length,3);
   assert.equal(await p.evaluate(()=>JSON.stringify([localStorage,sessionStorage]).includes('ESCOPO FICTÍCIO')),false);
   await tocar(p,'Fechar');await p.click('.sr-next');await p.locator('[data-card="11"] .sr-sale').click();
   assert.equal(await venda(p).getByLabel('Escopo adicional e condições do contrato').inputValue(),'');
@@ -78,6 +78,21 @@ async function run(browser){
   await tocar(p,'Salvar meus preços');await tocar(p,'Fechar');
   await p.evaluate(()=>{crm360CenterState.bootstrap.current_staff_id=222;});
   await p.click('.sr-sale');await tocar(p,'Adicionar');assert.equal(await venda(p).getByLabel('Unitário (R$)').inputValue(),'');
+  await noWrite(p);
+ });
+ await test('Venda limita a quatro pagamentos incluindo entrada na minuta e nas faturas',async p=>{
+  await p.click('.sr-sale');await tocar(p,'Adicionar');await valor(p,'Unitário (R$)','400');
+  await tocar(p,'Parcelado');await valor(p,'1º vencimento','2032-01-31');
+  for(const [entry,n,valid] of [['','4',true],['','5',false],['100','4',false],['100','3',true]]){
+   await valor(p,'Entrada (R$)',entry);await valor(p,'Parcelas após entrada',n);
+   await tocar(p,'Contrato');
+   assert.equal(await venda(p).locator('pre').count(),valid?1:0);
+   if(!valid)await venda(p).getByText(/Limite de 4 pagamentos/).waitFor();
+   await tocar(p,'Faturas');
+   assert.equal(await venda(p).locator('strong').count(),valid?4:0);
+   if(!valid)await venda(p).getByText(/Limite de 4 pagamentos/).waitFor();
+   await tocar(p,'Serviços');
+  }
   await noWrite(p);
  });
  await test('Venda bloqueia preço inválido, desconto excessivo e saldo insuficiente',async p=>{
