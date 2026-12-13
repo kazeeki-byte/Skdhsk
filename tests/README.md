@@ -1,4 +1,14 @@
-# SPHubs 0.7.7.0 · Atendimento no card
+# SPHubs 0.7.8.0 · Atendimento no card
+
+## Preparar venda no card
+
+Use dados fictícios. A ferramenta prepara textos e valores para conferência e cópia. Ela não emite cobranças, altera cadastros, movimenta o caixa ou salva o card.
+
+1. Abra **Preparar venda → Meus preços**. Informe um preço de referência de R$ 1.300,00 para PGR e salve. Só os nomes e preços da tabela são salvos no navegador por usuário identificado. Se o usuário não for identificado, a tabela dura até recarregar a página.
+2. Em **Serviços**, adicione PGR, quantidade 2, desconto de R$ 100,00 e uma condição fictícia. Confira o total de R$ 2.500,00. Alterações de preço na venda valem só para o card. A tabela pessoal não altera vendas já preparadas.
+3. Escolha **Parcelado**, seis parcelas sem entrada e primeiro vencimento em 31 de janeiro de um ano futuro. Preencha **Dados do cliente** com uma empresa fictícia. Confira em **Contrato** a empresa, o escopo, o desconto e as datas. Fevereiro deve usar o último dia e março deve voltar ao dia 31.
+4. Em **Faturas**, confira quatro parcelas de R$ 416,67 e duas de R$ 416,66. Cada descrição deve conter o escopo e só o valor da respectiva parcela. Confira também com entrada anterior ao primeiro vencimento e depois à vista. À vista deve gerar uma única cobrança pelo total.
+5. Confira **Copiar valor do card** em um editor de texto. Feche a janela e abra outro card. O preço de referência deve permanecer e os dados da primeira venda devem ficar fora do novo card. Recarregar a página apaga os rascunhos. Confira eventuais cobranças existentes antes de lançar valores manualmente.
 
 ## Como conferir no navegador
 
