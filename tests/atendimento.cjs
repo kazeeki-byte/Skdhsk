@@ -251,6 +251,49 @@ async function run(browser){
  const makeFuture=async p=>{
   await p.evaluate(()=>window.futuro());await p.locator('.sr-wait').waitFor();
  };
+ await test('Lote local de 638 cards com aviso, abertura de card, redesenho e falha de rede',async p=>{
+  await analyze(p);
+  const ui=panel(p);
+  await ui.getByText('Google Drive · sincronização').click();
+  await p.evaluate(()=>{
+   const board=document.querySelector('#crm360-kanban-board');
+   for(let i=1000;i<1635;i++){
+    const el=document.createElement('div');el.className='crm360-card crm360-kanban-card';
+    el.dataset.opportunityId=i;el.textContent='Teste';board.append(el);
+   }
+   const alert=document.createElement('div');alert.id='crm360-overdue-commitment-dialog';
+   alert.textContent='Aviso';document.body.append(alert);
+   reads.length=0;
+   const real=fetch;window.calls=[];
+   window.fetch=async(url,opts)=>{
+    if(url.includes('/load/')){
+     calls.push(url);
+     if(calls.length===15){
+      board.querySelector('a').click();
+      board.replaceWith(board.cloneNode(true));
+     }
+     if(calls.length===90)throw Error('Falha de teste');
+    }
+    return real(url,opts);
+   };
+  });
+  p.once('dialog',d=>d.accept());
+  await ui.getByText('Ler localmente').click();
+  await ui.getByText(/Falha de teste/).waitFor({timeout:15000});
+  assert.equal(await ui.getByText('Baixar JSON').isDisabled(),true);
+  await ui.getByText('Retomar leitura',{exact:true}).click();
+  await ui.getByText(/Pronta · funil 2 .*638 de 638/).waitFor({timeout:20000});
+  for(const label of ['Baixar JSON','Exportar leitura para o Google']){
+   if(label.startsWith('Exportar'))await ui.getByText('Transferir por arquivo').click();
+   const wait=p.waitForEvent('download');
+   await ui.getByText(label,{exact:true}).click();
+   const data=JSON.parse(require('node:fs').readFileSync(await (await wait).path(),'utf8'));
+   assert.equal(data.cards.length,638);
+   assert.equal(new Set(data.cards.map(c=>c.key)).size,638);
+   assert.equal(await p.evaluate(()=>calls.length),639);
+  }
+  assert.deepEqual(await p.evaluate(()=>[abertos.length,gravados.length]),[2,0]);
+ },'2');
  await test('Drive exporta leitura mínima e importa retorno sem gravar no CRM',async p=>{
   await analyze(p);
   const ui=panel(p);

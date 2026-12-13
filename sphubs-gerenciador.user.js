@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         SPHubs - Gerenciador de Carteira
 // @namespace    caio-sp-segmed
-// @version      0.8.0.0
+// @version      0.8.0.1
 // @description  Atendimento por card com retomada de marcados, preservação do retorno, rascunhos e conferência financeira
 // @match        https://app.crmsphubs.com.br/admin/*
 // @run-at       document-idle
@@ -12,6 +12,7 @@
 // ==/UserScript==
 (() => {
 'use strict';
+// 0.8.0.1: leitura local retomável e exportação independente da conexão.
 // 0.8.0.0: integração pessoal opcional com Google Sheets e resultados.
 // 0.7.10.0: central de sugestões de atendimento por faixa de vencimento.
 // 0.7.9.0: análise de vencimentos no funil de Renovações.
@@ -375,7 +376,7 @@ const el=(tag,text,parent,cls)=>{const e=document.createElement(tag);if(text!==u
 let rescheduleActive=false;
 const root=el('div',undefined,document.body);root.id='sphubs-carteira-v02';root.style.cssText='position:fixed;right:12px;bottom:12px;z-index:2147483600;font:13px/1.4 Arial,sans-serif;color:#e5edf7';
 const sh=root.attachShadow({mode:'open'});el('style',`*{box-sizing:border-box}button,input,select,textarea{font:inherit;color:#e5edf7;background:#19283b;border:1px solid #52627b;border-radius:6px;padding:7px}button{cursor:pointer;background:#304760}button:hover{background:#405c78}button:disabled{opacity:.45;cursor:default}h3,h4,p{margin:0}label{display:block;font-size:12px;color:#bacce2}input,select,textarea{width:100%;min-width:0}input[type=checkbox]{width:auto}textarea{resize:vertical} [hidden]{display:none!important}.panel{background:#142132;border:1px solid #52627b;border-radius:10px;padding:12px;width:min(490px,calc(100vw - 24px));max-height:85vh;max-height:min(85dvh,calc(100dvh - 24px));display:flex;flex-direction:column;overflow:hidden;box-shadow:0 6px 25px #0007}.row{display:flex;gap:6px;align-items:center;flex-wrap:wrap}.row>*{flex:1;min-width:0}.muted{color:#b7c7db;font-size:12px}.section{border:1px solid #40516a;border-radius:7px;padding:9px;display:grid;gap:7px}table{width:100%;border-collapse:collapse;font-size:12px}td,th{padding:5px;text-align:left;border-bottom:1px solid #40516a;overflow-wrap:anywhere}th{position:sticky;top:0;background:#22354c}td button{padding:4px 6px} .warn{color:#fcd28a} .good{color:#a7e7b7}`,sh);
-const panel=el('section',undefined,sh,'panel'),head=el('div',undefined,panel,'row');el('h3','SPHubs · Carteira v0.8.0.0',head);head.style.flexShrink='0';const side=el('button','Mover',head);side.type='button';side.style.flex='0 0 auto';side.title='Mover painel para o outro lado';side.onclick=()=>{const left=root.style.left==='12px';root.style.left=left?'auto':'12px';root.style.right=left?'12px':'auto';};const toggle=el('button','Abrir',head);toggle.type='button';toggle.style.flex='0 0 auto';
+const panel=el('section',undefined,sh,'panel'),head=el('div',undefined,panel,'row');el('h3','SPHubs · Carteira v0.8.0.1',head);head.style.flexShrink='0';const side=el('button','Mover',head);side.type='button';side.style.flex='0 0 auto';side.title='Mover painel para o outro lado';side.onclick=()=>{const left=root.style.left==='12px';root.style.left=left?'auto':'12px';root.style.right=left?'12px':'auto';};const toggle=el('button','Abrir',head);toggle.type='button';toggle.style.flex='0 0 auto';
 healthBanner=el('div','',panel,'warn');panel.insertBefore(healthBanner,head.nextSibling);
 healthBanner.style.cssText='padding:6px 10px;background:#fff1cc;color:#603900;font-size:12px';
 showHealth(storageFault);
@@ -1081,7 +1082,7 @@ async function loadFullBoard(){
  });
 }
 
-function exportReport(){if(!DEFAULTS[pid]||activePipeline()!==pid)throw Error('Leia o funil atual antes de exportar.');const states={overdue:0,none:0,ok:0,unknown:0},triage={awaiting_owner:0,excluded:0,protected:0,review:0,candidate:0,keep:0},owners={mine:0,other:0,unassigned:0,unknown:0};const storedObservations=read(sessionStorage,OKEY);let priorities=0;for(const r of rows){const x=rowData(r);states[r.state]++;triage[evaluate(x,profiles[pid])]++;owners[x.owner in owners?x.owner:'unknown']++;if(priority(x,profiles[pid]))priorities++;}const obj={format:'sphubs-carteira',version:'0.8.0.0',health:{jquery:typeof window.jQuery==='function',webLocks:!!navigator.locks?.request,board:!!one('#crm360-kanban-board'),cardCount:all('.crm360-card.crm360-kanban-card').length,structuredCardCount:all('.crm360-card.crm360-kanban-card[data-color-state][data-lock-version]').length},silentMode:{enabled:silentModule.enabled,manualCloseRequests:silentModule.clicks-silentModule.snoozes,manualSnoozeRequests:silentModule.snoozes,...silentModule.metrics},lastScan:safeFields(lastScan,'requested read manualPauses manualResumes popupTemporaryCloses verificationReopens elapsedSeconds'),lastLoad:lastLoad?.pipelineId===pid?safeFields(lastLoad,'pipelineId clicks initial final elapsedSeconds'):null,pipelineId:pid,profiles,quickAttempts:quickAttemptExport(pid),reschedule:rescheduleExport(pid),scope:'cards carregados; leitura automática parcial; execução autorizada separada no relatório',autoRead:rows.filter(r=>observations.has(reviewKey(r))).length,autoReadPersisted:rows.filter(r=>Object.prototype.hasOwnProperty.call(storedObservations,reviewKey(r))).length,autoOwnerCounts:rows.reduce((a,r)=>{const o=observations.get(reviewKey(r));if(o)a[o.owner]=(a[o.owner]||0)+1;return a;},{}),cards:rows.length,states,triage,owners,awaitingOwnerReview:owners.unknown,confirmedOtherOrUnassigned:owners.other+owners.unassigned,priorities,kanbanSelection:{enabled:boardMode,marked:boardPid===pid?boardSelection.size:0,eligible:boardPid===pid?rows.filter(r=>boardSelection.has(r.id)&&planEligible(r)).length:0},planning:{selected:selection.size,preview:plan.length,mode:'batch_max_50',limit:+execLimit.value,preflight:preparedCurrent()?{checked:prepared.results.length,eligible:prepared.results.filter(x=>x.ok).length,selected:prepared.results.filter(x=>x.ok&&x.include).length}:null},execution:journal&&journal.pipeline===pid?{mode:journal.mode||'individual',items:journal.items.map((x,i)=>({index:i+1,...(reportId.checked?{opportunityId:x.id}:{}),date:x.date,time:x.time,initialState:x.state,channel:x.channel||'note',reusedSaveProof:!!x.reusedSaveProof,reusedCompletionProof:!!x.reusedCompletionProof,replaceFuture:!!x.replaceFuture,newProofMode:x.newProofMode||undefined,saveProofMs:x.saveProofMs,completionProofMs:x.completionProofMs,proofDiagnostic:x.proofDiagnostic,status:x.status,updatedAt:x.updatedAt?new Date(x.updatedAt).toISOString():undefined,requiresReview:!!x.error})),lastRun:journal.lastRun||undefined,interrupted:!!journal.stop}:null};const url=URL.createObjectURL(new Blob([JSON.stringify(obj,null,2)],{type:'application/json'}));const a=el('a',undefined,document.body);a.href=url;a.download=`SPHubs_Carteira_v0.8.0.0_funil_${pid}.json`;a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);say('Download do resumo JSON solicitado. Confira os downloads do navegador.');}
+function exportReport(){if(!DEFAULTS[pid]||activePipeline()!==pid)throw Error('Leia o funil atual antes de exportar.');const states={overdue:0,none:0,ok:0,unknown:0},triage={awaiting_owner:0,excluded:0,protected:0,review:0,candidate:0,keep:0},owners={mine:0,other:0,unassigned:0,unknown:0};const storedObservations=read(sessionStorage,OKEY);let priorities=0;for(const r of rows){const x=rowData(r);states[r.state]++;triage[evaluate(x,profiles[pid])]++;owners[x.owner in owners?x.owner:'unknown']++;if(priority(x,profiles[pid]))priorities++;}const obj={format:'sphubs-carteira',version:'0.8.0.1',health:{jquery:typeof window.jQuery==='function',webLocks:!!navigator.locks?.request,board:!!one('#crm360-kanban-board'),cardCount:all('.crm360-card.crm360-kanban-card').length,structuredCardCount:all('.crm360-card.crm360-kanban-card[data-color-state][data-lock-version]').length},silentMode:{enabled:silentModule.enabled,manualCloseRequests:silentModule.clicks-silentModule.snoozes,manualSnoozeRequests:silentModule.snoozes,...silentModule.metrics},lastScan:safeFields(lastScan,'requested read manualPauses manualResumes popupTemporaryCloses verificationReopens elapsedSeconds'),lastLoad:lastLoad?.pipelineId===pid?safeFields(lastLoad,'pipelineId clicks initial final elapsedSeconds'):null,pipelineId:pid,profiles,quickAttempts:quickAttemptExport(pid),reschedule:rescheduleExport(pid),scope:'cards carregados; leitura automática parcial; execução autorizada separada no relatório',autoRead:rows.filter(r=>observations.has(reviewKey(r))).length,autoReadPersisted:rows.filter(r=>Object.prototype.hasOwnProperty.call(storedObservations,reviewKey(r))).length,autoOwnerCounts:rows.reduce((a,r)=>{const o=observations.get(reviewKey(r));if(o)a[o.owner]=(a[o.owner]||0)+1;return a;},{}),cards:rows.length,states,triage,owners,awaitingOwnerReview:owners.unknown,confirmedOtherOrUnassigned:owners.other+owners.unassigned,priorities,kanbanSelection:{enabled:boardMode,marked:boardPid===pid?boardSelection.size:0,eligible:boardPid===pid?rows.filter(r=>boardSelection.has(r.id)&&planEligible(r)).length:0},planning:{selected:selection.size,preview:plan.length,mode:'batch_max_50',limit:+execLimit.value,preflight:preparedCurrent()?{checked:prepared.results.length,eligible:prepared.results.filter(x=>x.ok).length,selected:prepared.results.filter(x=>x.ok&&x.include).length}:null},execution:journal&&journal.pipeline===pid?{mode:journal.mode||'individual',items:journal.items.map((x,i)=>({index:i+1,...(reportId.checked?{opportunityId:x.id}:{}),date:x.date,time:x.time,initialState:x.state,channel:x.channel||'note',reusedSaveProof:!!x.reusedSaveProof,reusedCompletionProof:!!x.reusedCompletionProof,replaceFuture:!!x.replaceFuture,newProofMode:x.newProofMode||undefined,saveProofMs:x.saveProofMs,completionProofMs:x.completionProofMs,proofDiagnostic:x.proofDiagnostic,status:x.status,updatedAt:x.updatedAt?new Date(x.updatedAt).toISOString():undefined,requiresReview:!!x.error})),lastRun:journal.lastRun||undefined,interrupted:!!journal.stop}:null};const url=URL.createObjectURL(new Blob([JSON.stringify(obj,null,2)],{type:'application/json'}));const a=el('a',undefined,document.body);a.href=url;a.download=`SPHubs_Carteira_v0.8.0.1_funil_${pid}.json`;a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);say('Download do resumo JSON solicitado. Confira os downloads do navegador.');}
 toggle.onclick=()=>{if(rescheduleActive&&body.hidden)return;body.hidden=!body.hidden;msg.hidden=body.hidden;nav.hidden=body.hidden;toolbar.hidden=body.hidden;runControls.hidden=body.hidden;toggle.textContent=body.hidden?'Abrir':'Recolher';};search.oninput=render;filter.onchange=render;ownerFilter.onchange=render;scanScope.onchange=render;for(const e of [owner,adv,days,attempts,late,evidence])e.onchange=updateVerdict;
 
 // presentation only; all original controls are moved, not duplicated.
@@ -1181,7 +1182,7 @@ let diagArmed=false,diagHover=null;const diagRecords=[];
 const diagToggle=btn(diagBox,'Ativar captura técnica',()=>{if(scanning||busy)throw Error('Aguarde a operação atual.');diagArmed=!diagArmed;diagHover=null;diagRefresh();say(diagArmed?'Diagnóstico ativo. Abra o campo no CRM e pressione Alt + Shift + D.':'Diagnóstico desativado.');});diagToggle.classList.add('primary');
 const diagCaptureBtn=btn(diagBox,'Registrar tela atual (sem alterar)',()=>diagCapture());
 const diagLog=el('div',undefined,diagBox);diagLog.style.cssText='display:grid;gap:5px;max-height:240px;overflow:auto';
-const diagExportBtn=btn(diagBox,'Exportar diagnóstico JSON',()=>{if(!diagRecords.length)throw Error('Nenhuma captura registrada.');const obj={format:'sphubs-diagnostico-saneamento',version:'0.8.0.0',scope:'DOM local; sem escrita; sem histórico, valores de campos livres ou dados de cliente intencionais',captures:diagRecords.map((item,index)=>({index:index+1,...safeFields(item,'kind pipelineId at drawerOpen ownerCategory'),controls:Array.isArray(item.controls)?item.controls.length:0,sections:Object.keys(item).length}))};const url=URL.createObjectURL(new Blob([JSON.stringify(obj,null,2)],{type:'application/json'}));const a=el('a',undefined,document.body);a.href=url;a.download='SPHubs_Diagnostico_Saneamento_v0.8.0.0.json';a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);});
+const diagExportBtn=btn(diagBox,'Exportar diagnóstico JSON',()=>{if(!diagRecords.length)throw Error('Nenhuma captura registrada.');const obj={format:'sphubs-diagnostico-saneamento',version:'0.8.0.1',scope:'DOM local; sem escrita; sem histórico, valores de campos livres ou dados de cliente intencionais',captures:diagRecords.map((item,index)=>({index:index+1,...safeFields(item,'kind pipelineId at drawerOpen ownerCategory'),controls:Array.isArray(item.controls)?item.controls.length:0,sections:Object.keys(item).length}))};const url=URL.createObjectURL(new Blob([JSON.stringify(obj,null,2)],{type:'application/json'}));const a=el('a',undefined,document.body);a.href=url;a.download='SPHubs_Diagnostico_Saneamento_v0.8.0.1.json';a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);});
 btn(diagBox,'Limpar capturas',()=>{diagRecords.length=0;diagRefresh();say('Capturas locais limpas.');});
 el('p','Os dados ficam apenas em memória até a exportação. Não recarregue a página antes de exportar. Não são coletados HTML integral, histórico, notas, campos livres, URLs, cookies ou tokens. As listas de responsáveis, tags e etapas podem conter nomes internos; confira o JSON antes de enviar.',diagBox,'muted');
 function diagRefresh(){diagStatus.textContent=`${diagRecords.length} capturas · ${diagArmed?'ativo':'desativado'}`;diagToggle.textContent=diagArmed?'Desativar captura técnica':'Ativar captura técnica';diagCaptureBtn.disabled=!diagArmed;diagExportBtn.disabled=!diagRecords.length;diagLog.replaceChildren();for(const [i,r] of diagRecords.entries())el('p',`${i+1}. ${r.kind} · ${r.controls.length} controles · ${r.menus.length} menus${r.drawerOpen?' · card aberto':''}`,diagLog,'muted');}
@@ -1275,7 +1276,7 @@ const sanReview=el('div',undefined,sanView,'section');el('h4','2 · Revise o ant
 const sanConsentLabel=el('label',undefined,sanReview);const sanConsent=el('input',undefined,sanConsentLabel);sanConsent.type='checkbox';sanConsentLabel.append(document.createTextNode(' Autorizo as alterações exibidas nos cards liberados.'));
 const sanExec=btn(sanReview,'Executar saneamento aprovado',sanExecute);sanExec.classList.add('primary');sanConsent.onchange=()=>sanRefresh();
 const sanReport=el('div',undefined,sanView,'section');el('h4','3 · Último resultado',sanReport);const sanResult=el('div',undefined,sanReport,'sanList');
-btn(sanReport,'Exportar relatório de saneamento',()=>{if(!sanLog)throw Error('Nenhum relatório de saneamento.');const data={format:'sphubs-saneamento',version:'0.8.0.0',...logOnly(sanLog)};const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));const a=el('a',undefined,document.body);a.href=url;a.download='SPHubs_Saneamento_v0.8.0.0.json';a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);});
+btn(sanReport,'Exportar relatório de saneamento',()=>{if(!sanLog)throw Error('Nenhum relatório de saneamento.');const data={format:'sphubs-saneamento',version:'0.8.0.1',...logOnly(sanLog)};const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));const a=el('a',undefined,document.body);a.href=url;a.download='SPHubs_Saneamento_v0.8.0.1.json';a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);});
 function sanSelectRetry(includeReviewed=false){
  ensureBoardIdle();
  const log=read(localStorage,SAN_KEY);if(log.pipeline!==activePipeline()||!DEFAULTS[log.pipeline])throw Error('Abra o funil do relatório.');
@@ -1516,7 +1517,7 @@ el('style',`.nav{grid-template-columns:repeat(4,minmax(0,1fr))}.nav button{font-
 sanRender();
 const holdView=views.holds;el('h4','Pendências de execução por oportunidade',holdView);el('p','Outros cards continuam liberados. Confira a gravação no CRM antes de liberar o card. Itens não iniciados arquivados são apenas referência para nova seleção.',holdView,'muted');
 const holdList=el('div',undefined,holdView,'sanList');btn(holdView,'Atualizar pendências',renderHolds);
-btn(holdView,'Exportar pendências arquivadas',()=>{const url=URL.createObjectURL(new Blob([JSON.stringify({format:'sphubs-pendencias',version:'0.8.0.0',entries:entriesOnly(holdArchive()),agendaMirrors:entriesOnly(agendaMirrors()),saneamento:logOnly(currentSanLog()),agenda:logOnly(journal)},null,2)],{type:'application/json'}));const a=el('a',undefined,document.body);a.href=url;a.download='SPHubs_Pendencias_v0.8.0.0.json';a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);});
+btn(holdView,'Exportar pendências arquivadas',()=>{const url=URL.createObjectURL(new Blob([JSON.stringify({format:'sphubs-pendencias',version:'0.8.0.1',entries:entriesOnly(holdArchive()),agendaMirrors:entriesOnly(agendaMirrors()),saneamento:logOnly(currentSanLog()),agenda:logOnly(journal)},null,2)],{type:'application/json'}));const a=el('a',undefined,document.body);a.href=url;a.download='SPHubs_Pendencias_v0.8.0.1.json';a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);});
 function holdEntries(){const result=holdArchive().filter(e=>e.blocked||e.item.status==='pending'&&!e.reviewedAt).map((e)=>({...e,where:'archive'}));for(const e of agendaMirrors())if(e.run!==journal?.holdRun)result.push({...e,where:'mirror',token:holdToken('agenda',e.pipeline,e.item)});const log=currentSanLog();for(const [source,l] of [['san',log],['agenda',journal]])if(l?.items)for(const i of l.items){if(source==='san'?!sanHeld(i):!agendaHeld(i))continue;result.push({source,pipeline:l.pipeline,item:i,blocked:true,generation:l.startedAt||l.started,where:'current',token:holdToken(source,l.pipeline,i)});}return result;}
 function renderHolds(){holdList.replaceChildren();const entries=holdEntries();el('p',entries.length?entries.filter(e=>e.blocked).length+' bloqueio(s) individual(is) · '+entries.length+' registro(s)':'Nenhuma pendência de execução.',holdList,'muted');for(const e of entries){const i=e.item,p=e.pipeline,c=el('div',undefined,holdList,'sanItem');el('strong',(i.name||'#'+i.id)+' · #'+i.id,c);el('p',(p==='1'?'Comercial':'Renovações')+' · '+(e.source==='san'?'Saneamento / atalhos':'Agenda')+' · '+(e.blocked&&e.item.status!=='pending'?'Conferência necessária':'Não iniciado (referência)'),c,e.blocked?'warn':'muted');if(i.error)el('p',i.error,c,'muted');btn(c,'Abrir card #'+i.id,()=>sanOpenReport(i,p));btn(c,e.item.status==='pending'?'Retirar da fila local':e.blocked?'Conferi este card · liberar':'Arquivar referência',()=>reviewHold(e));}}
 async function reviewHold(e){if(scanning||busy||!navigator.locks?.request)throw Error('Aguarde a operação atual.');await executionLock(async lock=>{if(!lock||scanning||busy)throw Error('Outra operação está em andamento.');if(e.blocked&&!(e.source==='agenda'&&e.item.status==='pending')){if(activePipeline()!==e.pipeline)throw Error('Abra o funil do card.');checkAlert();const d=verifyDrawer({id:e.item.id});if(!readyCard({id:e.item.id})||!noDraft(d)||hasOtherModal()||busyInside(d))throw Error('Abra o card correto e confira os dados.');if(!confirm('Conferiu no CRM o resultado da operação de #'+e.item.id+'? Liberar este card não grava nem repete nenhuma alteração.'))return;}if(e.source==='agenda'&&e.item.status==='pending'&&!confirm('Retirar este card da fila local sem gravar? Ele exigirá nova prévia.'))return;
@@ -3957,37 +3958,77 @@ function drivePacket(mode){
  if(!['1','2'].includes(p))throw Error('Abra um funil.');
  return {v:1,p,mode,run:crypto.randomUUID(),at:driveTime(),scope:'Somente resultados',cards:[],events:driveQueue().filter(e=>e.key.startsWith(p+':')),prefs:Object.keys(localStorage).filter(k=>k.startsWith(drivePrefix+'pref:'+p+':')).map(k=>JSON.parse(localStorage.getItem(k)))};
 }
-async function driveCollect(mode){
- if(mode==='read')return {v:1,mode};
- ensureBoardIdle();checkAlert();
- const data=drivePacket(mode),board=paginationBoard(),live=liveMarkMap(),today=followDate(0);
- const keys=[...paginationSnapshot(board)];
+// O lote pertence à aba. Nunca use referências de elementos vivos depois da captura.
+function readSnapshot(){
+ const board=paginationBoard();
+ if(!board)throw Error('Carregue o Kanban primeiro.');
+ const keys=[...paginationSnapshot(board)],visibleCards=liveMarkMap();
  if(!keys.length||keys.length>10000)throw Error('Carregue de 1 a 10.000 cards.');
- data.scope=paginationButtons(board).length?'Parcial':'Filtro atual';
+ const cards=new Map();
+ for(const k of keys){
+  const card=visibleCards.get(k);
+  if(!card)throw Error('Card sem identificação segura. Confira o Kanban.');
+  const {contractEndDate,laudoExpiryDate}=card.dataset;
+  const innerText=card.innerText.split(/\n/).filter(line=>/^(validade|vencimento|fim) /.test(fold(line))).join('\n');
+  cards.set(k,{dataset:{contractEndDate,laudoExpiryDate},innerText});
+ }
+ return {cards,scope:paginationButtons(board).length?'Parcial':'Filtro atual'};
+}
+let driveBatch=null;
+function driveGuard(batch){
+ if(activePipeline()!==batch.data.p)throw Error('Volte ao funil inicial para retomar.');
+ if(batch.today!==followDate(0))throw Error('O dia mudou. Inicie uma nova leitura.');
+}
+function driveProgress(){
+ const b=driveBatch;
+ driveLocalNote.textContent=b?(b.ready?'Pronta':'Em memória')+' · funil '+b.data.p+' · '+b.started+' · '+b.done.size+' de '+b.cards.size+' cards · '+b.data.scope+'. Mantenha a aba aberta.':'A leitura usa os cards carregados no início. Você pode abrir cards enquanto ela avança.';
+ driveResume.disabled=!b||b.ready||driveBusy;
+ driveSave.disabled=!b?.ready;
+ driveSend.disabled=!b?.ready||driveBusy;
+}
+async function driveCollect(mode,resume){
+ if(mode==='read')return {v:1,mode};
+ if(!resume){
+  const data=drivePacket(mode),{cards,scope}=readSnapshot();
+  data.scope=scope;
+  driveBatch={data,cards,today:followDate(0),started:new Date().toLocaleTimeString('pt-BR'),done:new Set(),ready:false,contracts:null};
+ }
+ const batch=driveBatch;
+ if(!batch)throw Error('Faça uma leitura primeiro.');
+ const {data,cards:live,today,done}=batch;
+ driveGuard(batch);
+ if(batch.ready)return data;
+ driveProgress();
+ const keys=[...live.keys()].filter(k=>!done.has(k));
  let stopped=false;
- const check=()=>{if(stopped||activePipeline()!==data.p||board!==paginationBoard()||today!==followDate(0)||drawer()||busy||scanning)throw Error('O Kanban mudou. Faça nova leitura.');};
- const contracts=new Map();
- if(data.p==='2'){
+ const check=()=>{driveGuard(batch);if(stopped)throw Error('Pausada.');};
+ if(data.p==='2'&&!batch.contracts){
+  driveStatus.textContent='Conferindo contratos…';
+  const contracts=new Map();
   for(const row of await payTable('contracts/table',9,'contratos')){
+   check();
    let client='';try{client=requireClient(row.html,'');}catch{}
    contracts.set(row.key,{client,end:renewEnd(row.cells)});
   }
+  batch.contracts=contracts;
  }
+ const contracts=batch.contracts;
  let index=0;
  async function worker(){
   while(index<keys.length){
    check();const k=keys[index++],card=live.get(k),key=data.p+':'+k;
    const c={key,client:'',stage:'',state:'',owner:'Incerto',last:'',next:'',checked:'',changed:'',flag:'Revisar',reason:'Sem confirmação',date:'',kind:'',docs:[]};
+   let closing;
    const receive=(o,b)=>{
     c.client=id(o.client_id);c.stage=id(o.stage_id);
     c.owner=[null,'','0',0].includes(o.owner_id)?'Livre':!id(o.owner_id)?'Incerto':id(o.owner_id)===(id(b.current_staff_id)||'137')?'Meu':'Outro';
     c.last=driveDate(o.last_interaction_at);c.next=driveDate(b.next_activity?.due_at);c.changed=driveDate(o.updated_at);
     const won=driveDate(o.won_at),lost=driveDate(o.lost_at);
     c.state=won?'Ganho':lost?'Perdido':/^(open|aberto)$/.test(fold(o.status))?'Aberto':'Consultar CRM';
-    if((won||lost)&&!data.events.some(e=>e.id===key+':'+c.state))data.events.push({key,id:key+':'+c.state,type:'Fechamento',result:c.state,channel:'',at:won||lost,source:'CRM'});
+    if(won||lost)closing={key,id:key+':'+c.state,type:'Fechamento',result:c.state,channel:'',at:won||lost,source:'CRM'};
    };
    if(data.p==='2'){
-    const item=await renewCheck(k,card,contracts,today,check,{receive,c});
+    const item=await renewCheck(k,card,contracts,today,()=>driveGuard(batch),{receive,c});
     if(!c.owner||item?.why==='Identificação divergente')throw Error('Identificação do card divergente.');
     if(item?.due){c.flag='Sugerir';c.reason='Sem contato identificado';c.checked=driveTime();}
     else if(item?.why)c.reason=item.why;
@@ -3997,13 +4038,19 @@ async function driveCollect(mode){
     if(!o||String(o.id??o.opportunity_id??j.data.opportunity_id)!==k||String(o.pipeline_id)!==data.p)throw Error('Confira a identidade do card.');
     receive(o,b);c.flag='Comercial';c.reason='';
    }
-   check();data.cards.push(c);driveStatus.textContent='Lendo '+data.cards.length+' de '+keys.length+' cards…';
+   driveGuard(batch);
+   if(closing&&!data.events.some(e=>e.id===closing.id))data.events.push(closing);
+   data.cards.push(c);done.add(k);
+   driveStatus.textContent='Lendo '+done.size+' de '+live.size+' cards…';
+   if(done.size%10===0)driveProgress();
   }
  }
- const jobs=await Promise.allSettled([worker(),worker(),worker()].map(p=>p.catch(e=>{stopped=true;throw e;})));
- const failed=jobs.find(x=>x.status==='rejected');if(failed)throw failed.reason;
- check();const now=liveMarkMap();
- if(now.size!==live.size||keys.some(k=>live.get(k)!==now.get(k)))throw Error('A carteira mudou. Atualize a leitura.');
+ let failure;
+ await Promise.all([worker(),worker(),worker()].map(p=>p.catch(e=>{failure??=e;stopped=true;})));
+ if(failure)throw failure;
+ check();
+ if(done.size!==live.size)throw Error('Leitura incompleta.');
+ batch.ready=true;driveProgress();
  return data;
 }
 function driveReceive(x,packet){
@@ -4014,6 +4061,7 @@ function driveReceive(x,packet){
  function xKey(k){return typeof k==='string'&&/^[12]:[1-9]\d*$/.test(k);}
  const pending=x.ack?JSON.parse(localStorage.getItem(drivePrefix+'pending:'+x.ack)||'null'):null;
  if(pending){
+  if(driveBatch?.data.run===x.ack){driveBatch=null;driveProgress();}
   for(const uid of pending.ids)localStorage.removeItem(drivePrefix+'event:'+uid);
   for(const row of pending.prefs){const k=drivePrefix+'pref:'+row[0];if(localStorage.getItem(k)===JSON.stringify(row))localStorage.removeItem(k);}
   localStorage.removeItem(drivePrefix+'pending:'+x.ack);
@@ -4054,31 +4102,55 @@ function driveConnect(){
   window.addEventListener('message',listen);
  });
 }
-async function driveRun(mode,file=false){
- if(driveBusy||renewJob)return;
- driveBusy=true;
+function driveDownload(){
+ if(!driveBatch?.ready)throw Error('Termine a leitura local.');
+ driveGuard(driveBatch);
+ const data=driveBatch.data;
+ drivePending(data);
+ const url=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}));
+ const a=document.createElement('a');a.href=url;a.download='SPHubs-'+data.run+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),30000);
+ driveInfo('Abra o conector privado, envie o arquivo e importe o retorno');
+}
+async function driveRun(mode,target='google',resume=false){
+ if(driveBusy||renewJob){driveStatus.textContent='Aguarde a leitura atual.';return;}
+ driveBusy=true;driveProgress();
+ let port;
  try{
-  driveStatus.textContent='Preparando…';
-  if(mode!=='read'&&!confirm('Preparar IDs, datas, situação e resultados do funil ativo para a sua base pessoal? Use apenas o seu próprio conector.'))return;
-  const port=file?null:await driveConnect(),data=await driveCollect(mode);
-  drivePending(data);
-  if(file){
-   const url=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}));
-   const a=document.createElement('a');a.href=url;a.download='SPHubs-'+data.run+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),30000);
-   driveInfo('Abra o conector privado, envie o arquivo e importe o retorno');return;
+  if(mode!=='read'&&!resume){
+   if(!confirm((driveBatch?'Substituir a leitura local anterior? ':'')+'Preparar IDs, datas, situação e resultados do funil ativo para a sua base pessoal? Use apenas o seu próprio conector.'))return;
   }
+  driveStatus.textContent='Preparando…';
+  // O navegador exige o clique do usuário para abrir a janela. O modo local independe dela.
+  if(target==='google')port=await driveConnect();
+  const data=await driveCollect(mode,resume);
+  if(target==='local'){driveInfo('Leitura pronta. Envie ao Drive ou baixe o JSON');return;}
+  if(target==='file'){driveDownload();return;}
+  drivePending(data);
   driveStatus.textContent='Confirme na janela do Google.';
   const answer=await new Promise((resolve,reject)=>{
    const t=setTimeout(()=>{port.close();reject(Error('Sem confirmação. Verifique Leituras antes de repetir.'));},240000);
    port.onmessage=e=>{clearTimeout(t);port.close();resolve(e.data);};port.postMessage(data);
   });
   driveReceive(answer,data);
- }catch(e){driveStatus.textContent=e.message;}finally{driveBusy=false;}
+ }catch(e){
+  const message=driveBatch&&!driveBatch.ready&&mode!=='read'&&/Falha de rede ou sessão|demorou para responder/.test(e.message)
+   ?'Confira sua conexão e sessão. Mantenha esta aba aberta.':e.message;
+  driveStatus.textContent=message+(driveBatch&&mode!=='read'?(driveBatch.ready?' Leitura disponível para baixar.':' Use Retomar leitura nesta aba.'):'');
+ }finally{port?.close();driveBusy=false;driveProgress();}
 }
 btn(driveActions,'Sincronizar com Drive',()=>driveRun('sync'));
 btn(driveActions,'Atualizar alterações',()=>driveRun('delta'));
 btn(driveActions,'Carregar do Drive',()=>driveRun('read'));
-btn(driveBackup,'Exportar leitura para o Google',()=>driveRun('delta',true));
+const driveLocal=el('div',undefined,driveBox,'row');
+driveBox.insertBefore(driveLocal,driveBackup);
+const driveLocalNote=el('p',undefined,driveBox,'muted');
+driveBox.insertBefore(driveLocalNote,driveLocal);
+btn(driveLocal,'Ler localmente',()=>driveRun('sync','local'));
+const driveResume=btn(driveLocal,'Retomar leitura',()=>driveRun('sync','local',true));
+const driveSend=btn(driveLocal,'Enviar leitura pronta',()=>driveRun('sync','google',true));
+const driveSave=btn(driveLocal,'Baixar JSON',driveDownload);
+driveProgress();
+btn(driveBackup,'Exportar leitura para o Google',()=>driveBatch?.ready?driveDownload():driveRun('delta','file',!!driveBatch));
 const driveFile=el('input',undefined,driveBackup);driveFile.type='file';driveFile.accept='.json';driveFile.setAttribute('aria-label','Importar retorno da planilha');
 driveFile.onchange=async()=>{try{driveReceive(JSON.parse(await driveFile.files[0].text()));}catch{driveInfo('Confira o arquivo de retorno');}finally{driveFile.value='';}};
 
@@ -4184,15 +4256,14 @@ function renewRank(items){
  return ordered;
 }
 async function renewRead(){
- ensureBoardIdle();checkAlert();
  if(renewJob||activePipeline()!=='2')return;
- const board=paginationBoard(),cards=liveMarkMap();
- if(!board||!cards.size)throw Error('Carregue o Kanban de Renovações primeiro.');
- const keys=[...paginationSnapshot(board)],today=followDate(0);
+ if(driveBusy)throw Error('Aguarde a leitura do Drive.');
+ const {cards,scope}=readSnapshot();
+ const keys=[...cards.keys()],today=followDate(0);
  const job={stop:false};renewJob=job;renewStart.disabled=true;renewStop.hidden=false;
  renewDay=today;renewList.replaceChildren();renewNote.textContent='Conferindo contratos…';
  const check=()=>{
-  if(job.stop||activePipeline()!=='2'||today!==followDate(0)||board!==paginationBoard()||scanning||busy||drawer()||document.hidden)throw Error('Análise interrompida. Atualize os vencimentos.');
+  if(job.stop||activePipeline()!=='2'||today!==followDate(0))throw Error('Análise interrompida. Atualize os vencimentos.');
  };
  try{
   let contracts=null;
@@ -4216,8 +4287,6 @@ async function renewRead(){
    }
   }
   await Promise.all([worker(),worker(),worker()]);check();
-  const live=liveMarkMap();
-  if(live.size!==keys.length||keys.some(k=>live.get(k)!==cards.get(k)))throw Error('O Kanban mudou. Repita a análise.');
   const blocked=new Set(results.filter(x=>x.why&&x.group).map(x=>x.group));
   const groups=new Set(),suggestions=[],review=[];
   for(const x of results.sort((a,b)=>(a.age??Infinity)-(b.age??Infinity)||+a.k- +b.k)){
@@ -4251,12 +4320,13 @@ async function renewRead(){
    const openButton=btn(actions,'Conferir card #'+x.k,async()=>{
     if(opening||renewJob)return;
     ensureBoardIdle();checkAlert();
-    if(activePipeline()!=='2'||today!==followDate(0)||liveMarkMap().get(x.k)!==cards.get(x.k))throw Error('Atualize a análise.');
+    const current=liveMarkMap().get(x.k);if(!current)throw Error('Carregue este card no Kanban.');
+    if(activePipeline()!=='2'||today!==followDate(0))throw Error('Atualize a análise.');
     opening=true;openButton.disabled=true;
     try{
      if(!x.why){
-      const fresh=await renewCheck(x.k,cards.get(x.k),contracts,today,check);check();
-      if(!openButton.isConnected||renewJob||liveMarkMap().get(x.k)!==cards.get(x.k))return;
+      const fresh=await renewCheck(x.k,current,contracts,today,check);check();
+      if(!openButton.isConnected||renewJob||liveMarkMap().get(x.k)!==current)return;
       if(fresh?.due!==x.due||fresh.group!==x.group||fresh.date!==x.date){
        removed.add(x.k);draw();el('p','Card #'+x.k+' mudou. Atualize a análise.',queue,'warn');return;
       }
@@ -4279,7 +4349,7 @@ async function renewRead(){
    queue.replaceChildren();
    const active=ranked.filter(x=>!removed.has(x.k)&&!later.has(x.k));
    renewNote.textContent=dm(today)+' · '+done+' cards · '+active.length+(active.length===1?' sugestão':' sugestões')+
-    (paginationButtons(board).length?' · Kanban parcial':'')+(contracts?'':' · lista de contratos indisponível');
+    (scope==='Parcial'?' · Kanban parcial':'')+(contracts?'':' · lista de contratos indisponível');
    const bar=el('div',undefined,queue,'row');
    for(const [key,label,test] of filters){
     const n=active.filter(test).length;
