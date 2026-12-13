@@ -172,6 +172,51 @@ async function run(browser){
   await p.evaluate(()=>document.querySelector('#janelaTeste').remove());await p.click('.sr-retry');await pos(p,2);
   assert.deepEqual(await p.evaluate(()=>abertos),['22','11']);
  });
+ const silence=p=>panel(p).getByLabel('Ação do modo silencioso');
+ const setSilence=async(p,value)=>{
+  await panel(p).getByText('Ajustes',{exact:true}).click();
+  await silence(p).selectOption(value);
+ };
+ async function aviso(p,onNext=false,hold=false){
+  await p.evaluate(({onNext,hold})=>{
+   window.acoes=[];
+   const open=()=>{
+    const d=document.createElement('div');d.id='crm360-overdue-commitment-dialog';
+    d.style.cssText='position:fixed;left:20px;top:100px;z-index:2147483647;background:white;padding:15px';
+    d.innerHTML='<button class="crm360-overdue-commitment-btn crm360-commitment-snooze" data-minutes="15">Adiar 15 min</button>'+
+     '<button class="crm360-overdue-commitment-btn crm360-commitment-snooze" data-crm360-alert-action="snooze" data-minutes="60">Adiar 1 hora</button>'+
+     '<button class="crm360-overdue-commitment-btn crm360-overdue-commitment-btn-soft" data-crm360-alert-action="temporary_close">Fechar por enquanto</button>';
+    d.onclick=e=>{acoes.push(e.target.textContent);if(!hold)d.remove();};document.body.append(d);
+   };
+   if(onNext)document.querySelector('[data-crm360-open-opportunity="11"]').addEventListener('click',open);else open();
+  },{onNext,hold});
+ }
+ await test('Silêncio padrão adia uma hora durante avanço sem segunda trava',async p=>{
+  await p.evaluate(()=>{localStorage.removeItem('sphubs-silent-alerts-v058');window.dispatchEvent(new StorageEvent('storage'));});
+  assert.equal(await silence(p).inputValue(),'snooze');
+  await aviso(p,true);await p.click('.sr-next');await pos(p,2);
+  assert.deepEqual(await p.evaluate(()=>[acoes,abertos,gravados]),[['Adiar 1 hora'],['22','11'],[]]);
+ });
+ await test('Silêncio permite fechar no avanço e restaura a escolha ao religar',async p=>{
+  await setSilence(p,'close');
+  await panel(p).getByText('Silêncio · Fechar',{exact:true}).click();
+  assert.equal(await silence(p).inputValue(),'off');
+  await panel(p).getByText('Silêncio OFF',{exact:true}).click();
+  assert.equal(await silence(p).inputValue(),'close');
+  await aviso(p,true);await p.click('.sr-next');await pos(p,2);
+  assert.deepEqual(await p.evaluate(()=>acoes),['Fechar por enquanto']);
+ });
+ await test('Silêncio desligado respeita avisos e não duplica nem troca o prazo',async p=>{
+  assert.equal(await silence(p).inputValue(),'off');
+  await aviso(p,false,true);await p.waitForTimeout(900);
+  assert.deepEqual(await p.evaluate(()=>acoes),[]);
+  await p.locator('[data-minutes="60"]').evaluate(b=>b.disabled=true);
+  await setSilence(p,'snooze');await p.waitForTimeout(900);
+  assert.deepEqual(await p.evaluate(()=>acoes),[]);
+  await p.locator('[data-minutes="60"]').evaluate(b=>b.disabled=false);
+  await p.waitForFunction(()=>acoes.length);await p.waitForTimeout(1400);
+  assert.deepEqual(await p.evaluate(()=>acoes),['Adiar 1 hora']);await noWrite(p);
+ });
  await test('Aviso nativo some sozinho e a rodada continua',async p=>{
   await p.evaluate(()=>{
    document.querySelector('[data-crm360-open-opportunity="11"]').addEventListener('click',()=>{
