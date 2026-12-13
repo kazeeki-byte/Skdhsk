@@ -153,8 +153,8 @@ async function run(browser){
       o.laudo_expiry_date=day.toLocaleDateString('sv-SE');
      }
      Object.assign(o,window.ajustes?.[k]);
-     if(k==='33')o.owner_id=137;
-     if(k==='44')o.owner_id=171;
+     if(k==='33'){o.owner_id=137;o.tag_ids=[11];}
+     if(k==='44'){o.owner_id=171;o.tag_ids=[4];}
      if(k==='88')delete o.owner_id;
      if(k==='99')o.renewal_contract_id=59;
      data={data:{bootstrap:{opportunity:o,rnv_panel:{}}}};
@@ -187,6 +187,33 @@ async function run(browser){
   await p.waitForFunction(()=>abertos.length===2);
   assert.deepEqual(await p.evaluate(()=>[abertos,gravados]),[['22','11'],[]]);
  },'2',['22','11','33','44','55','66','77','88','99','111']);
+ await test('Renovação virgem ignora dono formal, respeita tag, agenda e histórico e revalida antes de abrir',async p=>{
+  await p.evaluate(()=>{
+   window.ajustes={22:{owner_id:24},11:{owner_id:24,tag_ids:[4]},12:{owner_id:24,next_due_at:'2026-01-01'},13:{owner_id:24},14:{owner_id:24},15:{owner_id:24},55:{owner_id:24}};
+   const card=k=>document.querySelector('.crm360-card[data-opportunity-id="'+k+'"]');
+   card(13).insertAdjacentHTML('beforeend','<span class="crm360-card-tag">Tag</span>');
+   card(14).dataset.nextDueAt='2026-12-31';
+   card(15).querySelector('.crm360-card-task-signal').remove();
+  });
+  await analyze(p);
+  const ui=panel(p),list=ui.locator('.renewQueue');
+  assert.deepEqual(await list.locator('button:first-child').allTextContents(),['Conferir card #22']);
+  assert.match(await list.innerText(),/Virgem.*Thiago/);
+  await ui.getByText('Google Drive · sincronização').click();
+  p.once('dialog',d=>d.accept());
+  await ui.getByText('Ler localmente').click();
+  await ui.getByText(/Pronta · funil 2/).waitFor();
+  const dl=p.waitForEvent('download');
+  await ui.getByText('Baixar JSON').click();
+  const data=JSON.parse(require('node:fs').readFileSync(await (await dl).path(),'utf8'));
+  assert.deepEqual(data.cards.filter(c=>c.flag==='Sugerir').map(c=>c.key),['2:22']);
+  assert.equal(data.cards.find(c=>c.key==='2:22').owner,'Outro');
+  assert.match(data.cards.find(c=>c.key==='2:22').reason,/Virgem/);
+  await p.evaluate(()=>window.ajustes[22].tag_ids=[4]);
+  await list.getByText('Conferir card #22').click();
+  await ui.getByText(/Card #22 mudou/).waitFor();
+  await noWrite(p);
+ },'2',['22','11','12','13','14','15','55']);
  await test('Renovação distribui 7 recentes, 1 intermediário e 2 antigos sem incluir futuros ou arquivo',async p=>{
   await p.evaluate(()=>window.idades={22:0,11:1,12:2,13:3,14:4,15:5,16:30,17:31,18:59,19:60,20:119,21:120,23:121,24:-1,25:500,55:7});
   await analyze(p);
@@ -218,7 +245,7 @@ async function run(browser){
   await noWrite(p);
  },'2',['22','11','12','13','14','15','16','17','18','19','20','21','23','24','25','55']);
  await test('Renovação prioriza data recente por cliente e redistribui vagas sem recentes',async p=>{
-  await p.evaluate(()=>{window.idades={22:0,11:120,12:60,13:90,14:121,15:119};window.ajustes={22:{owner_id:137},11:{client_id:12}};});
+  await p.evaluate(()=>{window.idades={22:0,11:120,12:60,13:90,14:121,15:119};window.ajustes={22:{owner_id:137,tag_ids:[11]},11:{client_id:12}};});
   await analyze(p);
   const box=panel(p).getByText('Central de atendimento · Renovações').locator('..');
   const list=box.locator('.renewQueue button:first-child');

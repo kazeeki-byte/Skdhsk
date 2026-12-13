@@ -1,4 +1,4 @@
-# SPHubs 0.8.0.2 · Atendimento no card
+# SPHubs 0.8.0.3 · Atendimento no card
 
 ## Google Drive
 
@@ -9,7 +9,7 @@ Consulte integracao/LEIA-ME.txt. Use uma cópia sem clientes para validar a impl
 1. No funil **Renovações**, confira os filtros. Se houver mais páginas, use **Carteira → Carregar carteira completa**. Feche o card aberto.
 2. Em **Meu dia**, clique em **Analisar renovações**. A análise usa o dia local do navegador. Confira o total lido e o aviso de Kanban parcial. **Parar análise** descarta a leitura depois que as consultas em andamento terminarem.
 3. Compare com um contrato cuja data de término seja hoje. A análise considera o contrato vinculado pelo número e confere o cliente na listagem. Também lê campos explícitos de validade e datas rotuladas no card. Um compromisso atrasado ou uma fatura vencida não comprova o vencimento de um laudo.
-4. Para sugerir abordagem, o card precisa estar sem responsável e sem indício de contato na oportunidade de renovação. Um contato antigo nesse card também impede a sugestão. A análise separa casos com outros responsáveis, interações, pendências e dados inconclusivos em **Conferência manual**. Confira os contatos feitos fora do CRM.
+4. Para sugerir abordagem, o card precisa estar sem tag, sem compromisso e sem indício de contato na oportunidade de renovação. Um contato antigo nesse card também impede a sugestão. A análise separa casos com tags, compromissos, interações, pendências e dados inconclusivos em **Conferência manual**. Confira os contatos feitos fora do CRM.
 5. **Conferir card** relê o responsável e o histórico da sugestão antes de abrir. A análise não assume oportunidades, envia mensagens ou altera contratos. Refazer a análise atualiza a lista. Verifique também que a seção não aparece no Comercial.
 
 6. Confira a fila sugerida com vencimentos de hoje e dos últimos 120 dias. Se houver volume, cada dez sugestões incluem sete de hoje a 30 dias, uma de 31 a 59 e duas de 60 a 120. Na recuperação, os mais próximos de 120 dias vêm primeiro. As vagas restantes vão para outras faixas. O filtro por faixa permite atender uma delas isoladamente.
