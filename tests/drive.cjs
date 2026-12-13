@@ -1,0 +1,31 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm'),crypto=require('node:crypto');
+const c={SpreadsheetApp:{flush(){}},Utilities:{formatDate:()=> '2026-12-13T11:30:00'}};
+vm.runInNewContext(fs.readFileSync(__dirname+'/../integracao/Conector.gs','utf8')+';this.headers=schema',c);
+const store={Regras:[[],[0,0,0,7],[0,0,0,1],[0,0,0,2]]};
+for(const [n,h] of Object.entries(c.headers))store[n]=[h];
+const book={getSpreadsheetTimeZone:()=>'America/Sao_Paulo',getSheetByName(n){
+ const target=store[n];
+ return {getLastRow:()=>target.length,getMaxRows:()=>5000,getRange(r,col,count,width){
+  return {getValues:()=>target.slice(r-1,r-1+count).map(row=>row.slice(col-1,col-1+width)),setValues:rows=>rows.forEach((row,i)=>{target[r-1+i]=row.slice()})};
+ }};
+}};
+const data={v:1,mode:'sync',run:crypto.randomUUID(),at:46369.35,p:'2',scope:'Filtro atual',cards:[],prefs:[],events:[]};
+for(let i=1;i<=458;i++)data.cards.push({key:'2:'+i,client:String(i),stage:'2',state:'Aberto',owner:'Livre',last:'',next:'',checked:46369,changed:'',flag:'Sugerir',reason:'Livre',date:46368,kind:'Laudo',docs:[['Laudo','',46368]]});
+data.prefs.push(['2:1','Depois','',46369]);
+for(const age of [0,30,31,59,60,120,121])data.events.push({id:crypto.randomUUID(),key:'2:1',type:'Atendimento',result:'Não atendeu',at:46369,date:46369-age,channel:'call',source:'Teste'});
+data.events.push({...data.events[0],id:crypto.randomUUID(),type:'Classificação',result:'Proposta enviada'});
+const sync=d=>c.processar_(book,d);
+c.validar_(book);
+assert.equal(sync(data).cards.length,458);assert.equal(sync(data).ack,data.run);assert.equal(store.Leituras.length,2);
+assert.equal(store.Resultados.length,9);assert.equal(store.Contatos.length,8);
+assert.equal(store.Resultados.slice(1,8).map(r=>r[9]).join(','),'0–30,0–30,31–59,31–59,60–120,60–120,121+');
+const delta={...data,run:crypto.randomUUID(),mode:'delta',at:46370,scope:'Parcial',cards:data.cards.slice(0,2),prefs:[]};
+delta.cards[1].stage='3';
+const b=sync(delta);
+assert.equal(b.cards.length,458);assert.equal(b.prefs.length,1);assert.equal(store.Cards[2][4],'3');
+assert.equal(store.Leituras[2][7],1);assert.equal(store.Leituras[2][8],1);
+assert.equal(store.Documentos.length,459);assert.equal(store.Resultados.length,9);
+assert.throws(()=>sync({...delta,run:crypto.randomUUID(),cards:[{...delta.cards[0],reason:'=1+1'}]}));
+assert.equal(sync({v:1,mode:'read'}).cards.length,458);
+assert.equal(store.Leituras.length,3);
+console.log('OK · 458 cards, faixas, reenvio, parcial, alterações, preferências, tipos de evento e validação');

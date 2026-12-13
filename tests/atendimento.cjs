@@ -148,6 +148,11 @@ async function run(browser){
      if(+k>=1000)o.client_id=999;
      if(k==='22')o.renewal_contract_id=59;
      else if(k!=='77')o.laudo_expiry_date=k==='66'?'2020-05-01':today;
+     if(window.idades?.[k]!=null&&k!=='22'){
+      const day=new Date();day.setDate(day.getDate()-window.idades[k]);
+      o.laudo_expiry_date=day.toLocaleDateString('sv-SE');
+     }
+     Object.assign(o,window.ajustes?.[k]);
      if(k==='33')o.owner_id=137;
      if(k==='44')o.owner_id=171;
      if(k==='88')delete o.owner_id;
@@ -159,16 +164,17 @@ async function run(browser){
    };
   });
   await panel(p).getByRole('button',{name:'Meu dia',exact:true}).click();
-  await panel(p).getByText('Analisar vencimentos de hoje').click();
+  await panel(p).getByText('Analisar renovações').click();
   await panel(p).getByText(/cards · \d+ sugest/).waitFor({timeout:15000});
  }
  await test('Renovação confere contrato, laudo, dono, histórico e mudança antes de abrir',async p=>{
   await analyze(p);
-  const box=panel(p).getByText('Renovações que vencem hoje').locator('..');
+  const box=panel(p).getByText('Central de atendimento · Renovações').locator('..');
   assert.match(await box.innerText(),/10 cards · 2 sugest/);
   assert.match(await box.innerText(),/Contrato #59 vence hoje/);
   assert.match(await box.innerText(),/Laudo vence hoje/);
   await box.getByText(/Conferência manual/).click();
+  await box.getByText(/interação registrada/).waitFor();
   const txt=await box.innerText();
   for(const pattern of [/interação registrada/,/outro responsável/,/responsável incerto/,/Validade não confirmada/,/Cliente do contrato divergente/,/conferir histórico/])assert.match(txt,pattern);
   assert.doesNotMatch(txt,/#33|#66/);
@@ -181,6 +187,47 @@ async function run(browser){
   await p.waitForFunction(()=>abertos.length===2);
   assert.deepEqual(await p.evaluate(()=>[abertos,gravados]),[['22','11'],[]]);
  },'2',['22','11','33','44','55','66','77','88','99','111']);
+ await test('Renovação distribui 7 recentes, 1 intermediário e 2 antigos sem incluir futuros ou arquivo',async p=>{
+  await p.evaluate(()=>window.idades={22:0,11:1,12:2,13:3,14:4,15:5,16:30,17:31,18:59,19:60,20:119,21:120,23:121,24:-1,25:500,55:7});
+  await analyze(p);
+  const box=panel(p).getByText('Central de atendimento · Renovações').locator('..');
+  const ids=async()=>box.locator('.renewQueue button:first-child').evaluateAll(nodes=>nodes.map(n=>n.textContent.split('#')[1]));
+  const expected=['22','11','12','21','13','14','17','15','16','20'];
+  assert.deepEqual(await ids(),expected);
+  await box.getByText('Deixar para depois',{exact:true}).first().click();
+  assert.equal((await ids())[0],'11');
+  await box.getByText('Para depois · 1').click();
+  await box.getByText('Voltar à fila',{exact:true}).click();
+  assert.deepEqual(await ids(),expected);
+  await box.getByText('Ver mais 10').click();
+  assert.deepEqual(await ids(),[...expected,'18','19']);
+  await box.getByText('60–120 dias (3)',{exact:true}).click();
+  assert.deepEqual(await ids(),['21','20','19']);
+  await box.getByText('31–59 dias (2)',{exact:true}).click();
+  assert.deepEqual(await ids(),['17','18']);
+  await box.getByText('1–30 dias (6)',{exact:true}).click();
+  assert.deepEqual(await ids(),['11','12','13','14','15','16']);
+  await box.getByText('Hoje (1)',{exact:true}).click();
+  assert.deepEqual(await ids(),['22']);
+  await box.getByText(/Mais de 120 dias/).click();
+  await box.getByText('Conferir card #23',{exact:true}).waitFor();
+  await box.getByText('Conferir card #25',{exact:true}).waitFor();
+  await box.getByText(/Conferência manual/).click();
+  await box.getByText(/interação registrada/).waitFor();
+  assert.doesNotMatch(await box.innerText(),/#24\b/);
+  await noWrite(p);
+ },'2',['22','11','12','13','14','15','16','17','18','19','20','21','23','24','25','55']);
+ await test('Renovação prioriza data recente por cliente e redistribui vagas sem recentes',async p=>{
+  await p.evaluate(()=>{window.idades={22:0,11:120,12:60,13:90,14:121,15:119};window.ajustes={22:{owner_id:137},11:{client_id:12}};});
+  await analyze(p);
+  const box=panel(p).getByText('Central de atendimento · Renovações').locator('..');
+  const list=box.locator('.renewQueue button:first-child');
+  assert.deepEqual(await list.allTextContents(),['Conferir card #15','Conferir card #13','Conferir card #12']);
+  await p.evaluate(()=>window.idades[15]=200);
+  await list.first().click();
+  await box.getByText(/Card #15 mudou/).waitFor();
+  await noWrite(p);
+ },'2',['22','11','12','13','14','15']);
  await test('Renovação analisa 458 cards sem assumir e agrupa o mesmo cliente',async p=>{
   await p.evaluate(()=>{
    const src=document.querySelector('.crm360-card[data-opportunity-id="11"]');
@@ -192,18 +239,46 @@ async function run(browser){
    }
   });
   await analyze(p);
-  const section=panel(p).getByText('Renovações que vencem hoje').locator('..');
+  const section=panel(p).getByText('Central de atendimento · Renovações').locator('..');
   assert.match(await section.innerText(),/458 cards · 3 sugestões/);
   assert.equal(await p.evaluate(()=>reads.filter(([u])=>u.includes('/load/')).length),458);
   await noWrite(p);
  },'2');
  await test('Renovação fica oculta no Comercial',async p=>{
   await panel(p).getByRole('button',{name:'Meu dia',exact:true}).click();
-  assert.equal(await panel(p).getByText('Analisar vencimentos de hoje').isVisible(),false);
+  assert.equal(await panel(p).getByText('Analisar renovações').isVisible(),false);
  });
  const makeFuture=async p=>{
   await p.evaluate(()=>window.futuro());await p.locator('.sr-wait').waitFor();
  };
+ await test('Drive exporta leitura mínima e importa retorno sem gravar no CRM',async p=>{
+  await analyze(p);
+  const ui=panel(p);
+  await ui.getByText('Google Drive · sincronização').click();
+  await ui.getByLabel('Registrar resultados neste navegador').check();
+  await ui.getByText('Deixar para depois').first().click();
+  await ui.getByText('Transferir por arquivo').click();
+  p.once('dialog',d=>d.accept());
+  const download=p.waitForEvent('download',{timeout:15000});
+  await ui.getByText('Exportar leitura para o Google').click();
+  const data=JSON.parse(require('node:fs').readFileSync(await (await download).path(),'utf8'));
+  assert.equal(data.cards.length,3);assert.equal(data.prefs.length,1);assert.equal(data.cards.filter(c=>c.flag==='Sugerir').length,2);
+  assert.doesNotMatch(JSON.stringify(data),/Exemplo|header_company_name|password|cnpj|contact_firstname/i);
+  const ret={v:1,ack:data.run,cards:data.cards.map(c=>[c.key,c.client,data.at,c.flag,c.date,c.kind]),prefs:data.prefs,rules:[6,1,3]};
+  await ui.getByLabel('Importar retorno da planilha').setInputFiles({name:'retorno.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(ret))});
+  await ui.getByText(/Recebimento confirmado.*1 possíveis/).waitFor();
+  await noWrite(p);
+ },'2');
+ await test('Drive registra o resultado confirmado sem armazenar texto da mensagem',async p=>{
+  const ui=panel(p);await ui.getByRole('button',{name:'Meu dia',exact:true}).click();
+  await ui.getByText('Google Drive · sincronização').click();
+  await ui.getByLabel('Registrar resultados neste navegador').check();
+  await makeFuture(p);await p.click('[data-result=whatsapp]');await p.click('.sr-go');
+  await pos(p,2);
+  const events=await p.evaluate(()=>Object.keys(localStorage).filter(k=>k.includes('sphubs-drive-v1:event:')).map(k=>JSON.parse(localStorage[k])));
+  assert.equal(events.length,1);assert.equal(events[0].result,'WhatsApp enviado');assert.equal(events[0].type,'Atendimento');assert.equal(events[0].key,'1:22');
+  assert.equal(events[0].note,undefined);
+ });
  await test('Contato preserva atividade futura, data e ID após releitura e avança uma vez',async p=>{
   await makeFuture(p);await p.click('[data-result=whatsapp]');
   assert.match(await p.innerText('.sr-preview'),/Mantém o retorno.*18:00/);
