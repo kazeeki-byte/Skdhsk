@@ -1,4 +1,14 @@
-# SPHubs 0.7.8.1 · Atendimento no card
+# SPHubs 0.7.9.0 · Atendimento no card
+
+## Renovações que vencem hoje
+
+1. No funil **Renovações**, confira os filtros. Se houver mais páginas, use **Carteira → Carregar carteira completa**. Feche o card aberto.
+2. Em **Meu dia**, clique em **Analisar vencimentos de hoje**. A análise usa o dia local do navegador. Confira o total lido e o aviso de Kanban parcial. **Parar análise** descarta a leitura depois que as consultas em andamento terminarem.
+3. Compare com um contrato cuja data de término seja hoje. A análise considera o contrato vinculado pelo número e confere o cliente na listagem. Também lê campos explícitos de validade e datas rotuladas no card. Um compromisso atrasado ou uma fatura vencida não comprova o vencimento de um laudo.
+4. Para sugerir abordagem, o card precisa estar sem responsável e sem indício de contato na oportunidade de renovação. Um contato antigo nesse card também impede a sugestão. A análise separa casos com outros responsáveis, interações, pendências e dados inconclusivos em **Conferência manual**. Confira os contatos feitos fora do CRM.
+5. **Conferir card** relê o responsável e o histórico da sugestão antes de abrir. A análise não assume oportunidades, envia mensagens ou altera contratos. Refazer a análise atualiza a lista. Verifique também que a seção não aparece no Comercial.
+
+Os testes simulam o CRM. Validar no ambiente real a posição das datas na tabela, os campos de validade de laudo e a paginação do histórico. A lista de contratos é consultada pelo relatório nativo e as oportunidades e históricos são lidos por GET. Nenhum detalhe de cliente é exportado por esta função.
 
 ## Silêncio e passagem entre cards
 
