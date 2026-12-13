@@ -132,6 +132,75 @@ async function run(browser){
  });
  const pos=(p,n)=>p.locator('.sr-position').filter({hasText:n+' de 2'}).waitFor();
  const panel=p=>p.locator('#sphubs-carteira-v02');
+ async function analyze(p){
+  await p.click('.crm360-occ-close');
+  await p.evaluate(()=>{
+   window.csrfData={token_name:'teste',hash:'teste'};
+   const today=new Date().toLocaleDateString('sv-SE'),br=today.split('-').reverse().join('/');
+   window.contatado=false;window.reads=[];
+   window.fetch=async(url,opts)=>{
+    reads.push([url,opts.method||'GET']);
+    const k=url.split('?')[0].split('/').pop();
+    let data={recordsFiltered:0,data:[]};
+    if(url.includes('contracts/table'))data={recordsFiltered:1,data:[['59','Exemplo','<a href="/clients/client/42">Cliente</a>','Serviço','R$ 120,00','01/01/2020',br,'Assinado','']]};
+    if(url.includes('/load/')){
+     const o={id:k,pipeline_id:2,client_id:k==='22'?42:k,owner_id:0};
+     if(+k>=1000)o.client_id=999;
+     if(k==='22')o.renewal_contract_id=59;
+     else if(k!=='77')o.laudo_expiry_date=k==='66'?'2020-05-01':today;
+     if(k==='33')o.owner_id=137;
+     if(k==='44')o.owner_id=171;
+     if(k==='88')delete o.owner_id;
+     if(k==='99')o.renewal_contract_id=59;
+     data={data:{bootstrap:{opportunity:o,rnv_panel:{}}}};
+    }
+    if(url.includes('/timeline/'))data={data:{opportunity_id:k,more:k==='111',items:k==='55'||window.contatado?[{kind:'interaction'}]:[]}};
+    return new Response(JSON.stringify(data));
+   };
+  });
+  await panel(p).getByRole('button',{name:'Meu dia',exact:true}).click();
+  await panel(p).getByText('Analisar vencimentos de hoje').click();
+  await panel(p).getByText(/cards · \d+ sugest/).waitFor({timeout:15000});
+ }
+ await test('Renovação confere contrato, laudo, dono, histórico e mudança antes de abrir',async p=>{
+  await analyze(p);
+  const box=panel(p).getByText('Renovações que vencem hoje').locator('..');
+  assert.match(await box.innerText(),/10 cards · 2 sugest/);
+  assert.match(await box.innerText(),/Contrato #59 vence hoje/);
+  assert.match(await box.innerText(),/Laudo vence hoje/);
+  await box.getByText(/Conferência manual/).click();
+  const txt=await box.innerText();
+  for(const pattern of [/interação registrada/,/outro responsável/,/responsável incerto/,/Validade não confirmada/,/Cliente do contrato divergente/,/conferir histórico/])assert.match(txt,pattern);
+  assert.doesNotMatch(txt,/#33|#66/);
+  await p.evaluate(()=>window.contatado=true);
+  await box.getByText('Conferir card #22',{exact:true}).click();
+  await box.getByText(/Card #22 mudou/).waitFor();
+  await noWrite(p);assert.equal(await p.evaluate(()=>reads.every(([u,m])=>m==='GET'||u.endsWith('/table'))),true);
+  await p.evaluate(()=>window.contatado=false);
+  await box.getByText('Conferir card #11',{exact:true}).click();
+  await p.waitForFunction(()=>abertos.length===2);
+  assert.deepEqual(await p.evaluate(()=>[abertos,gravados]),[['22','11'],[]]);
+ },'2',['22','11','33','44','55','66','77','88','99','111']);
+ await test('Renovação analisa 458 cards sem assumir e agrupa o mesmo cliente',async p=>{
+  await p.evaluate(()=>{
+   const src=document.querySelector('.crm360-card[data-opportunity-id="11"]');
+   for(let k=1000;k<1455;k++){
+    const card=src.cloneNode(true);card.dataset.opportunityId=k;
+    card.querySelector('a').dataset.crm360OpenOpportunity=k;
+    card.querySelector('.crm360-card-task-signal').dataset.opportunityId=k;
+    src.parentElement.append(card);
+   }
+  });
+  await analyze(p);
+  const section=panel(p).getByText('Renovações que vencem hoje').locator('..');
+  assert.match(await section.innerText(),/458 cards · 3 sugestões/);
+  assert.equal(await p.evaluate(()=>reads.filter(([u])=>u.includes('/load/')).length),458);
+  await noWrite(p);
+ },'2');
+ await test('Renovação fica oculta no Comercial',async p=>{
+  await panel(p).getByRole('button',{name:'Meu dia',exact:true}).click();
+  assert.equal(await panel(p).getByText('Analisar vencimentos de hoje').isVisible(),false);
+ });
  const makeFuture=async p=>{
   await p.evaluate(()=>window.futuro());await p.locator('.sr-wait').waitFor();
  };
