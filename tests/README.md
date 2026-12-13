@@ -1,4 +1,12 @@
-# SPHubs 0.7.8.0 · Atendimento no card
+# SPHubs 0.7.8.1 · Atendimento no card
+
+## Silêncio e passagem entre cards
+
+Em **Ajustes → Modo silencioso global do CRM**, escolha **Adiar 1 hora**, **Fechar por enquanto** ou **Desativado**. O botão do cabeçalho desliga e religa a última opção ativa. A preferência é compartilhada entre abas do mesmo navegador. Quem já havia desligado o modo continua com ele desligado.
+
+O padrão solicita o adiamento pelo botão nativo de 60 minutos. Quando ele está ausente, duplicado, desabilitado ou encoberto, confira o aviso manualmente. O contador indica cliques solicitados. O desaparecimento da janela não comprova que o servidor registrou o adiamento. As filas de leitura continuam usando sua autorização separada de fechamento temporário.
+
+Em ambiente de teste, abra dois cards marcados e simule um aviso de compromisso na passagem para o segundo. Confira uma única ação no botão escolhido e a continuidade da rodada sem repetir a abertura. Em **Desativado**, o aviso deve permanecer até intervenção manual.
 
 ## Preparar venda no card
 
