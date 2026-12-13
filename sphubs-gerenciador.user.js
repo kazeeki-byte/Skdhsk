@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         SPHubs - Gerenciador de Carteira
 // @namespace    caio-sp-segmed
-// @version      0.7.5.0
+// @version      0.7.5.1
 // @description  Carteira e Meu dia com prévia, conferência por card, pausa segura, pagamentos e Ganho manual
 // @match        https://app.crmsphubs.com.br/admin/*
 // @run-at       document-idle
@@ -12,6 +12,7 @@
 // ==/UserScript==
 (() => {
 'use strict';
+// 0.7.5.1: faturas com situação na coluna 11, capacidade no dia de origem e prévias atualizadas.
 // 0.7.5.0: trava única, pendências duráveis, confirmação por atividade, privacidade,
 // pausa entre cards, limites diários e conferência financeira antes de abrir Ganho.
 // 0.7.2.1: Ganho confere em ~1 s (lê só faturas e contratos do cliente do card). Pagamentos lê 4 cards por vez e se atualiza
@@ -328,7 +329,7 @@ const el=(tag,text,parent,cls)=>{const e=document.createElement(tag);if(text!==u
 let rescheduleActive=false;
 const root=el('div',undefined,document.body);root.id='sphubs-carteira-v02';root.style.cssText='position:fixed;right:12px;bottom:12px;z-index:2147483600;font:13px/1.4 Arial,sans-serif;color:#e5edf7';
 const sh=root.attachShadow({mode:'open'});el('style',`*{box-sizing:border-box}button,input,select,textarea{font:inherit;color:#e5edf7;background:#19283b;border:1px solid #52627b;border-radius:6px;padding:7px}button{cursor:pointer;background:#304760}button:hover{background:#405c78}button:disabled{opacity:.45;cursor:default}h3,h4,p{margin:0}label{display:block;font-size:12px;color:#bacce2}input,select,textarea{width:100%;min-width:0}input[type=checkbox]{width:auto}textarea{resize:vertical} [hidden]{display:none!important}.panel{background:#142132;border:1px solid #52627b;border-radius:10px;padding:12px;width:min(490px,calc(100vw - 24px));max-height:85vh;max-height:min(85dvh,calc(100dvh - 24px));display:flex;flex-direction:column;overflow:hidden;box-shadow:0 6px 25px #0007}.row{display:flex;gap:6px;align-items:center;flex-wrap:wrap}.row>*{flex:1;min-width:0}.muted{color:#b7c7db;font-size:12px}.section{border:1px solid #40516a;border-radius:7px;padding:9px;display:grid;gap:7px}table{width:100%;border-collapse:collapse;font-size:12px}td,th{padding:5px;text-align:left;border-bottom:1px solid #40516a;overflow-wrap:anywhere}th{position:sticky;top:0;background:#22354c}td button{padding:4px 6px} .warn{color:#fcd28a} .good{color:#a7e7b7}`,sh);
-const panel=el('section',undefined,sh,'panel'),head=el('div',undefined,panel,'row');el('h3','SPHubs · Carteira v0.7.5.0',head);head.style.flexShrink='0';const side=el('button','Mover',head);side.type='button';side.style.flex='0 0 auto';side.title='Mover painel para o outro lado';side.onclick=()=>{const left=root.style.left==='12px';root.style.left=left?'auto':'12px';root.style.right=left?'12px':'auto';};const toggle=el('button','Abrir',head);toggle.type='button';toggle.style.flex='0 0 auto';
+const panel=el('section',undefined,sh,'panel'),head=el('div',undefined,panel,'row');el('h3','SPHubs · Carteira v0.7.5.1',head);head.style.flexShrink='0';const side=el('button','Mover',head);side.type='button';side.style.flex='0 0 auto';side.title='Mover painel para o outro lado';side.onclick=()=>{const left=root.style.left==='12px';root.style.left=left?'auto':'12px';root.style.right=left?'12px':'auto';};const toggle=el('button','Abrir',head);toggle.type='button';toggle.style.flex='0 0 auto';
 healthBanner=el('div','',panel,'warn');panel.insertBefore(healthBanner,head.nextSibling);
 healthBanner.style.cssText='padding:6px 10px;background:#fff1cc;color:#603900;font-size:12px';
 showHealth(storageFault);
@@ -1030,11 +1031,11 @@ async function loadFullBoard(){
     expected=after;
    }
   }catch(e){lastLoad.stopReason=e.message;summary='Carregamento interrompido: '+e.message;}
-  finally{lastLoad.elapsedSeconds=Math.round((Date.now()-begun)/1000);lastLoad.popupTemporaryCloses=popupClosed;lastLoad.manualPauses=lastScan.manualPauses;lastLoad.manualResumes=lastScan.manualResumes;lastScan=beforeScan;loadingBoard=false;scanning=false;stopScan=false;pauseScan=false;pausedAt=0;popupAllowed=false;scanContext='';controls.forEach((e,i)=>{e.disabled=was[i];});loadAllBtn.disabled=false;bar.max=1;bar.value=lastLoad.completed?1:0;progress.textContent=`Carteira: ${lastLoad.loaded} cards · ${lastLoad.clicks} páginas · ${lastLoad.completed?'concluído':'interrompido'}`;if(activePipeline()===start&&!drawer()){try{scan();}catch(e){summary+=' · Releia o Kanban: '+e.message;}}say(summary);}
+  finally{lastLoad.elapsedSeconds=Math.round((Date.now()-begun)/1000);lastLoad.popupTemporaryCloses=popupClosed;lastLoad.manualPauses=lastScan.manualPauses;lastLoad.manualResumes=lastScan.manualResumes;lastScan=beforeScan;loadingBoard=false;scanning=false;stopScan=false;pauseScan=false;pausedAt=0;popupAllowed=false;scanContext='';controls.forEach((e,i)=>{e.disabled=was[i];});loadAllBtn.disabled=false;bar.max=1;bar.value=lastLoad.completed?1:0;progress.textContent=`Carteira: ${lastLoad.loaded} cards · ${lastLoad.clicks} páginas · ${lastLoad.completed?'concluído':'interrompido'}`;if(activePipeline()===start&&!drawer()){try{scan();}catch(e){summary+=' · Releia o Kanban: '+e.message;}}if(activePipeline()===start)dayRender();say(summary);}
  });
 }
 
-function exportReport(){if(!DEFAULTS[pid]||activePipeline()!==pid)throw Error('Leia o funil atual antes de exportar.');const states={overdue:0,none:0,ok:0,unknown:0},triage={awaiting_owner:0,excluded:0,protected:0,review:0,candidate:0,keep:0},owners={mine:0,other:0,unassigned:0,unknown:0};const storedObservations=read(sessionStorage,OKEY);let priorities=0;for(const r of rows){const x=rowData(r);states[r.state]++;triage[evaluate(x,profiles[pid])]++;owners[x.owner in owners?x.owner:'unknown']++;if(priority(x,profiles[pid]))priorities++;}const obj={format:'sphubs-carteira',version:'0.7.5.0',health:{jquery:typeof window.jQuery==='function',webLocks:!!navigator.locks?.request,board:!!one('#crm360-kanban-board'),cardCount:all('.crm360-card.crm360-kanban-card').length,structuredCardCount:all('.crm360-card.crm360-kanban-card[data-color-state][data-lock-version]').length},silentMode:{enabled:silentModule.enabled,manualCloseRequests:silentModule.clicks-silentModule.snoozes,manualSnoozeRequests:silentModule.snoozes,...silentModule.metrics},lastScan:safeFields(lastScan,'requested read manualPauses manualResumes popupTemporaryCloses verificationReopens elapsedSeconds'),lastLoad:lastLoad?.pipelineId===pid?safeFields(lastLoad,'pipelineId clicks initial final elapsedSeconds'):null,pipelineId:pid,profiles,quickAttempts:quickAttemptExport(pid),reschedule:rescheduleExport(pid),scope:'cards carregados; leitura automática parcial; execução autorizada separada no relatório',autoRead:rows.filter(r=>observations.has(reviewKey(r))).length,autoReadPersisted:rows.filter(r=>Object.prototype.hasOwnProperty.call(storedObservations,reviewKey(r))).length,autoOwnerCounts:rows.reduce((a,r)=>{const o=observations.get(reviewKey(r));if(o)a[o.owner]=(a[o.owner]||0)+1;return a;},{}),cards:rows.length,states,triage,owners,awaitingOwnerReview:owners.unknown,confirmedOtherOrUnassigned:owners.other+owners.unassigned,priorities,kanbanSelection:{enabled:boardMode,marked:boardPid===pid?boardSelection.size:0,eligible:boardPid===pid?rows.filter(r=>boardSelection.has(r.id)&&planEligible(r)).length:0},planning:{selected:selection.size,preview:plan.length,mode:'batch_max_50',limit:+execLimit.value,preflight:preparedCurrent()?{checked:prepared.results.length,eligible:prepared.results.filter(x=>x.ok).length,selected:prepared.results.filter(x=>x.ok&&x.include).length}:null},execution:journal&&journal.pipeline===pid?{mode:journal.mode||'individual',items:journal.items.map((x,i)=>({index:i+1,...(reportId.checked?{opportunityId:x.id}:{}),date:x.date,time:x.time,initialState:x.state,channel:x.channel||'note',reusedSaveProof:!!x.reusedSaveProof,reusedCompletionProof:!!x.reusedCompletionProof,replaceFuture:!!x.replaceFuture,newProofMode:x.newProofMode||undefined,saveProofMs:x.saveProofMs,completionProofMs:x.completionProofMs,proofDiagnostic:x.proofDiagnostic,status:x.status,updatedAt:x.updatedAt?new Date(x.updatedAt).toISOString():undefined,requiresReview:!!x.error})),lastRun:journal.lastRun||undefined,interrupted:!!journal.stop}:null};const url=URL.createObjectURL(new Blob([JSON.stringify(obj,null,2)],{type:'application/json'}));const a=el('a',undefined,document.body);a.href=url;a.download=`SPHubs_Carteira_v0.7.5.0_funil_${pid}.json`;a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);say('Download do resumo JSON solicitado. Confira os downloads do navegador.');}
+function exportReport(){if(!DEFAULTS[pid]||activePipeline()!==pid)throw Error('Leia o funil atual antes de exportar.');const states={overdue:0,none:0,ok:0,unknown:0},triage={awaiting_owner:0,excluded:0,protected:0,review:0,candidate:0,keep:0},owners={mine:0,other:0,unassigned:0,unknown:0};const storedObservations=read(sessionStorage,OKEY);let priorities=0;for(const r of rows){const x=rowData(r);states[r.state]++;triage[evaluate(x,profiles[pid])]++;owners[x.owner in owners?x.owner:'unknown']++;if(priority(x,profiles[pid]))priorities++;}const obj={format:'sphubs-carteira',version:'0.7.5.1',health:{jquery:typeof window.jQuery==='function',webLocks:!!navigator.locks?.request,board:!!one('#crm360-kanban-board'),cardCount:all('.crm360-card.crm360-kanban-card').length,structuredCardCount:all('.crm360-card.crm360-kanban-card[data-color-state][data-lock-version]').length},silentMode:{enabled:silentModule.enabled,manualCloseRequests:silentModule.clicks-silentModule.snoozes,manualSnoozeRequests:silentModule.snoozes,...silentModule.metrics},lastScan:safeFields(lastScan,'requested read manualPauses manualResumes popupTemporaryCloses verificationReopens elapsedSeconds'),lastLoad:lastLoad?.pipelineId===pid?safeFields(lastLoad,'pipelineId clicks initial final elapsedSeconds'):null,pipelineId:pid,profiles,quickAttempts:quickAttemptExport(pid),reschedule:rescheduleExport(pid),scope:'cards carregados; leitura automática parcial; execução autorizada separada no relatório',autoRead:rows.filter(r=>observations.has(reviewKey(r))).length,autoReadPersisted:rows.filter(r=>Object.prototype.hasOwnProperty.call(storedObservations,reviewKey(r))).length,autoOwnerCounts:rows.reduce((a,r)=>{const o=observations.get(reviewKey(r));if(o)a[o.owner]=(a[o.owner]||0)+1;return a;},{}),cards:rows.length,states,triage,owners,awaitingOwnerReview:owners.unknown,confirmedOtherOrUnassigned:owners.other+owners.unassigned,priorities,kanbanSelection:{enabled:boardMode,marked:boardPid===pid?boardSelection.size:0,eligible:boardPid===pid?rows.filter(r=>boardSelection.has(r.id)&&planEligible(r)).length:0},planning:{selected:selection.size,preview:plan.length,mode:'batch_max_50',limit:+execLimit.value,preflight:preparedCurrent()?{checked:prepared.results.length,eligible:prepared.results.filter(x=>x.ok).length,selected:prepared.results.filter(x=>x.ok&&x.include).length}:null},execution:journal&&journal.pipeline===pid?{mode:journal.mode||'individual',items:journal.items.map((x,i)=>({index:i+1,...(reportId.checked?{opportunityId:x.id}:{}),date:x.date,time:x.time,initialState:x.state,channel:x.channel||'note',reusedSaveProof:!!x.reusedSaveProof,reusedCompletionProof:!!x.reusedCompletionProof,replaceFuture:!!x.replaceFuture,newProofMode:x.newProofMode||undefined,saveProofMs:x.saveProofMs,completionProofMs:x.completionProofMs,proofDiagnostic:x.proofDiagnostic,status:x.status,updatedAt:x.updatedAt?new Date(x.updatedAt).toISOString():undefined,requiresReview:!!x.error})),lastRun:journal.lastRun||undefined,interrupted:!!journal.stop}:null};const url=URL.createObjectURL(new Blob([JSON.stringify(obj,null,2)],{type:'application/json'}));const a=el('a',undefined,document.body);a.href=url;a.download=`SPHubs_Carteira_v0.7.5.1_funil_${pid}.json`;a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);say('Download do resumo JSON solicitado. Confira os downloads do navegador.');}
 toggle.onclick=()=>{if(rescheduleActive&&body.hidden)return;body.hidden=!body.hidden;msg.hidden=body.hidden;nav.hidden=body.hidden;toolbar.hidden=body.hidden;runControls.hidden=body.hidden;toggle.textContent=body.hidden?'Abrir':'Recolher';};search.oninput=render;filter.onchange=render;ownerFilter.onchange=render;scanScope.onchange=render;for(const e of [owner,adv,days,attempts,late,evidence])e.onchange=updateVerdict;
 
 // presentation only; all original controls are moved, not duplicated.
@@ -1128,7 +1129,7 @@ let diagArmed=false,diagHover=null;const diagRecords=[];
 const diagToggle=btn(diagBox,'Ativar captura técnica',()=>{if(scanning||busy)throw Error('Aguarde a operação atual.');diagArmed=!diagArmed;diagHover=null;diagRefresh();say(diagArmed?'Diagnóstico ativo. Abra o campo no CRM e pressione Alt + Shift + D.':'Diagnóstico desativado.');});diagToggle.classList.add('primary');
 const diagCaptureBtn=btn(diagBox,'Registrar tela atual (sem alterar)',()=>diagCapture());
 const diagLog=el('div',undefined,diagBox);diagLog.style.cssText='display:grid;gap:5px;max-height:240px;overflow:auto';
-const diagExportBtn=btn(diagBox,'Exportar diagnóstico JSON',()=>{if(!diagRecords.length)throw Error('Nenhuma captura registrada.');const obj={format:'sphubs-diagnostico-saneamento',version:'0.7.5.0',scope:'DOM local; sem escrita; sem histórico, valores de campos livres ou dados de cliente intencionais',captures:diagRecords.map((item,index)=>({index:index+1,...safeFields(item,'kind pipelineId at drawerOpen ownerCategory'),controls:Array.isArray(item.controls)?item.controls.length:0,sections:Object.keys(item).length}))};const url=URL.createObjectURL(new Blob([JSON.stringify(obj,null,2)],{type:'application/json'}));const a=el('a',undefined,document.body);a.href=url;a.download='SPHubs_Diagnostico_Saneamento_v0.7.5.0.json';a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);});
+const diagExportBtn=btn(diagBox,'Exportar diagnóstico JSON',()=>{if(!diagRecords.length)throw Error('Nenhuma captura registrada.');const obj={format:'sphubs-diagnostico-saneamento',version:'0.7.5.1',scope:'DOM local; sem escrita; sem histórico, valores de campos livres ou dados de cliente intencionais',captures:diagRecords.map((item,index)=>({index:index+1,...safeFields(item,'kind pipelineId at drawerOpen ownerCategory'),controls:Array.isArray(item.controls)?item.controls.length:0,sections:Object.keys(item).length}))};const url=URL.createObjectURL(new Blob([JSON.stringify(obj,null,2)],{type:'application/json'}));const a=el('a',undefined,document.body);a.href=url;a.download='SPHubs_Diagnostico_Saneamento_v0.7.5.1.json';a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);});
 btn(diagBox,'Limpar capturas',()=>{diagRecords.length=0;diagRefresh();say('Capturas locais limpas.');});
 el('p','Os dados ficam apenas em memória até a exportação. Não recarregue a página antes de exportar. Não são coletados HTML integral, histórico, notas, campos livres, URLs, cookies ou tokens. As listas de responsáveis, tags e etapas podem conter nomes internos; confira o JSON antes de enviar.',diagBox,'muted');
 function diagRefresh(){diagStatus.textContent=`${diagRecords.length} capturas · ${diagArmed?'ativo':'desativado'}`;diagToggle.textContent=diagArmed?'Desativar captura técnica':'Ativar captura técnica';diagCaptureBtn.disabled=!diagArmed;diagExportBtn.disabled=!diagRecords.length;diagLog.replaceChildren();for(const [i,r] of diagRecords.entries())el('p',`${i+1}. ${r.kind} · ${r.controls.length} controles · ${r.menus.length} menus${r.drawerOpen?' · card aberto':''}`,diagLog,'muted');}
@@ -1222,7 +1223,7 @@ const sanReview=el('div',undefined,sanView,'section');el('h4','2 · Revise o ant
 const sanConsentLabel=el('label',undefined,sanReview);const sanConsent=el('input',undefined,sanConsentLabel);sanConsent.type='checkbox';sanConsentLabel.append(document.createTextNode(' Autorizo as alterações exibidas nos cards liberados.'));
 const sanExec=btn(sanReview,'Executar saneamento aprovado',sanExecute);sanExec.classList.add('primary');sanConsent.onchange=()=>sanRefresh();
 const sanReport=el('div',undefined,sanView,'section');el('h4','3 · Último resultado',sanReport);const sanResult=el('div',undefined,sanReport,'sanList');
-btn(sanReport,'Exportar relatório de saneamento',()=>{if(!sanLog)throw Error('Nenhum relatório de saneamento.');const data={format:'sphubs-saneamento',version:'0.7.5.0',...logOnly(sanLog)};const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));const a=el('a',undefined,document.body);a.href=url;a.download='SPHubs_Saneamento_v0.7.5.0.json';a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);});
+btn(sanReport,'Exportar relatório de saneamento',()=>{if(!sanLog)throw Error('Nenhum relatório de saneamento.');const data={format:'sphubs-saneamento',version:'0.7.5.1',...logOnly(sanLog)};const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));const a=el('a',undefined,document.body);a.href=url;a.download='SPHubs_Saneamento_v0.7.5.1.json';a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);});
 function sanSelectRetry(includeReviewed=false){
  ensureBoardIdle();
  const log=read(localStorage,SAN_KEY);if(log.pipeline!==activePipeline()||!DEFAULTS[log.pipeline])throw Error('Abra o funil do relatório.');
@@ -1243,7 +1244,7 @@ function sanPersist(){
  persistChecked(localStorage,SAN_KEY,logOnly(sanLog));
 }
 function sanUncertain(){const x=currentSanLog();return Array.isArray(x.items)&&x.items.some(sanHeld);}
-function sanInvalidate(){sanPlan=null;sanConfig.open=true;sanConsent.checked=false;sanRefresh();}
+function sanInvalidate(){sanPlan=null;sanConfig.open=true;sanConsent.checked=false;sanRender();}
 function sanCurrent(){const live=sanPlan?liveMarkMap():new Map();return !!sanPlan&&sanPlan.pipeline===activePipeline()&&boardPid===sanPlan.pipeline&&JSON.stringify(sanPlan.options)===JSON.stringify(sanOptions())&&sanPlan.ids.length===boardSelection.size&&sanPlan.ids.every(k=>boardSelection.has(k)&&live.has(k));}
 function sanRefresh(){sanStageOptions();const n=boardPid===activePipeline()?boardSelection.size:0;sanCount.textContent=`${n} marcados no Kanban`;sanPreview.disabled=scanning||!n||!DEFAULTS[activePipeline()];const current=sanCurrent();if(!current)sanConsent.checked=false;const eligible=current?sanPlan.items.filter(x=>x.ok&&x.include).length:0;sanConsent.disabled=scanning||!eligible;sanExec.disabled=scanning||!eligible||eligible>SAN_LIMIT||!sanConsent.checked;sanExec.textContent=eligible?`Executar ${eligible} cards aprovados`:'Executar saneamento aprovado';if(eligible>SAN_LIMIT)sanExec.textContent='Reduza a aprovação para até '+SAN_LIMIT+' cards';sanInfo.textContent=!sanPlan?'Nenhuma conferência realizada.':!current?'Seleção ou configuração mudou. Faça nova conferência.':`${sanPlan.items.filter(x=>x.ok).length} liberados · ${sanPlan.items.filter(x=>!x.ok).length} sem alteração ou bloqueados · ${eligible} aprováveis (máx. ${SAN_LIMIT})`;sanAck.hidden=!sanUncertain();sanPending.hidden=!sanLog?.items?.some(i=>i.status==='pending'&&i.completed===0);sanPending.disabled=scanning||busy;sanRetry.hidden=!sanLog?.items?.some(i=>i.status==='manual_review'&&i.completed<i.total);sanRetry.disabled=scanning||busy;rbRefresh();}
 function sanRender(){sanList.replaceChildren();for(const x of sanPlan?.items||[]){const card=el('div',undefined,sanList,'sanItem');const l=el('label',undefined,card);if(x.ok){const cb=el('input',undefined,l);cb.type='checkbox';cb.checked=x.include;cb.onchange=()=>{x.include=cb.checked;sanConsent.checked=false;sanRefresh();};}l.append(document.createTextNode(' '+x.name+' #'+x.id));if(!x.ok){el('p',x.reason,card,'warn');continue;}for(const step of x.steps){el('p',step.kind==='owner'?`Responsável: ${SAN_OWNERS[step.before.owner]||step.before.owner} → ${SAN_OWNERS[step.after.owner]}`:step.kind==='stage'?`Etapa: ${step.before.stageName} → ${step.after.stageName}`:`Tags: ${step.before.tags.map(k=>sanTagCatalog[k]||k).join(', ')||'nenhuma'} → ${step.after.tags.map(k=>sanTagCatalog[k]||k).join(', ')||'nenhuma'}`,card,'good');}el('p',x.before.slot?'Compromisso atual: '+x.before.slot:x.before.pendingEvidence?.length?'Cabeçalho sem horário · histórico pendente: '+x.before.pendingEvidence.map(a=>a.slot).join(', '):'Sem horário de compromisso identificado · conferir após transferência.',card,'muted');if(x.before.owner!=='137'&&x.before.state==='overdue'&&!x.before.slot&&x.steps.some(st=>st.kind==='owner'&&st.after.owner==='137'))el('p','Se o horário vencido antes oculto aparecer após assumir, a agenda poderá ficar a conferir sem bloquear as tags. Nenhuma atividade será concluída.',card,'warn');}sanRenderResults();sanRefresh();}
@@ -1463,7 +1464,7 @@ el('style',`.nav{grid-template-columns:repeat(4,minmax(0,1fr))}.nav button{font-
 sanRender();
 const holdView=views.holds;el('h4','Pendências de execução por oportunidade',holdView);el('p','Outros cards continuam liberados. Confira a gravação no CRM antes de liberar o card. Itens não iniciados arquivados são apenas referência para nova seleção.',holdView,'muted');
 const holdList=el('div',undefined,holdView,'sanList');btn(holdView,'Atualizar pendências',renderHolds);
-btn(holdView,'Exportar pendências arquivadas',()=>{const url=URL.createObjectURL(new Blob([JSON.stringify({format:'sphubs-pendencias',version:'0.7.5.0',entries:entriesOnly(holdArchive()),agendaMirrors:entriesOnly(agendaMirrors()),saneamento:logOnly(currentSanLog()),agenda:logOnly(journal)},null,2)],{type:'application/json'}));const a=el('a',undefined,document.body);a.href=url;a.download='SPHubs_Pendencias_v0.7.5.0.json';a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);});
+btn(holdView,'Exportar pendências arquivadas',()=>{const url=URL.createObjectURL(new Blob([JSON.stringify({format:'sphubs-pendencias',version:'0.7.5.1',entries:entriesOnly(holdArchive()),agendaMirrors:entriesOnly(agendaMirrors()),saneamento:logOnly(currentSanLog()),agenda:logOnly(journal)},null,2)],{type:'application/json'}));const a=el('a',undefined,document.body);a.href=url;a.download='SPHubs_Pendencias_v0.7.5.1.json';a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);});
 function holdEntries(){const result=holdArchive().filter(e=>e.blocked||e.item.status==='pending'&&!e.reviewedAt).map((e)=>({...e,where:'archive'}));for(const e of agendaMirrors())if(e.run!==journal?.holdRun)result.push({...e,where:'mirror',token:holdToken('agenda',e.pipeline,e.item)});const log=currentSanLog();for(const [source,l] of [['san',log],['agenda',journal]])if(l?.items)for(const i of l.items){if(source==='san'?!sanHeld(i):!agendaHeld(i))continue;result.push({source,pipeline:l.pipeline,item:i,blocked:true,generation:l.startedAt||l.started,where:'current',token:holdToken(source,l.pipeline,i)});}return result;}
 function renderHolds(){holdList.replaceChildren();const entries=holdEntries();el('p',entries.length?entries.filter(e=>e.blocked).length+' bloqueio(s) individual(is) · '+entries.length+' registro(s)':'Nenhuma pendência de execução.',holdList,'muted');for(const e of entries){const i=e.item,p=e.pipeline,c=el('div',undefined,holdList,'sanItem');el('strong',(i.name||'#'+i.id)+' · #'+i.id,c);el('p',(p==='1'?'Comercial':'Renovações')+' · '+(e.source==='san'?'Saneamento / atalhos':'Agenda')+' · '+(e.blocked&&e.item.status!=='pending'?'Conferência necessária':'Não iniciado (referência)'),c,e.blocked?'warn':'muted');if(i.error)el('p',i.error,c,'muted');btn(c,'Abrir card #'+i.id,()=>sanOpenReport(i,p));btn(c,e.item.status==='pending'?'Retirar da fila local':e.blocked?'Conferi este card · liberar':'Arquivar referência',()=>reviewHold(e));}}
 async function reviewHold(e){if(scanning||busy||!navigator.locks?.request)throw Error('Aguarde a operação atual.');await executionLock(async lock=>{if(!lock||scanning||busy)throw Error('Outra operação está em andamento.');if(e.blocked&&!(e.source==='agenda'&&e.item.status==='pending')){if(activePipeline()!==e.pipeline)throw Error('Abra o funil do card.');checkAlert();const d=verifyDrawer({id:e.item.id});if(!readyCard({id:e.item.id})||!noDraft(d)||hasOtherModal()||busyInside(d))throw Error('Abra o card correto e confira os dados.');if(!confirm('Conferiu no CRM o resultado da operação de #'+e.item.id+'? Liberar este card não grava nem repete nenhuma alteração.'))return;}if(e.source==='agenda'&&e.item.status==='pending'&&!confirm('Retirar este card da fila local sem gravar? Ele exigirá nova prévia.'))return;
@@ -1476,7 +1477,7 @@ window.addEventListener('storage',e=>{
   const log=currentSanLog();sanLog=Array.isArray(log.items)?log:null;
   if(e.key===null||e.key===SAN_KEY||e.key===AGENDA_HOLD_KEY){
    // Uma alteração feita em outra aba invalida aprovações antigas.
-   prepared=null;sanPlan=null;rbPlan=null;completionPreview=null;resultPending=null;
+   prepared=null;sanPlan=null;sanList.replaceChildren();rbPlan=null;completionPreview=null;resultPending=null;
    execConsent.checked=false;sanConsent.checked=false;if(rbUI)rbUI.consent.checked=false;
    if(currentTab==='resched')rbRender();
    if(currentTab==='agenda')renderPrepared();
@@ -1546,7 +1547,13 @@ function quickActionsHost(host){
  return actions;
 }
 let quickPauseTimer=0;
+let lastDrawerPanel=null;
 function quickSync(){
+ const openDrawer=drawer();
+ if(openDrawer!==lastDrawerPanel){
+  lastDrawerPanel=openDrawer;
+  if(openDrawer&&!body.hidden&&!scanning&&!busy&&panel.getBoundingClientRect().right>openDrawer.getBoundingClientRect().left&&panel.getBoundingClientRect().left<openDrawer.getBoundingClientRect().right)toggle.click();
+ }
  // 0.6.9.4.0: durante operações o painel do card aberto fica travado (inert, sem clique), em vez de ser apagado e recriado.
  if(scanning&&!quickRunning){let ctx0=null;try{ctx0=quickContext();}catch{}for(const h of all(quickSelector)){if(ctx0&&ctx0.d.contains(h)&&h.dataset.card===ctx0.r.id){if(!h.inert){h.inert=true;h.classList.add('sphubs-quick-paused');}}else h.remove();}
   if(!quickPauseTimer)quickPauseTimer=setInterval(()=>{if(!scanning||quickRunning){clearInterval(quickPauseTimer);quickPauseTimer=0;try{quickSync();}catch{}}},300);return;}
@@ -2101,19 +2108,27 @@ rbPauseButton.onclick=()=>{
 followGlobalStop.addEventListener('click',()=>{if(rbRunning&&!rbStopRequested){rbStopRequested=true;followGlobalStop.textContent='Parando após este card…';}});
 function rbAddDays(day,n){return followDate(n,new Date(day+'T12:00:00'));}
 function rbWeekend(day){const w=new Date(day+'T12:00:00').getDay();return w===0||w===6;}
-function rbOptions(){return {date:rbUI.date.value,keepTime:rbUI.timeMode.value==='keep',time:rbUI.time.value,cap:+rbUI.cap.value||0,skipWeekend:rbUI.weekend.checked,countExisting:rbUI.existing?.checked!==false};}
+function rbOptions(){return {date:rbUI.date.value,keepTime:rbUI.timeMode.value==='keep',time:rbUI.time.value,cap:+rbUI.cap.value||0,skipWeekend:rbUI.weekend.checked,mineOnly:!!+rbUI.cap.value&&!!rbUI.mineOnly?.checked&&rbUI.existing.checked,countExisting:rbUI.existing?.checked!==false};}
 // 0.6.9.7.0: memória local do que cada lote gravou (card -> dia), por funil. Só datas e números de card; some quando o dia passa.
 const RB_LEDGER_KEY='sphubs-rb-ocupacao-v0697';
 function rbLedger(){const v=read(localStorage,RB_LEDGER_KEY),today=followDate(0),out={};for(const [p,m] of Object.entries(v||{})){if(!['1','2'].includes(p)||!m||typeof m!=='object')continue;for(const [k,e] of Object.entries(m)){if(id(k)&&e&&validDay(e.day)&&/^\d{4}-\d{2}-\d{2}$/.test(e.day||'')&&e.day>=today)(out[p]||(out[p]={}))[k]={day:e.day};}}return out;}
 function rbLedgerPut(p,k,day){const v=rbLedger();(v[p]||(v[p]={}))[k]={day};persistChecked(localStorage,RB_LEDGER_KEY,v);}
 // Um compromisso ocupa a data original até sua mudança efetiva.
 function rbOccupancy(p){
+ const mineOnly=rbOptions().mineOnly;
+ const cards=liveMarkMap();
+ const tagged=new Set();
+ if(mineOnly)for(const [k,c] of cards){
+  const tags=all('[data-tag-id],.crm360-card-tag,.crm360-tag,.crm360-tag-chip,[class*="tag"]',c);
+  if(tags.some(t=>t.dataset.tagId==='11'||[t.textContent,t.title,t.getAttribute('data-original-title')].some(v=>fold(v)==='caio')))tagged.add(k);
+ }
+ if(mineOnly&&!tagged.size)throw Error('Tag Caio não reconhecida. Confira os cards ou desmarque o filtro de tag.');
  const counts=new Map(),byId=new Map(),src={kanban:0,ledger:0};
- for(const [k,c] of liveMarkMap()){
+ for(const [k,c] of cards){if(mineOnly&&!tagged.has(k))continue;
   const day=(c.closest('.crm360-card')||c).getAttribute('data-next-due-at')?.split(/[ T]/)[0]||'';
   if(/^\d{4}-\d{2}-\d{2}$/.test(day)){byId.set(k,day);src.kanban++;}
  }
- for(const [k,e] of Object.entries(rbLedger()[p]||{}))if(!byId.has(k)){byId.set(k,e.day);src.ledger++;}
+ for(const [k,e] of Object.entries(rbLedger()[p]||{}))if(!byId.has(k)&&(!mineOnly||!cards.has(k)||tagged.has(k))){byId.set(k,e.day);src.ledger++;}
  for(const day of byId.values())counts.set(day,(counts.get(day)||0)+1);
  return {counts,src,byId};
 }
@@ -2147,16 +2162,16 @@ function rbAssign(plan){
  }
  const counts=new Map(occ.counts);plan.base=occ;
  for(const x of list){
-  x.ok=false;x.reason='';x.date='';x.time='';x.desired='';
+  x.ok=false;x.reason='';x.date='';x.time='';x.desired='';if(x.include===false)continue;
   const time=o.keepTime?x.oldDue.slice(11):o.time;
   if(!validDay(o.date)||!/^\d{4}-\d{2}-\d{2}$/.test(o.date)){x.reason='Escolha a nova data.';continue;}
   if(!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)){x.reason='Escolha o horário.';continue;}
   let day=o.date;
-  while(day<=max){if(o.skipWeekend&&rbWeekend(day)){day=rbAddDays(day,1);continue;}if(day+' '+time===x.oldDue)break;if(o.cap&&x.include&&(counts.get(day)||0)-(occ.byId.get(x.id)===day?1:0)>=o.cap){day=rbAddDays(day,1);continue;}break;}
+  while(day<=max){if(o.skipWeekend&&rbWeekend(day)){day=rbAddDays(day,1);continue;}if(o.cap&&x.include&&(counts.get(day)||0)-(occ.byId.get(x.id)===day?1:0)>=o.cap){day=rbAddDays(day,1);continue;}break;}
   x.date=day;x.time=time;x.desired=day+' '+time;
   if(day>max){x.reason='Passaria do limite de 30 dias. Aumente o máximo por dia ou escolha uma data mais próxima.';continue;}
   if(!followValid(day,time)){x.reason='Prazo no passado (o horário já passou hoje).';continue;}
-  if(x.desired===x.oldDue){x.reason='Já está nesse prazo.';continue;}
+  if(x.desired===x.oldDue){if(o.cap&&!o.countExisting&&x.include)counts.set(day,(counts.get(day)||0)+1);x.reason='Já está nesse prazo.';continue;}
   x.ok=true;
   if(x.include){
    const old=occ.byId.get(x.id);
@@ -2164,6 +2179,7 @@ function rbAssign(plan){
    counts.set(day,(counts.get(day)||0)+1);
   }
  }
+ plan.projected=counts;
 }
 function rbCurrent(){if(!rbPlan||rbPlan.pipeline!==activePipeline()||boardPid!==rbPlan.pipeline||rbPlan.ids.length!==boardSelection.size)return false;const live=liveMarkMap();return rbPlan.ids.every(k=>boardSelection.has(k)&&live.has(k));}
 function rbApproved(){return rbCurrent()?rbPlan.items.filter(x=>x.ok&&x.include).sort((a,b)=>a.oldDue.localeCompare(b.oldDue)||(+a.id)-(+b.id)):[];}
@@ -2174,18 +2190,19 @@ function rbRefresh(){
  u.exec.disabled=scanning||busy||!approved||approved>RB_LIMIT||!u.consent.checked;
  u.exec.textContent=approved>RB_LIMIT?'Reduza a aprovação para até '+RB_LIMIT+' cards':approved?`Reagendar ${approved} cards aprovados`:'Reagendar cards aprovados';
  u.info.textContent=!rbPlan?'Nenhuma conferência realizada.':!current?'Marcações mudaram. Faça nova conferência.':`${rbPlan.items.filter(x=>x.ok).length} liberados · ${rbPlan.items.filter(x=>!x.ok).length} bloqueados ou sem mudança · ${approved} aprovados (máx. ${RB_LIMIT})`;
- u.time.disabled=scanning||u.timeMode.value==='keep';
+ u.time.disabled=scanning||u.timeMode.value==='keep';u.mineOnly.disabled=scanning||!u.existing.checked||!+u.cap.value;
 }
 function rbRender(){
  if(!rbUI)return;const u=rbUI;u.list.replaceChildren();
  const fmt=s=>s?s.slice(8,10)+'/'+s.slice(5,7)+' '+s.slice(11):'';
  const items=[...(rbPlan?.items||[])].sort((a,b)=>(b.ok-a.ok)||String(a.oldDue||'').localeCompare(String(b.oldDue||''))||(+a.id)-(+b.id));
- if(rbPlan){const o=rbOptions(),b=rbPlan.base;if(o.cap&&o.countExisting&&b){const days=new Map(b.counts);for(const x of rbPlan.items)if(x.ok&&x.include)days.set(x.date,(days.get(x.date)||0)+1);const from=o.date,list=[...days].filter(([d])=>d>=from).sort(([a],[c])=>a.localeCompare(c)).slice(0,10);
-  el('p','Já ocupados (fora deste lote): '+(b.src.kanban+b.src.ledger)+' prazos ('+b.src.kanban+' no Kanban, '+b.src.ledger+' da memória dos lotes). Por dia, depois deste lote: '+(list.length?list.map(([d,c])=>fmt(d+' ').trim()+': '+c+(c>o.cap?' (acima do máximo, já estava assim)':'')).join(' · '):'nenhum'),u.list,'muted');}
+ if(rbPlan){const o=rbOptions(),b=rbPlan.base;if(o.cap&&o.countExisting&&b){const days=rbPlan.projected||b.counts;const from=o.date,list=[...days].filter(([d])=>d>=from).sort(([a],[c])=>a.localeCompare(c)).slice(0,10);
+  const batchCount=rbPlan.items.filter(x=>x.read&&x.include&&b.byId.has(x.id)).length;
+  el('p','Antes da mudança, '+b.byId.size+' prazos contabilizados ('+batchCount+' da seleção e '+(b.byId.size-batchCount)+' fora dela). Previsão por dia após o lote · '+(list.length?list.map(([d,c])=>fmt(d+' ').trim()+' · '+c+(c>o.cap?' (acima do limite)':'')).join(' | '):'nenhum'),u.list,'muted');}
   else if(o.cap&&!o.countExisting)el('p','Contando só os cards deste lote no máximo por dia.',u.list,'muted');}
- for(const x of items){const card=el('div',undefined,u.list,'sanItem');const l=el('label',undefined,card);if(x.ok){const cb=el('input',undefined,l);cb.type='checkbox';cb.checked=x.include;cb.onchange=()=>{x.include=cb.checked;u.consent.checked=false;rbAssign(rbPlan);rbRender();};}l.append(document.createTextNode(' '+x.name+' #'+x.id));
-  if(x.read)el('p','Prazo atual: '+fmt(x.oldDue)+(x.desired?' → novo: '+fmt(x.desired)+' ('+['dom','seg','ter','qua','qui','sex','sáb'][new Date(x.date+'T12:00:00').getDay()]+')':''),card,x.ok?'good':'muted');
-  if(!x.ok)el('p',x.reason,card,'warn');}
+ for(const x of items){const card=el('div',undefined,u.list,'sanItem');const l=el('label',undefined,card);if(x.ok||x.read&&x.include===false){const cb=el('input',undefined,l);cb.type='checkbox';cb.checked=x.include;cb.onchange=()=>{x.include=cb.checked;u.consent.checked=false;try{rbAssign(rbPlan);rbRender();}catch(e){rbPlan=null;rbRender();say(e.message);}};}l.append(document.createTextNode(' '+x.name+' #'+x.id));
+  if(x.read)el('p','Prazo atual: '+fmt(x.oldDue)+(!x.include?' · fora do lote':x.ok&&x.desired?' → novo: '+fmt(x.desired)+' ('+['dom','seg','ter','qua','qui','sex','sáb'][new Date(x.date+'T12:00:00').getDay()]+')':''),card,x.ok&&x.include?'good':'muted');
+  if(!x.ok&&x.reason)el('p',x.reason,card,'warn');}
  rbRenderResults();rbRefresh();
 }
 function rbRenderResults(){
@@ -2206,7 +2223,7 @@ async function rbPrepare(){
    x={id:k,name:r.name,read:true,ok:false,include:true,key:t.key,oldDue:t.due,title:t.title,link:t.link,stage:stageOf(d)};}
   catch(e){x={id:k,name:r.name,read:false,ok:false,include:false,reason:e.message};}
   await closeForExec(r);items.push(x);lastScan.read=items.length;updateProgress();}
-  rbPlan={pipeline:pid,ids,items,preflightMs:Date.now()-started};rbAssign(rbPlan);
+  rbPlan={pipeline:pid,ids,items,preflightMs:Date.now()-started};try{rbAssign(rbPlan);}catch(e){rbPlan=null;throw e;}
   say('Conferência concluída. Nada foi gravado. Revise as datas e autorize até '+RB_LIMIT+' cards.');});
  rbRender();
 }
@@ -2358,6 +2375,8 @@ async function rbExecute(){
  u.cap=field(cfg,'Máximo de compromissos por dia','select',[['0','Sem limite (todos na mesma data)'],['3','3 por dia'],['5','5 por dia'],['8','8 por dia'],['10','10 por dia'],['15','15 por dia']]);
  const wl=el('label',undefined,cfg);u.weekend=el('input',undefined,wl);u.weekend.type='checkbox';u.weekend.checked=true;wl.append(document.createTextNode(' Pular sábado e domingo'));
  const xl=el('label',undefined,cfg);u.existing=el('input',undefined,xl);u.existing.type='checkbox';u.existing.checked=true;xl.append(document.createTextNode(' No máximo por dia, contar o que já está em cada dia (Kanban e lotes anteriores)'));
+ const mine=el('label',undefined,cfg);u.mineOnly=el('input',undefined,mine);u.mineOnly.type='checkbox';
+ mine.append(' Contar só os cards com a tag Caio no Kanban. Os itens do lote e as reservas fora da tela continuam na conta.');
  el('p','Os mais atrasados recebem as primeiras datas. Limite: até 30 dias à frente e até '+RB_LIMIT+' cards por execução.',cfg,'muted');
  u.preview=btn(cfg,'Conferir marcados (sem gravar)',rbPrepare);u.preview.classList.add('primary');
  const rev=el('div',undefined,v,'section');el('h4','2 · Revise e autorize',rev);u.info=el('p','Nenhuma conferência realizada.',rev,'muted');u.list=el('div',undefined,rev,'sanList');
@@ -2365,8 +2384,8 @@ async function rbExecute(){
  u.exec=btn(rev,'Reagendar cards aprovados',rbExecute);u.exec.classList.add('primary');
  el('p','Durante o lote o painel fica recolhido. Use o botão "Parar lote" no topo para interromper (o card atual termina com segurança).',rev,'muted');
  const res=el('div',undefined,v,'section');el('h4','3 · Último lote',res);u.result=el('div',undefined,res,'sanList');btn(res,'Exportar resumo JSON',exportReport);
- const rbChanged=()=>{if(u.consent)u.consent.checked=false;if(rbPlan){rbAssign(rbPlan);rbRender();}else rbRefresh();};
- for(const e of [u.date,u.time,u.timeMode,u.cap,u.weekend,u.existing])e.addEventListener('change',rbChanged);u.date.addEventListener('input',rbChanged);
+ const rbChanged=()=>{if(u.consent)u.consent.checked=false;if(rbPlan){try{rbAssign(rbPlan);rbRender();}catch(e){rbPlan=null;rbRender();say(e.message);}}else rbRefresh();};
+ for(const e of [u.date,u.time,u.timeMode,u.cap,u.weekend,u.existing,u.mineOnly])e.addEventListener('change',rbChanged);u.date.addEventListener('input',rbChanged);
  rbUI=u;
  btn(boardBox,'Enviar para reagendamento em lote',()=>{checkedBoardSelection();showTab('resched');rbRefresh();}).classList.add('primary');
  rbRender();
@@ -2626,8 +2645,9 @@ async function payTable(path,ncols,label){
 }
 const payClientOf=html=>(String(html).match(/clients\/client\/(\d+)/)||[])[1]||'';
 async function payInvoices(cid=''){
- return (await payTable('invoices/table'+(cid?'/'+cid:''),10,'faturas')).map(({html,cells,key})=>{
-  const ds=cells.flatMap(payDates),st=fold(cells.slice().reverse().find(t=>/^(pago|nao pago|vencido|parcialmente pago|cancelado|rascunho)$/.test(fold(t)))||'');
+ return (await payTable('invoices/table'+(cid?'/'+cid:''),11,'faturas')).map(({html,cells,key})=>{
+  const ds=cells.flatMap(payDates),st=fold(cells[10]);
+  if(!/^(pago|nao pago|vencido|parcialmente pago|cancelado|rascunho)$/.test(st))throw Error('Situação de fatura não reconhecida na última coluna. Confira a listagem.');
   const amount=payNum(cells.find(t=>/R\$/.test(t))||'');
   if(!st||!ds.length||!Number.isFinite(amount))throw Error('Valor, data ou situação de fatura não reconhecidos. Confira a listagem no CRM.');
   return {key,client:requireClient(html,cid),amount,date:ds[0],due:ds[ds.length-1],status:st};
@@ -2707,6 +2727,7 @@ function payClassify(card,since,invAll,ctrAll){
  if(older.length)warn.push('cliente tem '+older.length+' fatura'+(older.length>1?'s':'')+' anterior'+(older.length>1?'es':'')+' em aberto ('+payMoney(sum(older))+')');
  return {rank,label,kind,line:parts.join(' · '),warn:warn.join('; ')};
 }
+let payManualOnly=false;
 async function payRefresh(){
  if(payState.busy)return;const p=activePipeline();
  if(!DEFAULTS[p]){payState={...payState,err:'Abra o Kanban de um funil.',items:null};dayRender();return;}
@@ -2746,8 +2767,9 @@ async function payRefresh(){
    if(x.rank===2)x.warn=(x.warn?x.warn+'; ':'')+'abra o card e use "Ganho" na faixa Resultado';
    items.push({...c,...x});});
   items.sort((a,b)=>b.rank===2&&a.rank!==2?1:a.rank===2&&b.rank!==2?-1:a.rank-b.rank);
+  payManualOnly=false;
   payState={busy:false,p,at:new Date().toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}),err:'',items,sum,late,readAt:Date.now(),note:cards.length>PAY_MAX_CARDS?'Mostrando os primeiros '+PAY_MAX_CARDS+' cards.':''};
- }catch(e){payState={busy:false,p,at:'',failedAt:Date.now(),err:e.message,items:null,note:'',sum:null,late:null};}
+ }catch(e){payManualOnly=true;payState={busy:false,p,at:'',failedAt:Date.now(),err:e.message+' Use Atualizar pagamentos para tentar novamente.',items:null,note:'',sum:null,late:null};}
  finally{payState.busy=false;dayRender();}
 }
 // 0.7.2.0: Ganho pelo valor do contrato. O gerenciador só abre o formulário de Ganho do próprio CRM e preenche "Valor final"
@@ -2817,7 +2839,7 @@ async function wonConfirm(ctx,prev){
 function payAuto(){
  const st=payState,p=activePipeline();
  if(document.hidden||body.hidden||currentTab!=='day'||drawer()||st.busy||!DEFAULTS[p]||scanning||busy||followRunning||quickRunning||resultRunning)return;
- if(st.p===p&&(Date.now()-st.readAt<900000||Date.now()-st.failedAt<120000))return;
+ if(payManualOnly||st.p===p&&Date.now()-st.readAt<900000)return;
  payRefresh().catch(()=>{say('Atualize os pagamentos manualmente.');});
 }
 
@@ -2904,7 +2926,7 @@ async function openLoss(r,p,stage){
   resultLostWatch=w;
   b.click();
   w.shown=visible(one('#crm360-modal-lost'));
-  resultMsg={p,id:r.id,kind:'',text:'Escolha o motivo e confirme a perda no CRM.'+nativeDateWarning()};
+  resultMsg=w.message={p,id:r.id,kind:'',text:'Escolha o motivo e confirme a perda no CRM.'+nativeDateWarning()};
  });
 }
 function confirmLoss(w){
@@ -2914,15 +2936,20 @@ function confirmLoss(w){
  resultMsg={p:w.p,id:w.id,kind:'ok',text:'Perdido confirmado pelo CRM.'};
  say('Card #'+w.id+' marcado como perdido em Meu dia.');
 }
+function endLossWatch(w){
+ if(!w||resultLostWatch!==w)return;
+ resultLostWatch=null;
+ if(resultMsg===w.message){resultMsg=null;queueMicrotask(quickSync);}
+}
 function resultLostCheck(){
  const w=resultLostWatch;if(!w)return;
  const d=drawer(),ids=d?drawerIdentity(d):[];
- if(activePipeline()!==w.p||Date.now()-w.at>180000||!d||ids.length!==1||ids[0]!==w.id){resultLostWatch=null;return;}
+ if(activePipeline()!==w.p||Date.now()-w.at>180000||!d||ids.length!==1||ids[0]!==w.id){endLossWatch(w);return;}
  const status=one('header .crm360-center-status-btn.is-active[data-status]',d);
  if(w.shown&&status?.dataset.status==='lost'&&/^perdid[oa]\b/.test(resultStageText(d))){confirmLoss(w);return;}
  if(visible(one('#crm360-modal-lost'))){w.shown=true;w.closedAt=0;}
- else if(w.shown){w.closedAt=w.closedAt||Date.now();if(Date.now()-w.closedAt>1200)resultLostWatch=null;}
- else if(Date.now()-w.at>3000)resultLostWatch=null;
+ else if(w.shown){w.closedAt=w.closedAt||Date.now();if(Date.now()-w.closedAt>1200)endLossWatch(w);}
+ else if(Date.now()-w.at>3000)endLossWatch(w);
 }
 if(typeof window.jQuery==='function'){
  window.jQuery(document).on('crm360:opportunity:lost.sphubsResult',(_event,data)=>{
@@ -2933,7 +2960,7 @@ if(typeof window.jQuery==='function'){
   try{confirmLoss(w);}catch(e){say(e.message);}
  }).on('hidden.bs.modal.sphubsResult','#crm360-modal-lost',()=>{
   const w=resultLostWatch;
-  if(w)setTimeout(()=>{if(resultLostWatch===w)resultLostWatch=null;},400);
+  if(w)setTimeout(()=>{if(resultLostWatch===w)endLossWatch(w);},400);
  });
 }
 setInterval(()=>{if(resultLostWatch)try{resultLostCheck();}catch(e){resultLostWatch=null;say(e.message);}const on=!!(scanning||loadingBoard);if(runButtons.hidden===on)runButtons.hidden=!on;if(bar.hidden===on)bar.hidden=!on;},400);
@@ -2989,7 +3016,7 @@ function observeCRM(){
 }
 observeCRM();setInterval(()=>{if(!document.hidden)observeCRM();},750);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden){observeCRM();if(!body.hidden&&currentTab==='day'){dayRender();payAuto();}}});
-document.addEventListener('change',e=>{if(e.target?.id==='crm360-pipeline-select'){resultLostWatch=null;resultPending=null;payClientCache.clear();setTimeout(()=>{if(!body.hidden&&currentTab==='day'){dayRender();payAuto();}},200);}});
+document.addEventListener('change',e=>{if(e.target?.id==='crm360-pipeline-select'){endLossWatch(resultLostWatch);resultPending=null;payClientCache.clear();setTimeout(()=>{if(!body.hidden&&currentTab==='day'){dayRender();payAuto();}},200);}});
 
 
 // Global silence shares its preference across all CRM admin pages.
