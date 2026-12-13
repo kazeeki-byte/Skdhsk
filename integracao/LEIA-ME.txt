@@ -1,8 +1,10 @@
-SPHubs 0.8.0.1 | Ativar a base pessoal
+SPHubs 0.8.0.3 | Ativar a base pessoal
 
 A planilha está pronta. Falta associar o conector à sua conta e instalar o gerenciador no navegador que usa o CRM. Faça a primeira sincronização com um filtro pequeno. Não use conta ou navegador compartilhado.
 
 Se já implantou o conector da versão 0.8.0.0, vá direto ao passo 2. O código do Google permanece igual.
+
+Renovações · O motivo na coluna O de Cards indica Virgem quando não há tag detectada e a agenda confirma ausência de compromisso. O responsável relativo na coluna G continua refletindo o CRM. Refaça a leitura para classificar os cards antigos. Confira no CRM se há contatos anteriores antes da abordagem.
 
 1. Ative o conector uma única vez
 • Entre na planilha pela conta proprietária. Abra Extensões → Apps Script. Se já houver outro projeto, preserve os arquivos existentes e crie um arquivo de script separado.
