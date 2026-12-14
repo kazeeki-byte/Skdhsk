@@ -11,7 +11,7 @@ const {chromium}=require('playwright'),vm=require('node:vm'),fs=require('node:fs
   await context.route('**/*',route=>{
    const u=new URL(route.request().url());
    const html=body=>route.fulfill({body,contentType:'text/html'});
-   if(u.origin===crm)return html('<body></body>');
+   if(u.origin===crm)return html('<body><input id="busca" type="search" value="RNV"></body>');
    if(u.origin===app){
     nonce=u.searchParams.get('n');
     return html('<iframe sandbox="allow-scripts allow-same-origin" src="'+host+'/"></iframe>');
@@ -24,13 +24,26 @@ const {chromium}=require('playwright'),vm=require('node:vm'),fs=require('node:fs
   const root=p.locator('#sphubs-carteira-v02');
   await root.getByText('Abrir',{exact:true}).click({timeout:5000});
   await root.getByText('Google Drive · sincronização').click({timeout:5000});
-  await root.getByLabel('URL privada do Apps Script').fill(app+'/macros/s/teste/exec');
+  const field=root.getByLabel('URL privada do Apps Script');
+  assert.equal(await root.locator('input[type=password]').count(),0);
+  assert.equal(await field.evaluate(e=>e.tagName),'TEXTAREA');
+  assert.equal(await field.getAttribute('autocomplete'),'off');
+  await field.fill(app+'/macros/s/teste/exec');
   p.once('dialog',d=>d.accept());
   const popup=p.waitForEvent('popup',{timeout:5000});
   await root.getByText('Carregar do Drive',{exact:true}).click();
   const tab=await popup;
   await tab.frameLocator('iframe').getByText('Confirmar operação').click({timeout:6000});
   await root.getByText(/0 cards na base/).waitFor({state:'attached',timeout:6000});
+  assert.equal(await field.inputValue(),'');
+  assert.equal(await p.locator('#busca').inputValue(),'RNV');
+  p.once('dialog',d=>d.accept());
+  const again=p.waitForEvent('popup',{timeout:5000});
+  await root.getByText('Carregar do Drive',{exact:true}).click();
+  const next=await again;
+  await next.frameLocator('iframe').getByText('Confirmar operação').click({timeout:6000});
+  await next.frameLocator('iframe').getByText(/Concluído/).waitFor({timeout:5000});
+  assert.equal(await p.locator('#busca').inputValue(),'RNV');
   const orphan=await context.newPage();
   await orphan.clock.install();
   await orphan.goto(host+'/');
