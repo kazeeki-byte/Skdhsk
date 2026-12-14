@@ -1,6 +1,8 @@
-# SPHubs 0.8.2.1 · Atendimento no card
+# SPHubs 0.8.2.2 · Atendimento no card
 
 ## Conferências no card
+
+- Se o servidor confirmar o novo responsável e a Central ainda indicar o anterior, o atalho atualiza a Central uma vez, sem fechar o card. Confere novamente a oportunidade, o responsável, a etapa e as tags antes de prosseguir. Rascunhos e divergências bloqueiam a gravação da tag.
 
 - Em Renovações, use **Assumir card** uma vez e confira responsável e tag. Na gravação normal, a Central permanece aberta. Se o formulário já estiver divergente antes da operação, a conferência adicional pode exigir reabertura. Preserve edições pendentes.
 - Se a resposta da tag não chegar, o atalho consulta os IDs vinculados. Se o CRM não os devolver e faltar a confirmação nativa, confira manualmente. Não crie outra tag.

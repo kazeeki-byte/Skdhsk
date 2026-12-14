@@ -41,7 +41,7 @@ async function run(browser){
  }
  const status=(p,text,timeout=6000)=>p.locator('.sr-state').filter({hasText:text}).waitFor({timeout});
  const noWrite=async p=>assert.deepEqual(await p.evaluate(()=>[abertos,gravados]),[['22'],[]]);
- for(const claim of [false,true])await test((claim?'Assumir e sincronizar · ':'')+'Tag sem resposta AJAX confirma IDs pelo servidor sem reabrir',async p=>{
+ for(const claim of [false,true,'desatualizado','rascunho','divergente'])await test((claim?'Assumir e sincronizar '+claim+' · ':'')+'Tag sem resposta AJAX confirma IDs pelo servidor sem reabrir',async p=>{
   p.on('dialog',d=>d.accept());
   await p.evaluate(()=>{
    window.tagsSalvas=[];window.tagClicks=0;
@@ -55,7 +55,27 @@ async function run(browser){
     setTimeout(()=>window.tagsSalvas=[11],550);
    });
   });
-  if(claim)await p.evaluate(()=>{
+  if(claim)await p.evaluate(mode=>{
+   window.reloads=0;
+   const originalReload=Crm360Occ.reloadCenterShell;
+   Crm360Occ.reloadCenterShell=()=>{
+    reloads++;
+    const controls=$('.bootstrap-select,.crm360-occ-stage-select').detach();
+    originalReload();
+    setTimeout(()=>{
+     crm360CenterState.bootstrap.opportunity.owner_id=137;
+     $('#crm360-occ-edit-form').append('<select name="owner_id"><option selected value="137">Caio Nunes Amelotti</option></select>');
+     $('.crm360-opportunity-center').append(controls);
+    },200);
+   };
+   if(mode==='divergente'){
+    const get=window.fetch;
+    window.fetch=async(...args)=>{
+     const b=await (await get(...args)).json();
+     b.data.bootstrap.opportunity.owner_id=1;
+     return Response.json(b);
+    };
+   }
    const form=$('#crm360-occ-edit-form'),label=$('header.crm360-center-header > div').first();
    label.text('Responsável pela oportunidade: Thiago Lopes');
    crm360CenterState.bootstrap.opportunity.owner_id=24;
@@ -64,15 +84,23 @@ async function run(browser){
     e.preventDefault();window.saves=(window.saves||0)+1;
     crm360CenterState.saving=true;
     setTimeout(()=>{
-     crm360CenterState.bootstrap.opportunity.owner_id=137;
+     if(mode===true)crm360CenterState.bootstrap.opportunity.owner_id=137;
+     if(mode==='rascunho')$('#crm360-occ-body').val('Preservar');
      label.text('Responsável pela oportunidade: Caio Nunes Amelotti');
      crm360CenterState.saving=false;
     },350);
    });
-  });
+  },claim);
   await p.getByText(claim?'Assumir card':'Corrigir minha tag',{exact:true}).click();
+  if(['divergente','rascunho'].includes(claim)){
+   await p.locator('.sphubs-claim-status').filter({hasText:'Pendência deste card'}).waitFor({timeout:18000});
+   assert.deepEqual(await p.evaluate(()=>[abertos,tagClicks,saves,reloads]),[['22'],0,1,0]);
+   if(claim==='rascunho')assert.equal(await p.inputValue('#crm360-occ-body'),'Preservar');
+   return;
+  }
   await p.locator('.sphubs-claim-status').filter({hasText:'conferidos'}).waitFor({timeout:18000});
-  assert.deepEqual(await p.evaluate(()=>[abertos,tagClicks,consultas,window.saves||0]),[['22'],1,claim?3:2,claim?1:0]);
+  assert.deepEqual(await p.evaluate(()=>[abertos,tagClicks,consultas,window.saves||0]),[['22'],1,claim==='desatualizado'?4:claim?3:2,claim?1:0]);
+  if(claim)assert.equal(await p.evaluate(()=>reloads),claim==='desatualizado'?1:0);
  },'2');
  await test('Servidor divergente bloqueia duplicação e não contabiliza',async p=>{
   await p.evaluate(()=>window.divergente=true);
