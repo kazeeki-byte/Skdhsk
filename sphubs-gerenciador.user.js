@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         SPHubs - Gerenciador de Carteira
 // @namespace    caio-sp-segmed
-// @version      0.8.2.8
+// @version      0.8.2.9
 // @description  Atendimento por card com retomada de marcados, preservação do retorno, rascunhos e conferência financeira
 // @match        https://app.crmsphubs.com.br/admin/*
 // @run-at       document-idle
@@ -12,6 +12,7 @@
 // ==/UserScript==
 (() => {
 'use strict';
+// 0.8.2.9: Limpeza única das pausas antigas, limite para 403 repetidos e nova conferência da tag.
 // 0.8.2.8: Isola recusas e falhas de conferência da operação individual.
 // 0.8.2.7: Pausas por rotina e recuperação de confirmações por leitura.
 // 0.8.2.6: Limites adaptativos, histórico recente e proteção contra avisos repetidos.
@@ -159,21 +160,23 @@ const recentHistory=new Map();
 let currentExecution=null;
 // Proteção compartilhada entre abas da mesma origem. Nenhum conteúdo de card no armazenamento.
 const traffic=(()=>{
- const stats={proofRetries:0,reads:0,failures:0,limited:0,historyHits:0,alertClicks:0,duplicates:0};
+ const stats={proofRetries:0,deniedBursts:0,reads:0,failures:0,limited:0,historyHits:0,alertClicks:0,duplicates:0};
  const memory=new Map(),recent=new Map(),handled=new WeakMap(),failed=new WeakSet();
  const get=k=>{try{return Number(localStorage.getItem('sphubs-net-'+k)??memory.get(k))||0;}catch{return memory.get(k)||0;}};
  const put=(k,n)=>{memory.set(k,n);try{localStorage.setItem('sphubs-net-'+k,String(n));}catch{}};
  const names={all:'CRM',alerts:'Avisos',board:'Carteira',batch:'Leitura',finance:'Financeiro',due:'Vencidos',native:'Kanban',proof:'Conferência'};
  const scopes=Object.keys(names);
- const reasons={1:'erro HTTP no aviso',2:'sem progresso por 45 s',3:'tempo de espera esgotado',4:'falha de rede',5:'resposta inválida',6:'leitura recusada'};
+ const reasons={1:'erro HTTP no aviso',2:'sem progresso por 45 s',3:'tempo de espera esgotado',4:'falha de rede',5:'resposta inválida',6:'leitura recusada',7:'recusas HTTP 403 repetidas'};
  const describe=n=>reasons[n]||(n>=100&&n<=599?'HTTP '+n:'espera da versão anterior');
  const key=(s,k)=>s==='all'?k:'827-'+s+'-'+k;
- const until=s=>{
-  // Desconsiderar apenas os bloqueios indevidos da 0.8.2.7. Manter prazos explícitos.
-  const code=get(key(s,'cause'));
-  if(s==='proof'&&[3,4,5,6,403,500,502,504].includes(code))return 0;
-  return get(key(s,'until'));
- };
+ const until=s=>get(key(s,'until'));
+ // Limpeza única das pausas de Conferência gravadas indevidamente pela 0.8.2.7.
+ // Depois dela, toda pausa de Conferência volta a valer, inclusive por 403 repetido.
+ if(!get('829-cleanup')){
+  if([3,4,5,6,403,500,502,504].includes(get(key('proof','cause'))))for(const f of ['until','cause','slow'])put(key('proof',f),0);
+  put('829-cleanup',Date.now());
+ }
+ const DENIED_LIMIT=3;
  const paused=(s='all')=>until('all')>Date.now()||until(s)>Date.now();
  const slow=(s='all')=>get('slow')>Date.now()||get(key(s,'slow'))>Date.now();
  const guard=(s='all')=>{
@@ -183,9 +186,18 @@ const traffic=(()=>{
  function caution(s='all'){const k=key(s,'slow');put(k,Math.max(get(k),Date.now()+60000));}
  function failure(status=4,retry='',scope='native'){
   stats.failures++;
-  const global=[429,401,419].includes(status)||!!retry;
+  const now=Date.now();
+  // Uma recusa isolada afeta só a operação. Várias em um minuto, em qualquer aba, pausam todas as rotinas.
+  let denied=false;
+  if(status===403){
+   const fresh=now-get('403-since')>=60000;
+   if(fresh)put('403-since',now);
+   const n=fresh?1:get('403-count')+1;put('403-count',n);
+   if(n>=DENIED_LIMIT){denied=true;put('403-count',0);put('403-since',0);stats.deniedBursts++;}
+  }
+  const global=[429,401,419].includes(status)||!!retry||denied;
   const s=global?'all':scope,k=field=>key(s,field);
-  const now=Date.now(),again=now-get(k('failure'))<60000;
+  const again=now-get(k('failure'))<60000;
   put(k('failure'),now);put(k('last'),status);
   caution(s);
   if(status===429)stats.limited++;
@@ -193,7 +205,7 @@ const traffic=(()=>{
    const end=/^\d+$/.test(retry)?now+Number(retry)*1000:Date.parse(retry);
    const deadline=Math.max(now+60000,Number.isFinite(end)?end:0);
    if(deadline>=until(s)){
-    put(k('cause'),status);put(k('until'),deadline);
+    put(k('cause'),denied?7:status);put(k('until'),deadline);
     put(k('slow'),deadline+60000);
    }
   }
@@ -575,7 +587,7 @@ const el=(tag,text,parent,cls)=>{const e=document.createElement(tag);if(text!==u
 let rescheduleActive=false;
 const root=el('div',undefined,document.body);root.id='sphubs-carteira-v02';root.style.cssText='position:fixed;right:12px;bottom:12px;z-index:2147483600;font:13px/1.4 Arial,sans-serif;color:#e5edf7';
 const sh=root.attachShadow({mode:'open'});el('style',`*{box-sizing:border-box}button,input,select,textarea{font:inherit;color:#e5edf7;background:#19283b;border:1px solid #52627b;border-radius:6px;padding:7px}button{cursor:pointer;background:#304760}button:hover{background:#405c78}button:disabled{opacity:.45;cursor:default}h3,h4,p{margin:0}label{display:block;font-size:12px;color:#bacce2}input,select,textarea{width:100%;min-width:0}input[type=checkbox]{width:auto}textarea{resize:vertical} [hidden]{display:none!important}.panel{background:#142132;border:1px solid #52627b;border-radius:10px;padding:12px;width:min(490px,calc(100vw - 24px));max-height:85vh;max-height:min(85dvh,calc(100dvh - 24px));display:flex;flex-direction:column;overflow:hidden;box-shadow:0 6px 25px #0007}.row{display:flex;gap:6px;align-items:center;flex-wrap:wrap}.row>*{flex:1;min-width:0}.muted{color:#b7c7db;font-size:12px}.section{border:1px solid #40516a;border-radius:7px;padding:9px;display:grid;gap:7px}table{width:100%;border-collapse:collapse;font-size:12px}td,th{padding:5px;text-align:left;border-bottom:1px solid #40516a;overflow-wrap:anywhere}th{position:sticky;top:0;background:#22354c}td button{padding:4px 6px} .warn{color:#fcd28a} .good{color:#a7e7b7}`,sh);
-const panel=el('section',undefined,sh,'panel'),head=el('div',undefined,panel,'row');el('h3','SPHubs · Carteira v0.8.2.8',head);head.style.flexShrink='0';const side=el('button','Mover',head);side.type='button';side.style.flex='0 0 auto';side.title='Mover painel para o outro lado';side.onclick=()=>{const left=root.style.left==='12px';root.style.left=left?'auto':'12px';root.style.right=left?'12px':'auto';};const toggle=el('button','Abrir',head);toggle.type='button';toggle.style.flex='0 0 auto';
+const panel=el('section',undefined,sh,'panel'),head=el('div',undefined,panel,'row');el('h3','SPHubs · Carteira v0.8.2.9',head);head.style.flexShrink='0';const side=el('button','Mover',head);side.type='button';side.style.flex='0 0 auto';side.title='Mover painel para o outro lado';side.onclick=()=>{const left=root.style.left==='12px';root.style.left=left?'auto':'12px';root.style.right=left?'12px':'auto';};const toggle=el('button','Abrir',head);toggle.type='button';toggle.style.flex='0 0 auto';
 healthBanner=el('div','',panel,'warn');panel.insertBefore(healthBanner,head.nextSibling);
 healthBanner.style.cssText='padding:6px 10px;background:#fff1cc;color:#603900;font-size:12px';
 showHealth(storageFault);
@@ -1336,6 +1348,8 @@ function issueCode(message){
  const m=fold(message);
  if(/http 403/.test(m))return 'access_denied';
  for(const [rx,code] of [
+  [/sem resposta do servidor/,'proof_unavailable'],
+  [/conferencia esta pausada/,'proof_paused'],
   [/demorou para responder|prazo de confirma|timeout/,'timeout'],
   [/outra aba|outra operacao/,'lock_busy'],[/sessao expirada/,'session_expired'],
   [/falha de rede/,'network'],[/rascunho|edicao pendente/,'draft'],
@@ -1390,7 +1404,7 @@ function exportReport(){
  }
  for(const l of recentRuns(p))include(l,l.source==='agenda'?'agenda':'san');
  include(currentSanLog(),'san');include(journal,'agenda');
- const data={format:'sphubs-diagnostico',version:'0.8.2.8',pipelineId:p,generatedAt:new Date().toISOString(),
+ const data={format:'sphubs-diagnostico',version:'0.8.2.9',pipelineId:p,generatedAt:new Date().toISOString(),
   traffic:traffic.snapshot(),health:{jquery:typeof window.jQuery==='function',webLocks:!!navigator.locks?.request,board:!!one('#crm360-kanban-board'),storageFault:!!storageFault},
   silentMode:{enabled:silentModule.enabled,manualCloseRequests:silentModule.clicks-silentModule.snoozes,manualSnoozeRequests:silentModule.snoozes,...silentModule.metrics}};
  if(pid===p&&rows.length){
@@ -1414,7 +1428,7 @@ function exportReport(){
  const captures=diagRecords.filter(c=>c.pipelineId===p);
  if(captures.length)data.captures=captures.map(c=>({...safeFields(c,'kind at drawerOpen ownerCategory'),controls:c.controls,menus:c.menus}));
  const url=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}));
- const a=el('a',undefined,document.body);a.href=url;a.download='SPHubs_DIAGNOSTICO_v0.8.2.8_funil_'+p+'.json';
+ const a=el('a',undefined,document.body);a.href=url;a.download='SPHubs_DIAGNOSTICO_v0.8.2.9_funil_'+p+'.json';
  a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
  say('Diagnóstico único do funil baixado. Não inclui nomes, mensagens ou IDs reais.');
 }
@@ -2135,7 +2149,7 @@ async function quickClaim(r,p){
   // Em uma correção avulsa, uma resposta tardia pode ter aplicado a tag.
   // Revalidar antes de clicar e nunca usar uma tela desatualizada para repetir a ação.
   if(steps[0].kind==='tag'||traffic.slow('proof')){
-   const b=await rbLoadJSON(r,p,true);
+   const b=await quickServerCheck(r,p,d,before);
    checkAlert();checkOperationAccess();assertCardFree(p,r.id);
    if(b.opportunity.status&&!['open','aberto'].includes(fold(b.opportunity.status)))throw Error('Oportunidade não está aberta no servidor.');
    if(activePipeline()!==p||verifyDrawer(r)!==d||!sanEqual(sanSnapshot(r),before)||!sanAgendaSame(sanSnapshot(r),before)||centerWriting(r))
@@ -2295,7 +2309,14 @@ async function centerServerReload(r,deadline,ownerStep=null){
 }
 // Atualiza pelo servidor; sem isso, fecha e reabre como antes. Registra só o modo e o tempo (sem dados de cliente).
 async function refreshOrReopen(r,deadline,rec){
- assertScan();traffic.guard('proof');
+ assertScan();
+ // Com a Conferência pausada (por exemplo, HTTP 503), não reabrir o card: a reabertura gera novas consultas
+ // ao servidor instável e não comprova a gravação. O card fica em Pendências com a orientação abaixo.
+ if(traffic.paused('proof')&&!traffic.paused()){
+  if(rec)rec.refreshes=(rec.refreshes||[]).concat({mode:'paused',result:'proof_paused',ms:0});
+  throw Error('Gravação enviada, mas a Conferência está pausada pelo CRM. Card preservado em Pendências. Depois do contador, confira o histórico (ou use Pendências → Conferir retorno no servidor). Não repita a gravação.');
+ }
+ traffic.guard('proof');
  const t0=Date.now();let res;try{res=await centerServerReload(r,deadline);}catch{res={ok:false,result:'reload_unverified'};}
  if(rec){rec.refreshes=(rec.refreshes||[]).concat({mode:res.ok?'server_reload':'blocked',result:res.result,ms:Date.now()-t0});}
  if(res.ok){if(lastScan)lastScan.serverReloads=(lastScan.serverReloads||0)+1;return res.d;}
@@ -2905,6 +2926,21 @@ function myOverdue(){
  for(const r of found)el('p','#'+r.id+' · '+r.name,rbUI.dueList,'muted');
  rbUI.selectDue.hidden=!found.length;
  rbUI.selectDue.textContent='Selecionar meus vencidos ('+found.length+') · até '+RB_LIMIT+' por bloco';
+}
+// Conferência antes de corrigir a tag: até duas consultas GET. Nunca envia gravação.
+async function quickServerCheck(r,p,d,before){
+ const why=e=>{const m=fold(e?.message),c=m.match(/codigo (\d{3})/);return /demorou/.test(m)?'tempo esgotado':/rede/.test(m)?'falha de rede':c?'HTTP '+c[1]:'resposta inválida';};
+ for(let attempt=1;;attempt++){
+  try{return await rbLoadJSON(r,p,true);}catch(e){
+   if(!e.transient)throw e;
+   if(attempt>=2||traffic.paused('proof'))throw Error('Conferência da tag sem resposta do servidor após '+attempt+(attempt>1?' tentativas':' tentativa')+' ('+why(e)+'). Nada foi enviado ao CRM. Aguarde alguns segundos e clique de novo em Corrigir minha tag.');
+   traffic.stats.proofRetries++;
+   await wait(1500);
+   checkAlert();checkOperationAccess();traffic.guard('proof');
+   if(activePipeline()!==p||verifyDrawer(r)!==d||!sanEqual(sanSnapshot(r),before)||centerWriting(r))
+    throw Error('Card mudou durante a conferência. Nada foi enviado. Confira antes de prosseguir.');
+  }
+ }
 }
 async function rbLoadJSON(r,p,confirmation=false){
  if(confirmation){

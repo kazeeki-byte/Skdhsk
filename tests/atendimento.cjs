@@ -9,7 +9,7 @@ const fixture=path.join(__dirname,'central.js');
 async function run(browser){
  const errors=[],externas=[];
  let count=0;
- async function test(name,fn,pipeline='1',ids=['22','11']){
+ async function test(name,fn,pipeline='1',ids=['22','11'],before=null){
   if(process.env.FILTRO&&!new RegExp(process.env.FILTRO,'i').test(name))return;
   const p=await browser.newPage({timezoneId:'America/Sao_Paulo',viewport:{width:1300,height:860},serviceWorkers:'block'});
   p.setDefaultTimeout(5000);
@@ -22,6 +22,7 @@ async function run(browser){
   try{
    await p.goto(url);
    if(ids.length>2)await p.evaluate(ids=>window.idsTeste=ids,ids);
+   if(before)await p.evaluate(before);
    for(const file of [jquery,fixture,script])await p.addScriptTag({path:file});
    const panel=p.locator('#sphubs-carteira-v02');
    for(const name of ['Abrir','Carteira','Ativar seleção no Kanban'])await panel.getByText(name,{exact:true}).click();
@@ -143,12 +144,7 @@ async function run(browser){
    await blocked.waitFor({state:'hidden'});
    assert.equal(await p.evaluate(()=>window.saves||0),0);
   }
-  if(!claim)await p.evaluate(()=>{
-   const now=Date.now();
-   localStorage.setItem('sphubs-net-827-proof-until',now+45000);
-   localStorage.setItem('sphubs-net-827-proof-cause','3');
-   localStorage.setItem('sphubs-net-827-proof-slow',now+105000);
-  });
+  if(!claim)assert.deepEqual(await p.evaluate(()=>['until','cause','slow'].map(k=>localStorage.getItem('sphubs-net-827-proof-'+k))),['0','0','0']);
   if(claim===true)await p.evaluate(()=>{
    const x={status:403};
    jQuery(document).trigger('ajaxSend',[x,{url:'/admin/crm_kanban360/overdue',type:'GET'}]);
@@ -175,8 +171,14 @@ async function run(browser){
   assert.deepEqual(await p.evaluate(()=>[abertos,tagClicks,consultas,window.saves||0]),[['22'],1,claim==='desatualizado'?4:3,claim?1:0]);
   if(claim==='recuperado')assert.equal((await downloadDiag(p)).traffic.proofRetries,1);
   if(claim)assert.equal(await p.evaluate(()=>reloads),claim==='desatualizado'?1:0);
- },'2');
- for(const mode of ['saved','denied','pending'])await test('Tag avulsa protegida '+mode,async p=>{
+ },'2',undefined,claim?null:()=>{
+  // Pausa antiga gravada pela 0.8.2.7 antes de carregar a nova versão: limpeza única.
+  const now=Date.now();
+  localStorage.setItem('sphubs-net-827-proof-until',now+45000);
+  localStorage.setItem('sphubs-net-827-proof-cause','3');
+  localStorage.setItem('sphubs-net-827-proof-slow',now+105000);
+ });
+ for(const mode of ['saved','denied','pending','retry','timeout','legit_pause'])await test('Tag avulsa protegida '+mode,async p=>{
   p.on('dialog',d=>d.accept());
   await p.evaluate(mode=>{
    window.tagClicks=0;window.tagsSalvas=mode==='saved'?[11]:[];
@@ -185,15 +187,62 @@ async function run(browser){
    $('[role=option]').on('click',()=>tagClicks++);
    if(mode==='denied')window.fetch=async()=>new Response('',{status:403});
    if(mode==='pending')window.fetch=async()=>new Response('',{status:429,headers:{'Retry-After':'120'}});
+   if(mode==='retry'){
+    window.tagsSalvas=[11];
+    const old=window.fetch;let failed=false;
+    window.fetch=async(...args)=>{if(!failed){failed=true;throw new DOMException('timeout','AbortError');}return old(...args);};
+   }
+   if(mode==='timeout')window.fetch=async()=>{throw new DOMException('timeout','AbortError');};
   },mode);
   await p.getByText('Corrigir minha tag',{exact:true}).click();
-  await p.locator('.sphubs-claim-status').filter({hasText:mode==='saved'?'já conferidos':mode==='denied'?'403':'429'}).waitFor();
+  const expected={saved:'já conferidos',denied:'403',pending:'429',retry:'já conferidos',
+   timeout:'sem resposta do servidor após 2 tentativas (tempo esgotado). Nada foi enviado',legit_pause:'Proteção ativa · Conferência · HTTP 503'}[mode];
+  await p.locator('.sphubs-claim-status').filter({hasText:expected}).waitFor({timeout:8000});
   const d=await downloadDiag(p);
-  assert.equal(d.traffic.reads,1);
-  assert.equal(d.traffic.holds.length,mode==='pending'?1:0);
+  assert.equal(d.traffic.reads,{retry:2,timeout:2,legit_pause:0}[mode]??1);
+  assert.equal(d.traffic.proofRetries,['retry','timeout'].includes(mode)?1:0);
+  assert.equal(d.traffic.holds.length,['pending','legit_pause'].includes(mode)?1:0);
   assert.equal(await p.evaluate(()=>tagClicks),0);
   await noWrite(p);
- },'2');
+ },'2',undefined,mode==='legit_pause'?()=>{
+  // Pausa legítima de Conferência (503) gravada depois da limpeza única: continua valendo.
+  localStorage.setItem('sphubs-net-829-cleanup',String(Date.now()-1000));
+  localStorage.setItem('sphubs-net-827-proof-until',String(Date.now()+45000));
+  localStorage.setItem('sphubs-net-827-proof-cause','503');
+ }:null);
+ for(const n of [2,3])await test('Recusas 403 repetidas · '+n+' em um minuto',async p=>{
+  await p.evaluate(n=>{
+   for(let i=0;i<n;i++){
+    const x={status:403};
+    jQuery(document).trigger('ajaxSend',[x,{url:'/admin/crm_kanban360/overdue',type:'GET'}]);
+    jQuery(document).trigger('ajaxComplete',[x]);
+   }
+  },n);
+  const d=await downloadDiag(p);
+  if(n<3)assert.deepEqual(d.traffic.holds.map(h=>h.scope),['alerts']);
+  else{
+   assert.equal(d.traffic.state,'Instabilidade');
+   assert.ok(d.traffic.holds.some(h=>h.scope==='all'&&h.reason==='recusas HTTP 403 repetidas'));
+   assert.equal(d.traffic.deniedBursts,1);
+  }
+  await noWrite(p);
+ });
+ await test('Conferência pausada após a gravação preserva o card sem reabrir',async p=>{
+  await p.evaluate(()=>{
+   window.reloads=0;const original=Crm360Occ.reloadCenterShell;
+   Crm360Occ.reloadCenterShell=()=>{reloads++;original();};
+   window.gets=0;window.fetch=async()=>{gets++;return new Response('',{status:503});};
+  });
+  await p.click('[data-result=sem_resposta]');await p.click('.sr-go');
+  await status(p,/Pendência deste card/i,20000);
+  assert.deepEqual(await p.evaluate(()=>[abertos,gravados.length,gets,reloads]),[['22'],1,1,0]);
+  const d=await downloadDiag(p);
+  assert.equal(d.operations[0].items[0].issue,'proof_paused');
+  assert.equal(d.pending[0].phase,'save_observed');
+  const panel=p.locator('#sphubs-carteira-v02');
+  await panel.getByText(/Conferência está pausada/).first().waitFor({state:'attached'});
+  assert.deepEqual(d.traffic.holds.map(h=>[h.scope,h.reason]),[['proof','HTTP 503']]);
+ });
  await test('Servidor divergente bloqueia duplicação e não contabiliza',async p=>{
   await p.evaluate(()=>window.divergente=true);
   await p.click('[data-result=sem_resposta]');await p.click('.sr-go');
