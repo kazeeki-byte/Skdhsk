@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         SPHubs - Gerenciador de Carteira
 // @namespace    caio-sp-segmed
-// @version      0.8.2.7
+// @version      0.8.2.8
 // @description  Atendimento por card com retomada de marcados, preservação do retorno, rascunhos e conferência financeira
 // @match        https://app.crmsphubs.com.br/admin/*
 // @run-at       document-idle
@@ -12,6 +12,7 @@
 // ==/UserScript==
 (() => {
 'use strict';
+// 0.8.2.8: Isola recusas e falhas de conferência da operação individual.
 // 0.8.2.7: Pausas por rotina e recuperação de confirmações por leitura.
 // 0.8.2.6: Limites adaptativos, histórico recente e proteção contra avisos repetidos.
 // 0.8.2.5: Paginação paralela por fila do Kanban.
@@ -155,6 +156,7 @@ if(typeof module==='object'&&module.exports&&typeof document==='undefined'){modu
 const agendaAudioMute=createAgendaAudioMute(window.HTMLMediaElement?.prototype,document,location.href);
 try{agendaAudioMute.setEnabled(localStorage.getItem('sphubs-silent-alerts-v058')!=='off');}catch{agendaAudioMute.setEnabled(true);}
 const recentHistory=new Map();
+let currentExecution=null;
 // Proteção compartilhada entre abas da mesma origem. Nenhum conteúdo de card no armazenamento.
 const traffic=(()=>{
  const stats={proofRetries:0,reads:0,failures:0,limited:0,historyHits:0,alertClicks:0,duplicates:0};
@@ -166,7 +168,12 @@ const traffic=(()=>{
  const reasons={1:'erro HTTP no aviso',2:'sem progresso por 45 s',3:'tempo de espera esgotado',4:'falha de rede',5:'resposta inválida',6:'leitura recusada'};
  const describe=n=>reasons[n]||(n>=100&&n<=599?'HTTP '+n:'espera da versão anterior');
  const key=(s,k)=>s==='all'?k:'827-'+s+'-'+k;
- const until=s=>get(key(s,'until'));
+ const until=s=>{
+  // Desconsiderar apenas os bloqueios indevidos da 0.8.2.7. Manter prazos explícitos.
+  const code=get(key(s,'cause'));
+  if(s==='proof'&&[3,4,5,6,403,500,502,504].includes(code))return 0;
+  return get(key(s,'until'));
+ };
  const paused=(s='all')=>until('all')>Date.now()||until(s)>Date.now();
  const slow=(s='all')=>get('slow')>Date.now()||get(key(s,'slow'))>Date.now();
  const guard=(s='all')=>{
@@ -176,13 +183,13 @@ const traffic=(()=>{
  function caution(s='all'){const k=key(s,'slow');put(k,Math.max(get(k),Date.now()+60000));}
  function failure(status=4,retry='',scope='native'){
   stats.failures++;
-  const global=[429,401,403,419].includes(status)||!!retry;
+  const global=[429,401,419].includes(status)||!!retry;
   const s=global?'all':scope,k=field=>key(s,field);
   const now=Date.now(),again=now-get(k('failure'))<60000;
   put(k('failure'),now);put(k('last'),status);
   caution(s);
   if(status===429)stats.limited++;
-  if(global||status===503||status===1||status===2||again){
+  if(global||status===503||status===1||status===2||(again&&s!=='proof')){
    const end=/^\d+$/.test(retry)?now+Number(retry)*1000:Date.parse(retry);
    const deadline=Math.max(now+60000,Number.isFinite(end)?end:0);
    if(deadline>=until(s)){
@@ -251,13 +258,15 @@ if(typeof window.jQuery==='function'){
    const u=new URL(opts.url,location.href);
    if(u.origin===location.origin&&u.pathname.startsWith('/admin/crm_kanban360/')){
     const scope=/commitment|snooze|overdue/i.test(u.pathname)?'alerts':/load_more|load_stage|load_column/i.test(u.pathname)?'board':'native';
-    started.set(x,{at:performance.now(),scope});
+    const write=scope==='native'&&u.pathname.includes('/opportunity_center/')&&!/^GET$/i.test(opts.type||opts.method||'GET');
+    started.set(x,{at:performance.now(),scope,operation:write?currentExecution:null});
     if(!/^GET$/i.test(opts.type||opts.method||'GET'))recentHistory.clear();
    }
   }catch{}
  }).on('ajaxComplete.sphubsTraffic',(_e,x)=>{
   if(!started.has(x))return;
-  const {at,scope}=started.get(x),ms=performance.now()-at;started.delete(x);
+  const {at,scope,operation}=started.get(x),ms=performance.now()-at;started.delete(x);
+  if(operation&&x.status===403)operation.denied=true;
   if(ms>=2000)traffic.caution(scope);
   if(x.status===429||x.status>=500||[401,403,419].includes(x.status)){
    traffic.failure(x.status,x.getResponseHeader?.('Retry-After')||'',scope);
@@ -478,8 +487,8 @@ async function executionLock(fn,waitMs=0){
  try{return await navigator.locks.request('sphubs-execution-v040',controller?{signal:controller.signal}:{ifAvailable:true},async token=>{
   clearTimeout(timer);
   if(!token)throw Error('Outra aba ou operação está em andamento.');
-  traffic.guard();executionOwned=true;
-  try{return await fn(token);}finally{executionOwned=false;}
+  traffic.guard();executionOwned=true;currentExecution={denied:false};
+  try{return await fn(token);}finally{currentExecution=null;executionOwned=false;}
  });
  }catch(e){if(controller?.signal.aborted)throw Error('Outra aba ou operação ainda está em andamento. Aguarde antes de continuar.');throw e;}
  finally{clearTimeout(timer);}
@@ -566,7 +575,7 @@ const el=(tag,text,parent,cls)=>{const e=document.createElement(tag);if(text!==u
 let rescheduleActive=false;
 const root=el('div',undefined,document.body);root.id='sphubs-carteira-v02';root.style.cssText='position:fixed;right:12px;bottom:12px;z-index:2147483600;font:13px/1.4 Arial,sans-serif;color:#e5edf7';
 const sh=root.attachShadow({mode:'open'});el('style',`*{box-sizing:border-box}button,input,select,textarea{font:inherit;color:#e5edf7;background:#19283b;border:1px solid #52627b;border-radius:6px;padding:7px}button{cursor:pointer;background:#304760}button:hover{background:#405c78}button:disabled{opacity:.45;cursor:default}h3,h4,p{margin:0}label{display:block;font-size:12px;color:#bacce2}input,select,textarea{width:100%;min-width:0}input[type=checkbox]{width:auto}textarea{resize:vertical} [hidden]{display:none!important}.panel{background:#142132;border:1px solid #52627b;border-radius:10px;padding:12px;width:min(490px,calc(100vw - 24px));max-height:85vh;max-height:min(85dvh,calc(100dvh - 24px));display:flex;flex-direction:column;overflow:hidden;box-shadow:0 6px 25px #0007}.row{display:flex;gap:6px;align-items:center;flex-wrap:wrap}.row>*{flex:1;min-width:0}.muted{color:#b7c7db;font-size:12px}.section{border:1px solid #40516a;border-radius:7px;padding:9px;display:grid;gap:7px}table{width:100%;border-collapse:collapse;font-size:12px}td,th{padding:5px;text-align:left;border-bottom:1px solid #40516a;overflow-wrap:anywhere}th{position:sticky;top:0;background:#22354c}td button{padding:4px 6px} .warn{color:#fcd28a} .good{color:#a7e7b7}`,sh);
-const panel=el('section',undefined,sh,'panel'),head=el('div',undefined,panel,'row');el('h3','SPHubs · Carteira v0.8.2.7',head);head.style.flexShrink='0';const side=el('button','Mover',head);side.type='button';side.style.flex='0 0 auto';side.title='Mover painel para o outro lado';side.onclick=()=>{const left=root.style.left==='12px';root.style.left=left?'auto':'12px';root.style.right=left?'12px':'auto';};const toggle=el('button','Abrir',head);toggle.type='button';toggle.style.flex='0 0 auto';
+const panel=el('section',undefined,sh,'panel'),head=el('div',undefined,panel,'row');el('h3','SPHubs · Carteira v0.8.2.8',head);head.style.flexShrink='0';const side=el('button','Mover',head);side.type='button';side.style.flex='0 0 auto';side.title='Mover painel para o outro lado';side.onclick=()=>{const left=root.style.left==='12px';root.style.left=left?'auto':'12px';root.style.right=left?'12px':'auto';};const toggle=el('button','Abrir',head);toggle.type='button';toggle.style.flex='0 0 auto';
 healthBanner=el('div','',panel,'warn');panel.insertBefore(healthBanner,head.nextSibling);
 healthBanner.style.cssText='padding:6px 10px;background:#fff1cc;color:#603900;font-size:12px';
 showHealth(storageFault);
@@ -666,7 +675,10 @@ function temporaryCloseButton(dialog){
 // Só registra metadados técnicos; nenhum texto do cliente, valor de atributo ou ID comercial.
 function alertSnapshot(){return {dialogs:alertDialogs().length,controls:alertDialogs().slice(0,3).map(d=>({buttons:all('button',d).length,actionButtons:all('button[data-crm360-alert-action]',d).length,soft:all('button.crm360-overdue-commitment-btn-soft',d).length,cross:all('button.crm360-commitment-temp-close-x',d).length,disabled:all('button:disabled',d).length,eligible:!!temporaryCloseButton(d)}))};}
 // Esperas indefinidas somente para leitura. Não repete cliques por decurso de tempo.
-function assertScan(){traffic.guard(loadingBoard?'board':quickRunning||followRunning||resultRunning?'all':'native');if(document.hidden)throw Error('A aba saiu da tela. Confira o card antes de continuar.');if(stopScan)throw Error('Leitura interrompida.');if(!scanning||activePipeline()!==pid||location.pathname.replace(/\/$/,'')!=='/admin/crm_kanban360/kanban')throw Error('Funil ou página alterados.');}
+function checkOperationAccess(){
+ if(currentExecution?.denied)throw Error('HTTP 403. Acesso recusado nesta operação. Confira o card antes de prosseguir.');
+}
+function assertScan(){checkOperationAccess();traffic.guard(loadingBoard?'board':quickRunning||followRunning||resultRunning?'all':'native');if(document.hidden)throw Error('A aba saiu da tela. Confira o card antes de continuar.');if(stopScan)throw Error('Leitura interrompida.');if(!scanning||activePipeline()!==pid||location.pathname.replace(/\/$/,'')!=='/admin/crm_kanban360/kanban')throw Error('Funil ou página alterados.');}
 function proofDeadline(deadline){if(deadline&&Date.now()>=deadline)throw Error('Prazo de confirmação atingido; a gravação pode ter ocorrido. Confira o histórico e a aba Pendências. Não repita a operação.');}
 const gateQuiet=quietWindow();let gateRun=null;
 const gateAlertSelector='#crm360-commitment-alert-host,#crm360-overdue-commitment-dialog,.crm360-overdue-commitment-dialog';
@@ -1322,6 +1334,7 @@ async function loadFullBoard(){
 
 function issueCode(message){
  const m=fold(message);
+ if(/http 403/.test(m))return 'access_denied';
  for(const [rx,code] of [
   [/demorou para responder|prazo de confirma|timeout/,'timeout'],
   [/outra aba|outra operacao/,'lock_busy'],[/sessao expirada/,'session_expired'],
@@ -1377,7 +1390,7 @@ function exportReport(){
  }
  for(const l of recentRuns(p))include(l,l.source==='agenda'?'agenda':'san');
  include(currentSanLog(),'san');include(journal,'agenda');
- const data={format:'sphubs-diagnostico',version:'0.8.2.7',pipelineId:p,generatedAt:new Date().toISOString(),
+ const data={format:'sphubs-diagnostico',version:'0.8.2.8',pipelineId:p,generatedAt:new Date().toISOString(),
   traffic:traffic.snapshot(),health:{jquery:typeof window.jQuery==='function',webLocks:!!navigator.locks?.request,board:!!one('#crm360-kanban-board'),storageFault:!!storageFault},
   silentMode:{enabled:silentModule.enabled,manualCloseRequests:silentModule.clicks-silentModule.snoozes,manualSnoozeRequests:silentModule.snoozes,...silentModule.metrics}};
  if(pid===p&&rows.length){
@@ -1401,7 +1414,7 @@ function exportReport(){
  const captures=diagRecords.filter(c=>c.pipelineId===p);
  if(captures.length)data.captures=captures.map(c=>({...safeFields(c,'kind at drawerOpen ownerCategory'),controls:c.controls,menus:c.menus}));
  const url=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}));
- const a=el('a',undefined,document.body);a.href=url;a.download='SPHubs_DIAGNOSTICO_v0.8.2.7_funil_'+p+'.json';
+ const a=el('a',undefined,document.body);a.href=url;a.download='SPHubs_DIAGNOSTICO_v0.8.2.8_funil_'+p+'.json';
  a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
  say('Diagnóstico único do funil baixado. Não inclui nomes, mensagens ou IDs reais.');
 }
@@ -1898,6 +1911,7 @@ async function sanTagSettle(r,candidate,want){
    assertScan();
    if(count>1)throw Error('Mais de uma solicitação de tag. Confira sem repetir.');
    if(guard.interrupted)throw Error('Interação durante a gravação de tag. Confira o card.');
+   if(xhr?.status===403)throw Error('HTTP 403. O CRM recusou a alteração da tag.');
    if(xhr?.readyState===4&&xhr.responseJSON?.success===false)throw Error('O CRM recusou a alteração da tag.');
    if(xhr?.readyState===4&&xhr.status===200&&xhr.responseJSON?.success){
     await wait(300);
@@ -2118,8 +2132,23 @@ async function quickClaim(r,p){
   const d=verifyDrawer(r),f=one('#crm360-occ-edit-form',d);let fresh=null;if(!quickCleanOwnerForm(d)){if(!f||quickEditedForms.has(f)||!noDraft(d))throw Error('Há edições no CRM. Salve ou descarte manualmente antes de assumir.');const sig=quickFormSignature(f);if(!sig)throw Error('Campos não confirmados. Use o saneamento após conferir o card.');const req=quickFreshRequests.get(f);if(!req||req.id!==r.id||req.p!==p||req.sig!==sig){quickFreshRequests.set(f,{id:r.id,p,sig});throw Error('Valores iniciais divergentes. Se não houver edição pendente, clique em Conferir e assumir.');}fresh=sig;quickFreshRequests.delete(f);}
   if(pid!==p||!rows.some(x=>x.id===r.id))scan();if(pid!==p||!rows.some(x=>x.id===r.id)||!liveCard(r))throw Error('Card não localizado no Kanban.');
   const before=sanSnapshot(r),steps=sanBuild(before,{owner:'137',tag:'sync',stage:'',add:'',remove:''});if(!steps.length){quickMessage(r,p,'Responsável e tag já estão corretos.','ok');return;}
+  // Em uma correção avulsa, uma resposta tardia pode ter aplicado a tag.
+  // Revalidar antes de clicar e nunca usar uma tela desatualizada para repetir a ação.
+  if(steps[0].kind==='tag'||traffic.slow('proof')){
+   const b=await rbLoadJSON(r,p,true);
+   checkAlert();checkOperationAccess();assertCardFree(p,r.id);
+   if(b.opportunity.status&&!['open','aberto'].includes(fold(b.opportunity.status)))throw Error('Oportunidade não está aberta no servidor.');
+   if(activePipeline()!==p||verifyDrawer(r)!==d||!sanEqual(sanSnapshot(r),before)||!sanAgendaSame(sanSnapshot(r),before)||centerWriting(r))
+    throw Error('Card mudou durante a consulta. Confira antes de prosseguir.');
+   const want=steps[steps.length-1].after;
+   if(savedClaimMatches(b,want,false)){
+    quickMessage(r,p,'Responsável e tag já conferidos no servidor. Atualize o card para ver a alteração.','ok');return;
+   }
+   if(!savedClaimMatches(b,before,false))
+    throw Error('Responsável, etapa ou tags sem confirmação no servidor. Confira no CRM. Nenhuma alteração enviada.');
+  }
   const tagNames=a=>a.map(t=>sanTagCatalog[t]||'#'+t).join(', ')||'nenhuma';
-  if(!confirm('Assumir o card #'+r.id+'?\nResponsável atual '+(SAN_OWNERS[before.owner]||'outro')+' → Caio\nTags '+tagNames(before.tags)+' → '+tagNames(steps[steps.length-1].after.tags)))return;
+  if(!confirm((steps[0].kind==='tag'?'Corrigir a tag do card #':'Assumir o card #')+r.id+'?\nResponsável atual '+(SAN_OWNERS[before.owner]||'outro')+' → Caio\nTags '+tagNames(before.tags)+' → '+tagNames(steps[steps.length-1].after.tags)))return;
   const prior=lastScan;quickRunning=true;quickFeedback=null;scanning=true;stopScan=false;pauseScan=false;pausedAt=0;pausedTotal=0;scanStarted=Date.now();popupAllowed=autoPopup.checked;popupLimit=+popupCap.value;popupClosed=0;lastScan={requested:steps.length,read:0,manualPauses:0,manualResumes:0};scanContext='Assumir card · #'+r.id;const controls=all('input,select,textarea',body),was=controls.map(e=>e.disabled);controls.forEach(e=>{e.disabled=true;});sanInvalidate();quickSync();
   let item=null;try{
    if(fresh!==null){await scanGate();const current=verifyDrawer(r),form=one('#crm360-occ-edit-form',current);if(form!==f||quickEditedForms.has(form)||quickFormSignature(form)!==fresh||!noDraft(current))throw Error('Formulário mudou; nada gravado.');scanContext='Conferência de formulário · #'+r.id;
@@ -2266,6 +2295,7 @@ async function centerServerReload(r,deadline,ownerStep=null){
 }
 // Atualiza pelo servidor; sem isso, fecha e reabre como antes. Registra só o modo e o tempo (sem dados de cliente).
 async function refreshOrReopen(r,deadline,rec){
+ assertScan();traffic.guard('proof');
  const t0=Date.now();let res;try{res=await centerServerReload(r,deadline);}catch{res={ok:false,result:'reload_unverified'};}
  if(rec){rec.refreshes=(rec.refreshes||[]).concat({mode:res.ok?'server_reload':'blocked',result:res.result,ms:Date.now()-t0});}
  if(res.ok){if(lastScan)lastScan.serverReloads=(lastScan.serverReloads||0)+1;return res.d;}
@@ -2877,6 +2907,10 @@ function myOverdue(){
  rbUI.selectDue.textContent='Selecionar meus vencidos ('+found.length+') · até '+RB_LIMIT+' por bloco';
 }
 async function rbLoadJSON(r,p,confirmation=false){
+ if(confirmation){
+  checkOperationAccess();
+  if(currentExecution?.proofFailure)throw currentExecution.proofFailure;
+ }
  const read=()=>readFinancialJSON('/admin/crm_kanban360/opportunity_center/load/'+r.id,confirmation?{cache:'no-store'}:{},confirmation?'proof':'due');
  let j;
  try{j=await read();}catch(e){
@@ -2885,7 +2919,11 @@ async function rbLoadJSON(r,p,confirmation=false){
   await wait(1100);assertScan();
   if(activePipeline()!==p||hasOtherModal()||rescheduleUnsavedPresent()||!drawer()||centerWriting(r))throw e;
   verifyDrawer(r);traffic.stats.proofRetries++;
-  j=await read();assertScan();verifyDrawer(r);
+  try{j=await read();}catch(second){
+   if(currentExecution)currentExecution.proofFailure=second;
+   throw second;
+  }
+  assertScan();verifyDrawer(r);
  }
  const b=j.data?.bootstrap,o=b?.opportunity;
  if(!o||id(o.id??o.opportunity_id)!==r.id||[o.id,o.opportunity_id,j.data.opportunity_id].some(v=>v!=null&&String(v)!==r.id)||id(o.pipeline_id)!==p||id(b.current_staff_id)!=='137')throw Error('Confirme o usuário, o card e o funil no CRM.');
@@ -4112,11 +4150,15 @@ async function readFinancialJSON(url,opts={},scope='batch'){
  return traffic.read(()=>performRead(url,opts,scope),scope);
 }
 async function performRead(url,opts,scope){
- const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),opts.cache==='no-store'?4000:20000);
+ const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),opts.cache==='no-store'?8000:20000);
  try{
   const response=await fetch(url,{...opts,credentials:'same-origin',redirect:'error',signal:abort.signal,headers:{'X-Requested-With':'XMLHttpRequest'}});
   if(response.ok===false)traffic.failure(response.status,response.headers?.get?.('Retry-After')||'',scope);
-  if([401,403,419].includes(response.status)||response.redirected)throw Error('Sessão expirada. Entre de novo e atualize a página.');
+  if(response.status===403){
+   if(scope==='proof'&&currentExecution)currentExecution.denied=true;
+   throw Error('HTTP 403. Acesso recusado nesta consulta. Confira suas permissões no CRM.');
+  }
+  if([401,419].includes(response.status)||response.redirected)throw Error('Sessão expirada. Entre de novo e atualize a página.');
   if(!response.ok)throw Object.assign(Error('Falha de leitura no CRM. Código '+response.status+'.'),{transient:[500,502,504].includes(response.status)});
   const data=await response.json();
   if(!data||data.error||data.success===false){traffic.failure(6,'',scope);throw Error('Leitura recusada. Confira sua sessão e recarregue a página.');}

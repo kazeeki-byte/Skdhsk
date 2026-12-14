@@ -143,12 +143,25 @@ async function run(browser){
    await blocked.waitFor({state:'hidden'});
    assert.equal(await p.evaluate(()=>window.saves||0),0);
   }
+  if(!claim)await p.evaluate(()=>{
+   const now=Date.now();
+   localStorage.setItem('sphubs-net-827-proof-until',now+45000);
+   localStorage.setItem('sphubs-net-827-proof-cause','3');
+   localStorage.setItem('sphubs-net-827-proof-slow',now+105000);
+  });
+  if(claim===true)await p.evaluate(()=>{
+   const x={status:403};
+   jQuery(document).trigger('ajaxSend',[x,{url:'/admin/crm_kanban360/overdue',type:'GET'}]);
+   jQuery(document).trigger('ajaxComplete',[x]);
+  });
   await p.getByText(claim?'Assumir card':'Corrigir minha tag',{exact:true}).click();
   if(['divergente','rascunho','timeout'].includes(claim)){
    await p.locator('.sphubs-claim-status').filter({hasText:'Pendência deste card'}).waitFor({timeout:18000});
    assert.deepEqual(await p.evaluate(()=>[abertos,tagClicks,saves,reloads]),[['22'],0,1,0]);
    if(claim==='timeout'){
     const data=await downloadDiag(p),run=data.operations.find(o=>o.mode==='quick_claim');
+    assert.equal(data.traffic.holds.length,0);
+    assert.equal(data.traffic.proofRetries,1);
     assert.equal(run.items[0].steps[0].issue,'timeout');
     assert.equal(run.items[0].steps[0].kind,'owner');
     assert.equal(run.items[0].steps[1].elapsedMs,undefined);
@@ -159,9 +172,27 @@ async function run(browser){
    return;
   }
   await p.locator('.sphubs-claim-status').filter({hasText:'conferidos'}).waitFor({timeout:18000});
-  assert.deepEqual(await p.evaluate(()=>[abertos,tagClicks,consultas,window.saves||0]),[['22'],1,claim==='desatualizado'?4:claim?3:2,claim?1:0]);
+  assert.deepEqual(await p.evaluate(()=>[abertos,tagClicks,consultas,window.saves||0]),[['22'],1,claim==='desatualizado'?4:3,claim?1:0]);
   if(claim==='recuperado')assert.equal((await downloadDiag(p)).traffic.proofRetries,1);
   if(claim)assert.equal(await p.evaluate(()=>reloads),claim==='desatualizado'?1:0);
+ },'2');
+ for(const mode of ['saved','denied','pending'])await test('Tag avulsa protegida '+mode,async p=>{
+  p.on('dialog',d=>d.accept());
+  await p.evaluate(mode=>{
+   window.tagClicks=0;window.tagsSalvas=mode==='saved'?[11]:[];
+   $('#crm360-occ-edit-form').append('<select name="owner_id"><option value="137" selected>Caio Nunes Amelotti</option></select>');
+   $('.crm360-opportunity-center').append('<select class="crm360-occ-stage-select"><option selected value="1">Etapa</option></select><div class="bootstrap-select"><select multiple id="crm360-occ-tag-select"><option value="11">Caio</option></select><button data-id="crm360-occ-tag-select" aria-expanded="true">Tags</button><div class="dropdown-menu"><div role="listbox" aria-multiselectable="true"><button role="option" aria-selected="false">Caio</button></div></div></div>');
+   $('[role=option]').on('click',()=>tagClicks++);
+   if(mode==='denied')window.fetch=async()=>new Response('',{status:403});
+   if(mode==='pending')window.fetch=async()=>new Response('',{status:429,headers:{'Retry-After':'120'}});
+  },mode);
+  await p.getByText('Corrigir minha tag',{exact:true}).click();
+  await p.locator('.sphubs-claim-status').filter({hasText:mode==='saved'?'já conferidos':mode==='denied'?'403':'429'}).waitFor();
+  const d=await downloadDiag(p);
+  assert.equal(d.traffic.reads,1);
+  assert.equal(d.traffic.holds.length,mode==='pending'?1:0);
+  assert.equal(await p.evaluate(()=>tagClicks),0);
+  await noWrite(p);
  },'2');
  await test('Servidor divergente bloqueia duplicação e não contabiliza',async p=>{
   await p.evaluate(()=>window.divergente=true);
@@ -176,6 +207,20 @@ async function run(browser){
   await panel.getByText('Nenhuma pendência de execução.',{exact:true}).waitFor();
   assert.deepEqual(await p.evaluate(()=>[abertos,gravados.length,consultas]),[['22'],1,4]);
   assert.equal(await p.innerText('.sr-count'),'1 card atendido hoje');
+ });
+ for(const nativeOK of [true,false])await test('Duas falhas de conferência sem duplicar · histórico nativo '+nativeOK,async p=>{
+  await p.evaluate(ok=>{
+   window.gets=0;window.reloads=0;
+   const original=Crm360Occ.reloadCenterShell;
+   Crm360Occ.reloadCenterShell=()=>{reloads++;if(!ok)throw Error('indisponível');original();};
+   window.fetch=async()=>{gets++;throw new DOMException('timeout','AbortError');};
+  },nativeOK);
+  await p.click('[data-result=sem_resposta]');await p.click('.sr-go');
+  if(nativeOK)await p.locator('.sr-position').filter({hasText:'2 de 2'}).waitFor({timeout:18000});
+  else await status(p,/Pendência deste card/i,18000);
+  const d=await downloadDiag(p);
+  assert.equal(d.traffic.holds.length,0);
+  assert.deepEqual(await p.evaluate(()=>[gravados.length,gets,reloads]),[1,2,1]);
  });
  await test('Confirmação recuperada após 502 não repete o atendimento',async p=>{
   await p.evaluate(()=>{
