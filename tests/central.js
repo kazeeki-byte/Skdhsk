@@ -12,6 +12,17 @@ function montarCentral(){
   interactionBaseline:baseline,scheduleEditMode:false,historyView:'all'
  };
  const futuros=new Map(),interacoes=new Map();
+ const originalFetch=window.fetch.bind(window);
+ window.fetch=async(url,opts)=>{
+  if(opts?.cache!=='no-store'||!String(url).endsWith('/opportunity_center/load/'+state.oppId))return originalFetch(url,opts);
+  if((opts.method||'GET')!=='GET')throw Error('Operação não permitida');
+  window.consultas=(window.consultas||0)+1;
+  const id=state.oppId,last=gravados.find(x=>x.id===id);
+  const opportunity={id,stage_id:1,pipeline_id:new URL(location.href).searchParams.get('pipeline_id'),owner_id:137,status:'open'};
+  if(window.tagsSalvas)opportunity.tag_ids=tagsSalvas;
+  const next_activity=last&&{id:window.divergente?'999':'1'+id,owner_id:137,due_at:last.date+' '+last.time+':00'};
+  return Response.json({data:{bootstrap:{current_staff_id:137,opportunity,next_activity}}});
+ };
  window.futuro=(dias=2)=>{
   const id=state.oppId,dt=new Date();dt.setDate(dt.getDate()+dias);
   const date=dt.toLocaleDateString('sv-SE');

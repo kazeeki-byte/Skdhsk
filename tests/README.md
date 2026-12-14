@@ -1,4 +1,12 @@
-# SPHubs 0.8.2.0 · Atendimento no card
+# SPHubs 0.8.2.1 · Atendimento no card
+
+## Conferências no card
+
+- Em Renovações, use **Assumir card** uma vez e confira responsável e tag. Na gravação normal, a Central permanece aberta. Se o formulário já estiver divergente antes da operação, a conferência adicional pode exigir reabertura. Preserve edições pendentes.
+- Se a resposta da tag não chegar, o atalho consulta os IDs vinculados. Se o CRM não os devolver e faltar a confirmação nativa, confira manualmente. Não crie outra tag.
+- Ao registrar um novo retorno, observe o histórico, o horário e o contador. Em caso de divergência, mantenha o card aberto e use **Pendências → Conferir retorno no servidor**. Essa opção aparece para retornos novos verificáveis da mesma sessão e dia. Exige que a atividade e o histórico coincidam. Não repete a gravação nem avança para outro card.
+- **Conferi este card · liberar** remove o bloqueio e as mensagens locais depois da sua conferência manual. A liberação por si só não comprova atendimento nem incrementa o contador.
+- A atualização não recupera contagens antigas automaticamente. O Apps Script continua compatível.
 
 ## Atualizar sem repetir a varredura
 

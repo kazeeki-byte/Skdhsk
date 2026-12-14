@@ -41,6 +41,66 @@ async function run(browser){
  }
  const status=(p,text,timeout=6000)=>p.locator('.sr-state').filter({hasText:text}).waitFor({timeout});
  const noWrite=async p=>assert.deepEqual(await p.evaluate(()=>[abertos,gravados]),[['22'],[]]);
+ for(const claim of [false,true])await test((claim?'Assumir e sincronizar · ':'')+'Tag sem resposta AJAX confirma IDs pelo servidor sem reabrir',async p=>{
+  p.on('dialog',d=>d.accept());
+  await p.evaluate(()=>{
+   window.tagsSalvas=[];window.tagClicks=0;
+   $('#crm360-occ-edit-form').append('<select name="owner_id"><option value="137" selected>Caio Nunes Amelotti</option></select>');
+   $('.crm360-opportunity-center').append(`<select class="crm360-occ-stage-select"><option value="1">Etapa</option></select>
+    <div class="bootstrap-select"><select multiple id="crm360-occ-tag-select"><option value="11">Caio</option></select>
+    <button data-id="crm360-occ-tag-select" aria-expanded="true">Tags</button>
+    <div class="dropdown-menu"><div role="listbox" aria-multiselectable="true"><button role="option" aria-selected="false">Caio</button></div></div></div>`);
+   $('[role=option]').on('click',()=>{
+    tagClicks++;$('#crm360-occ-tag-select').val(['11']);
+    setTimeout(()=>window.tagsSalvas=[11],550);
+   });
+  });
+  if(claim)await p.evaluate(()=>{
+   const form=$('#crm360-occ-edit-form'),label=$('header.crm360-center-header > div').first();
+   label.text('Responsável pela oportunidade: Thiago Lopes');
+   crm360CenterState.bootstrap.opportunity.owner_id=24;
+   form.find('select').html('<option selected value="24">Thiago Lopes</option><option value="137">Caio Nunes Amelotti</option>');
+   form.append('<button type="submit">Salvar alterações</button>').on('submit',e=>{
+    e.preventDefault();window.saves=(window.saves||0)+1;
+    crm360CenterState.saving=true;
+    setTimeout(()=>{
+     crm360CenterState.bootstrap.opportunity.owner_id=137;
+     label.text('Responsável pela oportunidade: Caio Nunes Amelotti');
+     crm360CenterState.saving=false;
+    },350);
+   });
+  });
+  await p.getByText(claim?'Assumir card':'Corrigir minha tag',{exact:true}).click();
+  await p.locator('.sphubs-claim-status').filter({hasText:'conferidos'}).waitFor({timeout:18000});
+  assert.deepEqual(await p.evaluate(()=>[abertos,tagClicks,consultas,window.saves||0]),[['22'],1,claim?3:2,claim?1:0]);
+ },'2');
+ await test('Servidor divergente bloqueia duplicação e não contabiliza',async p=>{
+  await p.evaluate(()=>window.divergente=true);
+  await p.click('[data-result=sem_resposta]');await p.click('.sr-go');
+  await status(p,/Pendência deste card/i,20000);
+  assert.deepEqual(await p.evaluate(()=>[abertos,gravados.length,consultas,localStorage['sphubs-resultados-v070']||null]),[['22'],1,3,null]);
+  await p.evaluate(()=>window.divergente=false);
+  const panel=p.locator('#sphubs-carteira-v02');
+  if(await panel.getByText('Abrir',{exact:true}).isVisible())await panel.getByText('Abrir',{exact:true}).click();
+  await panel.getByText('Pendências',{exact:true}).click();
+  await panel.getByText('Conferir retorno no servidor',{exact:true}).click();
+  await panel.getByText('Nenhuma pendência de execução.',{exact:true}).waitFor();
+  assert.deepEqual(await p.evaluate(()=>[abertos,gravados.length,consultas]),[['22'],1,4]);
+  assert.equal(await p.innerText('.sr-count'),'1 card atendido hoje');
+ });
+ await test('Resposta lenta aguarda o CRM e confirma um único atendimento',async p=>{
+  await p.evaluate(()=>{
+   $('.crm360-occ-save-btn').on('click',()=>{
+    crm360CenterState.saving=true;
+    setTimeout(()=>crm360CenterState.saving=false,1300);
+   });
+   Crm360Occ.reloadCenterShell=()=>{throw Error('Não deve recarregar');};
+  });
+  await p.click('[data-result=sem_resposta]');await p.click('.sr-go');
+  await p.locator('.sr-position').filter({hasText:'2 de 2'}).waitFor({timeout:25000});
+  assert.deepEqual(await p.evaluate(()=>[abertos,gravados.length,consultas]),[['22','11'],1,1]);
+  assert.equal(await p.innerText('.sr-count'),'1 card atendido hoje');
+ });
  const venda=p=>p.locator('dialog.sphubs-sale');
  const tocar=(p,name)=>venda(p).getByRole('button',{name,exact:true}).click();
  const valor=(p,name,value)=>venda(p).getByLabel(name,{exact:true}).fill(value);
