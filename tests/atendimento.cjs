@@ -41,7 +41,37 @@ async function run(browser){
  }
  const status=(p,text,timeout=6000)=>p.locator('.sr-state').filter({hasText:text}).waitFor({timeout});
  const noWrite=async p=>assert.deepEqual(await p.evaluate(()=>[abertos,gravados]),[['22'],[]]);
- for(const claim of [false,true,'desatualizado','rascunho','divergente'])await test((claim?'Assumir e sincronizar '+claim+' · ':'')+'Tag sem resposta AJAX confirma IDs pelo servidor sem reabrir',async p=>{
+ async function downloadDiag(p){
+  const root=p.locator('#sphubs-carteira-v02');
+  if(await root.getByText('Abrir',{exact:true}).isVisible())await root.getByText('Abrir',{exact:true}).click();
+  const [file]=await Promise.all([p.waitForEvent('download'),root.getByText('Baixar diagnóstico único',{exact:true}).click()]);
+  const raw=require('node:fs').readFileSync(await file.path(),'utf8');
+  assert.doesNotMatch(raw,/EXEMPLO_PRIVADO|999998871|987651231|TOKEN_PRIVADO|activityId|opportunityId|holdRun|@/);
+  return JSON.parse(raw);
+ }
+ await test('Diagnóstico único reúne tentativas, pendências, capturas e etapas sem dados pessoais',async p=>{
+  await p.evaluate(()=>{
+   const id='999998871',secret='EXEMPLO_PRIVADO',pipeline='2';
+   localStorage['sphubs-saneamento-journal-v050']=JSON.stringify({mode:'quick_claim',startedAt:new Date().toISOString(),pipeline,items:[{id,status:'done',name:secret,total:1,completed:1,steps:[{kind:'tag',writeConfirmed:true,elapsedMs:4202,activityId:'987651231'}]}]});
+   sessionStorage['sphubs-quick-attempts-v0691']=JSON.stringify({entries:[{id,pipeline,kind:'claim',category:'timeout',status:'not_started',message:secret},{id:'1',pipeline:'1',kind:'other'}]});
+   sessionStorage['sphubs-diag-runs-v1-2']=JSON.stringify([{source:'san',pipeline,mode:'quick_claim',startedAt:'2026-12-14T16:47:00.000Z',items:[{id,status:'uncertain',issue:'timeout',error:secret,steps:[{kind:'owner',elapsedMs:4001}]}]}]);
+   localStorage['sphubs-card-holds-v063']=JSON.stringify({entries:[{source:'san',pipeline,blocked:true,token:'TOKEN_PRIVADO',item:{id,status:'uncertain',note:secret}}]});
+  });
+  const root=p.locator('#sphubs-carteira-v02');
+  await root.getByText('Diagnóstico',{exact:true}).click();
+  await root.getByText('Ativar captura técnica',{exact:true}).click();
+  await root.getByText('Registrar tela atual (sem alterar)',{exact:true}).click();
+  const obj=await downloadDiag(p);
+  assert.equal(obj.operations.length,2);
+  assert.equal(obj.operations[0].items[0].issue,'timeout');
+  assert.equal(obj.operations[1].items[0].steps[0].elapsedMs,4202);
+  assert.equal(obj.attempts.length,1);
+  assert.equal(obj.pending[0].card,obj.attempts[0].card);
+  assert.equal(obj.operations[1].items[0].card,obj.pending[0].card);
+  assert.equal(obj.captures.length,1);
+  await noWrite(p);
+ },'2');
+ for(const claim of [false,true,'desatualizado','rascunho','divergente','timeout'])await test((claim?'Assumir e sincronizar '+claim+' · ':'')+'Tag sem resposta AJAX confirma IDs pelo servidor sem reabrir',async p=>{
   p.on('dialog',d=>d.accept());
   await p.evaluate(()=>{
    window.tagsSalvas=[];window.tagClicks=0;
@@ -68,6 +98,7 @@ async function run(browser){
      $('.crm360-opportunity-center').append(controls);
     },200);
    };
+   if(mode==='timeout')window.fetch=async()=>{throw new DOMException('timeout','AbortError');};
    if(mode==='divergente'){
     const get=window.fetch;
     window.fetch=async(...args)=>{
@@ -92,9 +123,17 @@ async function run(browser){
    });
   },claim);
   await p.getByText(claim?'Assumir card':'Corrigir minha tag',{exact:true}).click();
-  if(['divergente','rascunho'].includes(claim)){
+  if(['divergente','rascunho','timeout'].includes(claim)){
    await p.locator('.sphubs-claim-status').filter({hasText:'Pendência deste card'}).waitFor({timeout:18000});
    assert.deepEqual(await p.evaluate(()=>[abertos,tagClicks,saves,reloads]),[['22'],0,1,0]);
+   if(claim==='timeout'){
+    const data=await downloadDiag(p),run=data.operations.find(o=>o.mode==='quick_claim');
+    assert.equal(run.items[0].steps[0].issue,'timeout');
+    assert.equal(run.items[0].steps[0].kind,'owner');
+    assert.equal(run.items[0].steps[1].elapsedMs,undefined);
+    assert.equal(run.items[0].card,data.pending[0].card);
+    assert.equal(data.operations.length,1);
+   }
    if(claim==='rascunho')assert.equal(await p.inputValue('#crm360-occ-body'),'Preservar');
    return;
   }

@@ -1,4 +1,10 @@
-# SPHubs 0.8.2.3 · Atendimento no card
+# SPHubs 0.8.2.4 · Atendimento no card
+
+## Diagnóstico único
+
+No topo do painel, use **Baixar diagnóstico único** no funil do problema. Não precisa reler o Kanban. O JSON reúne as etapas de responsável e tag, agenda e reagendamentos, tempos de resposta, pendências, tentativas não iniciadas e resumos das capturas opcionais. Oculte ou feche o card apenas se desejar. O botão não grava no CRM.
+
+Os códigos C1, C2 etc. associam operações do mesmo card somente dentro do arquivo. Não são os IDs do CRM. O histórico técnico da aba guarda até 12 execuções recentes por funil e o relatório mostra até 20 tentativas não iniciadas. Operações antigas já substituídas antes da atualização não podem ser reconstruídas. O arquivo do Google continua separado, pois contém os dados da sincronização.
 
 ## Conferências no card
 
