@@ -132,7 +132,7 @@ async function run(browser){
  });
  const pos=(p,n)=>p.locator('.sr-position').filter({hasText:n+' de 2'}).waitFor();
  const panel=p=>p.locator('#sphubs-carteira-v02');
- async function analyze(p){
+ async function analyze(p,read=true){
   await p.click('.crm360-occ-close');
   await p.evaluate(()=>{
    window.csrfData={token_name:'teste',hash:'teste'};
@@ -164,9 +164,123 @@ async function run(browser){
    };
   });
   await panel(p).getByRole('button',{name:'Meu dia',exact:true}).click();
+  if(!read)return;
   await panel(p).getByText('Analisar renovações').click();
   await panel(p).getByText(/cards · \d+ sugest/).waitFor({timeout:15000});
  }
+ await test('Financeiro remove ações do nome da empresa na fatura vencida',async p=>{
+  await p.evaluate(()=>{
+   window.csrfData={token_name:'teste',hash:'teste'};
+   const link='<a href="/clients/client/42">Exemplo LTDA</a>';
+   window.fetch=async url=>{
+    const inv=['INV-5',link,'R$ 50,00','01/01/2026','','','','','','','Vencido'];
+    const cliente=['','42',link+'<div class="row-options">Ver | Contatos | DELETE</div>',...Array(12).fill('')];
+    const data=url.includes('invoices/table')?[inv]:url.includes('clients/table')?[cliente]:[];
+    return new Response(JSON.stringify({data,recordsFiltered:data.length}));
+   };
+  });
+  const ui=panel(p);
+  await ui.getByRole('button',{name:'Meu dia',exact:true}).click();
+  await ui.getByText('Atualizar pagamentos',{exact:true}).click();
+  await ui.getByText('Faturas vencidas (todos os clientes): 1',{exact:true}).click();
+  await ui.getByText('Exemplo LTDA',{exact:true}).waitFor();
+  await noWrite(p);
+ });
+ await test('Blocos de vencidos importados avançam de 20 para 3 sem consultar o CRM',async p=>{
+  await analyze(p,false);
+  const ui=panel(p);
+  const data=await p.evaluate(()=>{
+   const base=document.querySelector('.crm360-card[data-opportunity-id="11"]'),cards=[];
+   for(let n=100;n<123;n++){
+    const card=base.cloneNode(true);card.dataset.opportunityId=n;
+    card.querySelector('a').dataset.crm360OpenOpportunity=n;
+    const sig=card.querySelector('.crm360-card-task-signal');
+    sig.className='crm360-card-task-signal crm360-card-task-signal--overdue';sig.dataset.taskSignalStatus='overdue';
+    base.parentElement.append(card);
+    cards.push({key:'2:'+n,owner:'Meu',next:45000,client:String(n),date:'',flag:'Fora da fila',reason:'Com compromisso',kind:'',state:'Aberto'});
+   }
+   reads.length=0;return {v:1,p:'2',at:45001,mode:'sync',cards};
+  });
+  await ui.getByLabel('Importar retorno da planilha').setInputFiles({name:'teste.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(data))});
+  await ui.getByText('Reagendar lote',{exact:true}).click();
+  await ui.getByText('Meus vencidos',{exact:true}).click();
+  p.once('dialog',d=>d.accept());
+  await ui.getByText(/Selecionar meus vencidos \(23\)/).click();
+  await ui.getByText(/20 selecionados. Confira/).waitFor();
+  p.once('dialog',d=>d.accept());
+  await ui.getByText(/Selecionar próximo bloco/).click();
+  await ui.getByText(/3 selecionados. Confira/).waitFor();
+  assert.equal(await p.evaluate(()=>reads.filter(([url])=>url.includes('/load/')).length),0);
+  await noWrite(p);
+ },'2');
+ await test('Consulta direta dos meus vencidos usa só GET, bloqueia ambiguidades e não abre cards',async p=>{
+  await analyze(p,false);
+  const ui=panel(p);
+  await p.evaluate(()=>{
+   window.calls=[];
+   for(const el of document.querySelectorAll('.crm360-card-task-signal')){
+    el.className='crm360-card-task-signal crm360-card-task-signal--overdue';
+    el.dataset.taskSignalStatus='overdue';
+   }
+   window.fetch=async(url,opt)=>{
+    calls.push([url,opt?.method||'GET']);
+    const id=url.split('?')[0].split('/').pop();
+    const data=url.includes('/load/')?{bootstrap:{current_staff_id:137,opportunity:{id,pipeline_id:2,stage_id:1,owner_id:id==='33'?24:137,status:'open'},next_activity:{id:'1'+id,due_at:'2020-01-01 13:00:00',owner_id:137}}}:{opportunity_id:id,counts:{activity_pending:id==='11'?2:1,activity_overdue:1},items:[]};
+    return new Response(JSON.stringify({data}));
+   };
+  });
+  await ui.getByText('Reagendar lote',{exact:true}).click();
+  await ui.getByText('Consultar responsáveis dos vencidos').click();
+  await ui.getByText(/2 seus na leitura/).waitFor();
+  p.once('dialog',d=>d.accept());
+  await ui.getByText(/Selecionar meus vencidos/).click();
+  await ui.getByText('Conferir pelo servidor (sem gravar)').click();
+  await ui.getByText(/1 liberados · 1 bloqueados/).waitFor();
+  await ui.getByText(/Histórico sem confirmação/).waitFor();
+  assert.equal(await ui.getByText('Reagendar 1 cards aprovados').isDisabled(),true);
+  assert.equal(await p.evaluate(()=>calls.length===7&&calls.every(([,m])=>m==='GET')),true);
+  await noWrite(p);
+ },'2');
+ await test('Leitura incremental usa versão estável somente depois do retorno e consulta versão alterada',async p=>{
+  await p.evaluate(()=>{const card=document.querySelector('[data-opportunity-id="22"]');card.dataset.lockVersion='4';card.dataset.updatedAt='2026-01-01 15:00:00';});
+  await analyze(p);
+  const ui=panel(p);
+  await ui.getByText('Google Drive · sincronização').click();
+  const dl=p.waitForEvent('download');
+  await ui.getByText('Baixar JSON para o Google').click();
+  const data=JSON.parse(require('node:fs').readFileSync(await (await dl).path(),'utf8'));
+  const ret={v:1,ack:data.run,cards:data.cards.map(c=>[c.key,c.client,data.at,c.flag,c.date,c.kind,c.reason,c.state]),prefs:[],rules:[7,1,2]};
+  await ui.getByLabel('Importar retorno da planilha').setInputFiles({name:'retorno.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(ret))});
+  await ui.getByText(/Recebimento confirmado/).waitFor();
+  await ui.getByText('Opções de leitura').click();
+  for(const expected of [1,0]){
+   await p.evaluate(n=>{reads.length=0;if(!n)document.querySelector('[data-opportunity-id="22"]').dataset.lockVersion='5';},expected);
+   p.once('dialog',d=>d.accept());
+   await ui.getByText('Nova leitura de alterações').click();
+   await ui.getByText(new RegExp('Pronta .*'+expected+' reaproveitados')).waitFor();
+   assert.equal(await p.evaluate(()=>reads.filter(([url])=>url.includes('/load/22')).length),1-expected);
+  }
+  await noWrite(p);
+ },'2');
+ if(process.env.LOCAL_PACKET)await test('Restaurar lote e retorno locais sem ler cards nem gravar no CRM',async p=>{
+  await analyze(p,false);
+  const ui=panel(p);
+  await ui.getByText('Google Drive · sincronização').click();
+  const input=ui.getByLabel('Importar retorno da planilha');
+  await p.evaluate(()=>reads.length=0);
+  let totals=null;
+  for(const path of [process.env.LOCAL_PACKET,process.env.LOCAL_RETURN]){
+   await input.setInputFiles(path);
+   await ui.getByText(path===process.env.LOCAL_PACKET?/Arquivo local · sem envio/:/Conector 0.8.1.0/).waitFor();
+   const labels=await ui.getByText(/^(Fila sugerida|A vencer em 1–30 dias) \(\d+\)$/).allTextContents();
+   assert.equal(labels.length,2);
+   if(totals)assert.deepEqual(labels,totals);
+   totals=labels;
+   assert.equal(await ui.locator('.renewQueue').count(),1);
+  }
+  assert.equal(await p.evaluate(()=>reads.filter(([url])=>/\/(load|timeline)\//.test(url)).length),0);
+  await noWrite(p);
+ },'2');
  await test('Renovação confere contrato, laudo, dono, histórico e mudança antes de abrir',async p=>{
   await analyze(p);
   const box=panel(p).getByText('Central de atendimento · Renovações').locator('..');
@@ -200,8 +314,6 @@ async function run(browser){
   assert.deepEqual(await list.locator('button:first-child').allTextContents(),['Conferir card #22']);
   assert.match(await list.innerText(),/Virgem.*Thiago/);
   await ui.getByText('Google Drive · sincronização').click();
-  p.once('dialog',d=>d.accept());
-  await ui.getByText('Ler localmente').click();
   await ui.getByText(/Pronta · funil 2/).waitFor();
   const dl=p.waitForEvent('download');
   await ui.getByText('Baixar JSON').click();
@@ -299,7 +411,7 @@ async function run(browser){
   await p.evaluate(()=>window.futuro());await p.locator('.sr-wait').waitFor();
  };
  await test('Lote local pausa após card em andamento e retoma sem reler',async p=>{
-  await analyze(p);
+  await analyze(p,false);
   const ui=panel(p);await ui.getByText('Google Drive · sincronização').click();
   await p.evaluate(()=>{
    const real=fetch;window.calls=[];
@@ -323,7 +435,7 @@ async function run(browser){
   await noWrite(p);
  },'2');
  await test('Lote local de 638 cards com aviso, abertura de card, redesenho e falha de rede',async p=>{
-  await analyze(p);
+  await analyze(p,false);
   const ui=panel(p);
   await ui.getByText('Google Drive · sincronização').click();
   await p.evaluate(()=>{
@@ -371,7 +483,6 @@ async function run(browser){
   await ui.getByText('Google Drive · sincronização').click();
   await ui.getByLabel('Registrar resultados neste navegador').check();
   await ui.getByText('Deixar para depois').first().click();
-  p.once('dialog',d=>d.accept());await ui.getByText('Ler localmente').click();
   const download=p.waitForEvent('download',{timeout:15000});
   await ui.getByText('Baixar JSON para o Google').click();
   const data=JSON.parse(require('node:fs').readFileSync(await (await download).path(),'utf8'));

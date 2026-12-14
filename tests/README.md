@@ -1,4 +1,14 @@
-# SPHubs 0.8.1.0 · Atendimento no card
+# SPHubs 0.8.2.0 · Atendimento no card
+
+## Atualizar sem repetir a varredura
+
+1. Guarde o JSON antes de atualizar o Tampermonkey. No funil original, carregue as páginas do Kanban para disponibilizar os cards. Isso não faz a análise individual.
+2. Em **Meu dia → Usar JSON já lido**, escolha o SPHubs-GOOGLE de uma leitura completa. O arquivo recupera a fila e os responsáveis informados naquela leitura. Não reenvia o lote, não confirma resultados nem altera o CRM. Arquivos de alterações podem ser parciais.
+3. SPHubs-retorno também recupera sugestões e confirma um lote pendente correspondente. O conector 0.8.1.0 permanece compatível. Seu retorno não inclui os responsáveis. Se necessário, importe primeiro o lote original.
+4. Para novas leituras de Renovações, **Analisar renovações** e **Ler localmente** já alimentam a mesma central e preparam o lote. Envie uma única vez. A opção de alterações só reaproveita registros confirmados na mesma aba, com versão, data de atualização e contrato estáveis, por até 15 minutos. Os arquivos antigos não têm assinatura de versão.
+5. Em **Reagendar lote → Meus vencidos**, confira a lista dos cards carregados. Se faltarem responsáveis, consulte os vencidos. Selecione um bloco e use **Conferir pelo servidor (sem gravar)**. Confira prazos e bloqueios. A opção **Conferir marcados (sem gravar)** permanece disponível para a conferência com abertura de cards. Uma prévia substitui a outra.
+6. Somente após aprovação, a execução usa a Central nativa do CRM. Confira o resultado antes do próximo bloco. O limite é de 20 por execução. Em caso de gravação incerta, consulte Pendências antes de repetir.
+
 
 ## Google Drive
 
@@ -7,7 +17,7 @@ Consulte integracao/LEIA-ME.txt. Use uma cópia sem clientes para validar a impl
 ## Central de atendimento · Renovações
 
 1. No funil **Renovações**, confira os filtros. Se houver mais páginas, use **Carteira → Carregar carteira completa**. Feche o card aberto.
-2. Em **Meu dia**, clique em **Analisar renovações**. A análise usa o dia local do navegador. Confira o total lido e o aviso de Kanban parcial. **Parar análise** descarta a leitura depois que as consultas em andamento terminarem.
+2. Em **Meu dia**, clique em **Analisar renovações**. A análise usa o dia local do navegador. Confira o total lido e o aviso de Kanban parcial. **Parar análise** interrompe a varredura e permite retomar o lote na mesma aba pelo painel do Drive.
 3. Compare com um contrato cuja data de término seja hoje. A análise considera o contrato vinculado pelo número e confere o cliente na listagem. Também lê campos explícitos de validade e datas rotuladas no card. Um compromisso atrasado ou uma fatura vencida não comprova o vencimento de um laudo.
 4. Para sugerir abordagem, o card precisa estar sem tag, sem compromisso e sem indício de contato na oportunidade de renovação. Um contato antigo nesse card também impede a sugestão. A análise separa casos com tags, compromissos, interações, pendências e dados inconclusivos em **Conferência manual**. Confira os contatos feitos fora do CRM.
 5. **Conferir card** relê o responsável e o histórico da sugestão antes de abrir. A análise não assume oportunidades, envia mensagens ou altera contratos. Refazer a análise atualiza a lista. Verifique também que a seção não aparece no Comercial.
