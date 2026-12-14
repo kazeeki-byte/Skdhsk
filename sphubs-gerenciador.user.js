@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         SPHubs - Gerenciador de Carteira
 // @namespace    caio-sp-segmed
-// @version      0.8.2.5
+// @version      0.8.2.6
 // @description  Atendimento por card com retomada de marcados, preservação do retorno, rascunhos e conferência financeira
 // @match        https://app.crmsphubs.com.br/admin/*
 // @run-at       document-idle
@@ -12,6 +12,7 @@
 // ==/UserScript==
 (() => {
 'use strict';
+// 0.8.2.6: Limites adaptativos, histórico recente e proteção contra avisos repetidos.
 // 0.8.2.5: Paginação paralela por fila do Kanban.
 // 0.8.2.4: Diagnóstico único com operações recentes e cartões anônimos.
 // 0.8.2.3: Avisos de agenda por evento e fechamento rápido.
@@ -152,6 +153,88 @@ function createAgendaAudioMute(proto,doc,base){
 if(typeof module==='object'&&module.exports&&typeof document==='undefined'){module.exports={DEFAULTS,classify,evaluate,priority,canSchedule,checkProfile,future,parseOwner,advancedStage,summarizeHistory,planSlots,validBatchSize,addFilteredSelection,retryableDenied,sameApproval,structuredSlot,corroborateSlot,quietWindow,isAgendaAudio,createAgendaAudioMute};return;}
 const agendaAudioMute=createAgendaAudioMute(window.HTMLMediaElement?.prototype,document,location.href);
 try{agendaAudioMute.setEnabled(localStorage.getItem('sphubs-silent-alerts-v058')!=='off');}catch{agendaAudioMute.setEnabled(true);}
+const recentHistory=new Map();
+// Proteção compartilhada entre abas da mesma origem. Nenhum conteúdo de card no armazenamento.
+const traffic=(()=>{
+ const stats={reads:0,failures:0,limited:0,historyHits:0,alertClicks:0,duplicates:0};
+ const memory=new Map(),recent=new Map(),handled=new WeakMap(),failed=new WeakSet();
+ const get=k=>{try{return Math.max(memory.get(k)||0,Number(localStorage.getItem('sphubs-net-'+k))||0);}catch{return memory.get(k)||0;}};
+ const put=(k,n)=>{memory.set(k,n);try{localStorage.setItem('sphubs-net-'+k,String(n));}catch{}};
+ const paused=()=>get('until')>Date.now(),slow=()=>get('slow')>Date.now();
+ const guard=()=>{if(paused())throw Error('CRM instável. Operação suspensa. Confira o painel antes de retomar.');};
+ function caution(){put('slow',Math.max(get('slow'),Date.now()+60000));}
+ function failure(status=0,retry=''){
+  stats.failures++;caution();
+  const now=Date.now(),again=now-get('failure')<60000;
+  put('failure',now);
+  if(status===429)stats.limited++;
+  if(status===429||status===503||status===401||status===403||status===419||again||retry){
+   const until=/^\d+$/.test(retry)?now+Number(retry)*1000:Date.parse(retry);
+   put('until',Math.max(get('until'),now+60000,Number.isFinite(until)?until:0));
+   put('slow',get('until')+60000);
+  }
+ }
+ async function read(fn){
+  guard();
+  if(!navigator.locks?.request)throw Error('Trava de leitura indisponível.');
+  return navigator.locks.request('sphubs-reads-826',async()=>{
+   guard();
+   while(true){
+    const delay=get('read')+(slow()?1000:125)-Date.now();
+    if(delay<=0||delay>1000)break;
+    await new Promise(resolve=>setTimeout(resolve,delay));guard();
+   }
+   guard();const start=Date.now();put('read',start);stats.reads++;
+   try{return await fn();}finally{if(Date.now()-start>=2000)caution();}
+  });
+ }
+ function alertError(d){
+  if(!d||!/(erro\s+http|http\s*(429|5\d\d)|falha de (rede|conexão)|too many requests)/i.test(d.innerText))return false;
+  if(!failed.has(d)){
+   failed.add(d);failure(0,'60');
+  }
+  return true;
+ }
+ function alertKey(d){
+  const el=d.matches('[data-commitment-id],[data-task-id],[data-activity-id]')?d:d.querySelector('[data-commitment-id],[data-task-id],[data-activity-id]');
+  const id=el?.dataset.commitmentId||el?.dataset.taskId||el?.dataset.activityId;
+  if(id)return 'id:'+id;
+  const copy=d.cloneNode(true);
+  copy.querySelectorAll('button,svg,script,style').forEach(x=>x.remove());
+  return 'text:'+copy.textContent.replace(/\s+/g,' ').trim().slice(0,512);
+ }
+ function allow(d){
+  if(alertError(d)||paused())return false;
+  const now=Date.now(),key=alertKey(d);
+  if(handled.get(d)===key)return false;
+  for(const [tag,end] of recent)if(end<=now)recent.delete(tag);
+  if(recent.has(key)){stats.duplicates++;handled.set(d,key);return false;}
+  if(now-get('alert')<(slow()?1500:350))return false;
+  put('alert',now);recent.set(key,now+60000);handled.set(d,key);stats.alertClicks++;return true;
+ }
+ const snapshot=()=>({...stats,state:paused()?'Instabilidade':slow()?'Atenção':'Normal',waitSeconds:Math.max(0,Math.ceil((get('until')-Date.now())/1000))});
+ return {guard,slow,paused,read,alertError,allow,caution,failure,snapshot,stats};
+})();
+// Escuta passiva. Nunca cancela cliques manuais nem repete gravações do CRM.
+if(typeof window.jQuery==='function'){
+ const started=new WeakMap();
+ window.jQuery(document).on('ajaxSend.sphubsTraffic',(_e,x,opts)=>{
+  try{
+   const u=new URL(opts.url,location.href);
+   if(u.origin===location.origin&&u.pathname.startsWith('/admin/crm_kanban360/')){
+    started.set(x,performance.now());
+    if(!/^GET$/i.test(opts.type||opts.method||'GET'))recentHistory.clear();
+   }
+  }catch{}
+ }).on('ajaxComplete.sphubsTraffic',(_e,x)=>{
+  if(!started.has(x))return;
+  const ms=performance.now()-started.get(x);started.delete(x);
+  if(ms>=2000)traffic.caution();
+  if(x.status===429||x.status>=500||[401,403,419].includes(x.status)){
+   traffic.failure(x.status,x.getResponseHeader?.('Retry-After')||'');
+  }
+ });
+}
 // Global silence uses only the native alert, never generic modals.
 function startGlobalSilence(button,info,isBusy,select=null){
  const key='sphubs-silent-alerts-v058',lockName='sphubs-execution-v040';
@@ -238,18 +321,21 @@ function startGlobalSilence(button,info,isBusy,select=null){
   if(!ds.length){if(!quietAt)quietAt=Date.now();if(Date.now()-quietAt>=400)seen=null;status('Monitorando avisos');return;}
   if(quietAt&&Date.now()-quietAt>=400)seen=null;quietAt=0;
   if(isBusy()){fallback=null;status('Gerenciador executando operação');return;}if(ds.length!==1){status('Mais de um aviso visível');return;}
-  const d=ds[0];if(seen===d){status('Aviso já tratado; aguardando desaparecer');return;}if(Date.now()-last<80){wake(80-(Date.now()-last));return;}
+  const d=ds[0];if(traffic.alertError(d)||traffic.paused()){status('Automação suspensa. Confira o aviso no CRM.');return;}if(seen===d){status('Aviso já tratado; aguardando desaparecer');return;}
   const a=choose(d);if(!a.b){status(a.why);if(performance.now()-detected.get(d)<1200&&a.why!=='Aguardando opção de 1 hora')wake(50);return;}if(!navigator.locks?.request){status('Trava de segurança indisponível');return;}
   const handle=async lock=>{
    if(!lock){status('Outra aba ou operação está utilizando a trava');return;}
    if(stopped||document.hidden||!enabled||isBusy()||dialogs().length!==1||dialogs()[0]!==d||seen===d)return;
    const action=choose(d);if(!action.b){status(action.why);return;}
+   const delay=(traffic.slow()?1500:350)-(Date.now()-last);if(delay>0){wake(delay);return;}
+   if(!traffic.allow(d)){status('Aviso protegido. Confira manualmente se persistir.');return;}
    const reaction=Math.round(performance.now()-detected.get(d));
    actionTotal+=reaction;maxAction=Math.max(maxAction,reaction);
    fallback=null;seen=d;last=Date.now();waiting=true;status(action.kind==='snooze'?'Solicitando adiamento de 1 hora':'Fechando aviso temporariamente');action.b.click();clicks++;if(action.kind==='snooze')snoozes++;render();
    // Uma janela persistente nunca recebe novo clique. Não atrasar outra janela independente.
    let absentSince=0;
    while(!stopped&&enabled&&Date.now()-last<(owned?1800:45000)){
+    if(traffic.alertError(d)||traffic.paused())break;
     const elapsed=Date.now()-last;
     if(!d.isConnected||!vis(d)){
      if(!absentSince)absentSince=Date.now();
@@ -356,13 +442,14 @@ function persistChecked(storage,key,value){
  catch{storageBlocked();throw Error(storageFault);}
 }
 async function executionLock(fn,waitMs=0){
+ traffic.guard();
  if(!navigator.locks?.request)throw Error('Trava entre abas indisponível.');
  const controller=waitMs?new AbortController():null;
  const timer=controller?setTimeout(()=>controller.abort(),waitMs):0;
  try{return await navigator.locks.request('sphubs-execution-v040',controller?{signal:controller.signal}:{ifAvailable:true},async token=>{
   clearTimeout(timer);
   if(!token)throw Error('Outra aba ou operação está em andamento.');
-  executionOwned=true;
+  traffic.guard();executionOwned=true;
   try{return await fn(token);}finally{executionOwned=false;}
  });
  }catch(e){if(controller?.signal.aborted)throw Error('Outra aba ou operação ainda está em andamento. Aguarde antes de continuar.');throw e;}
@@ -450,7 +537,7 @@ const el=(tag,text,parent,cls)=>{const e=document.createElement(tag);if(text!==u
 let rescheduleActive=false;
 const root=el('div',undefined,document.body);root.id='sphubs-carteira-v02';root.style.cssText='position:fixed;right:12px;bottom:12px;z-index:2147483600;font:13px/1.4 Arial,sans-serif;color:#e5edf7';
 const sh=root.attachShadow({mode:'open'});el('style',`*{box-sizing:border-box}button,input,select,textarea{font:inherit;color:#e5edf7;background:#19283b;border:1px solid #52627b;border-radius:6px;padding:7px}button{cursor:pointer;background:#304760}button:hover{background:#405c78}button:disabled{opacity:.45;cursor:default}h3,h4,p{margin:0}label{display:block;font-size:12px;color:#bacce2}input,select,textarea{width:100%;min-width:0}input[type=checkbox]{width:auto}textarea{resize:vertical} [hidden]{display:none!important}.panel{background:#142132;border:1px solid #52627b;border-radius:10px;padding:12px;width:min(490px,calc(100vw - 24px));max-height:85vh;max-height:min(85dvh,calc(100dvh - 24px));display:flex;flex-direction:column;overflow:hidden;box-shadow:0 6px 25px #0007}.row{display:flex;gap:6px;align-items:center;flex-wrap:wrap}.row>*{flex:1;min-width:0}.muted{color:#b7c7db;font-size:12px}.section{border:1px solid #40516a;border-radius:7px;padding:9px;display:grid;gap:7px}table{width:100%;border-collapse:collapse;font-size:12px}td,th{padding:5px;text-align:left;border-bottom:1px solid #40516a;overflow-wrap:anywhere}th{position:sticky;top:0;background:#22354c}td button{padding:4px 6px} .warn{color:#fcd28a} .good{color:#a7e7b7}`,sh);
-const panel=el('section',undefined,sh,'panel'),head=el('div',undefined,panel,'row');el('h3','SPHubs · Carteira v0.8.2.5',head);head.style.flexShrink='0';const side=el('button','Mover',head);side.type='button';side.style.flex='0 0 auto';side.title='Mover painel para o outro lado';side.onclick=()=>{const left=root.style.left==='12px';root.style.left=left?'auto':'12px';root.style.right=left?'12px':'auto';};const toggle=el('button','Abrir',head);toggle.type='button';toggle.style.flex='0 0 auto';
+const panel=el('section',undefined,sh,'panel'),head=el('div',undefined,panel,'row');el('h3','SPHubs · Carteira v0.8.2.6',head);head.style.flexShrink='0';const side=el('button','Mover',head);side.type='button';side.style.flex='0 0 auto';side.title='Mover painel para o outro lado';side.onclick=()=>{const left=root.style.left==='12px';root.style.left=left?'auto':'12px';root.style.right=left?'12px':'auto';};const toggle=el('button','Abrir',head);toggle.type='button';toggle.style.flex='0 0 auto';
 healthBanner=el('div','',panel,'warn');panel.insertBefore(healthBanner,head.nextSibling);
 healthBanner.style.cssText='padding:6px 10px;background:#fff1cc;color:#603900;font-size:12px';
 showHealth(storageFault);
@@ -550,7 +637,7 @@ function temporaryCloseButton(dialog){
 // Só registra metadados técnicos; nenhum texto do cliente, valor de atributo ou ID comercial.
 function alertSnapshot(){return {dialogs:alertDialogs().length,controls:alertDialogs().slice(0,3).map(d=>({buttons:all('button',d).length,actionButtons:all('button[data-crm360-alert-action]',d).length,soft:all('button.crm360-overdue-commitment-btn-soft',d).length,cross:all('button.crm360-commitment-temp-close-x',d).length,disabled:all('button:disabled',d).length,eligible:!!temporaryCloseButton(d)}))};}
 // Esperas indefinidas somente para leitura. Não repete cliques por decurso de tempo.
-function assertScan(){if(document.hidden)throw Error('A aba saiu da tela. Confira o card antes de continuar.');if(stopScan)throw Error('Leitura interrompida.');if(!scanning||activePipeline()!==pid||location.pathname.replace(/\/$/,'')!=='/admin/crm_kanban360/kanban')throw Error('Funil ou página alterados.');}
+function assertScan(){traffic.guard();if(document.hidden)throw Error('A aba saiu da tela. Confira o card antes de continuar.');if(stopScan)throw Error('Leitura interrompida.');if(!scanning||activePipeline()!==pid||location.pathname.replace(/\/$/,'')!=='/admin/crm_kanban360/kanban')throw Error('Funil ou página alterados.');}
 function proofDeadline(deadline){if(deadline&&Date.now()>=deadline)throw Error('Prazo de confirmação atingido; a gravação pode ter ocorrido. Confira o histórico e a aba Pendências. Não repita a operação.');}
 const gateQuiet=quietWindow();let gateRun=null;
 const gateAlertSelector='#crm360-commitment-alert-host,#crm360-overdue-commitment-dialog,.crm360-overdue-commitment-dialog';
@@ -579,6 +666,7 @@ async function scanGateInner(deadline=0){
   gateQuiet.reset();
   const d=dialogs.length===1?dialogs[0]:null,b=d?temporaryCloseButton(d):null;
   let reason='';
+  if(traffic.alertError(d))traffic.guard();
   if(!popupAllowed)reason='Fechamento automático não autorizado';
   else if(popupClosed>=popupLimit||burst>=POPUP_BURST)reason='Limite de fechamento automático atingido';
   else if(!b){if(!missingSince)missingSince=Date.now();if(Date.now()-missingSince>=2400)reason='Botão de fechamento ainda indisponível';}
@@ -592,6 +680,7 @@ async function scanGateInner(deadline=0){
   if(!b){await wait(150);continue;}missingSince=0;
   if(b===lastButton){await wait(150);continue;}
   assertScan();if(!d.isConnected||!b.isConnected||!alertVisible(d)||!alertVisible(b)||temporaryCloseButton(d)!==b)continue;
+  if(!traffic.allow(d)){say('Aviso protegido. Confira manualmente no CRM.');await wait(350);continue;}
   lastButton=b;lastClick=Date.now();b.click();popupClosed++;burst++;
   say(scanContext+` · Fechamentos temporários: ${popupClosed}/${popupLimit}. Aguardando liberação...`);
   await wait(400);
@@ -662,7 +751,7 @@ async function batchRead(explicitIds=null){
  }catch(e){lastScan.stopReason=e.message;say(`Varredura parada após ${done}/${queue.length}: ${e.message}`);}
  finally{lastScan.read=done;lastScan.popupTemporaryCloses=popupClosed;lastScan.elapsedSeconds=Math.round((Date.now()-scanStarted)/1000);lastScan.voluntaryPauseSeconds=Math.round((pausedTotal+(pausedAt?Date.now()-pausedAt:0))/1000);updateProgress();pauseScan=false;pausedAt=0;popupAllowed=false;for(const e of [batchN,scanScope,popupCap,autoPopup])e.disabled=false;scanning=false;stopScan=false;scanContext='';if(chosen&&activePipeline()===startPid&&rows.some(x=>x.id===chosen)){const r=getChosen(),x=review(r);owner.value=x.owner;adv.value=x.advanced;showObservation(r);updateVerdict();}render();}
 }
-function checkAlert(){if(alertDialogs().length)throw Error('Feche temporariamente a notificação do CRM e tente novamente.');}
+function checkAlert(){traffic.guard();if(alertDialogs().length)throw Error('Feche temporariamente a notificação do CRM e tente novamente.');}
 function openCard(){if(scanning)throw Error('Varredura em andamento.');const r=getChosen();checkAlert();if(drawer())throw Error('Feche o card atual antes de abrir outro.');const a=liveCard(r);if(!a)throw Error('Card não localizado de forma única. Faça nova leitura.');a.click();say('Card solicitado: #'+r.id+'. Confira responsável e histórico no CRM.');}
 function checkReview(r){if(scanning)throw Error('Varredura em andamento.');const d=verifyDrawer(r);const liveOwner=ownerOf(d);if(liveOwner!=='mine')throw Error('Responsável do card não confirmado automaticamente como Caio.');const x=review(r);if(JSON.stringify(x)!==JSON.stringify(formReview()))throw Error('Salve a revisão local primeiro.');if(x.owner!=='mine')throw Error('Somente oportunidade confirmada como sua.');return {...r,...x};}
 function checkedField(s,scope,allowHidden=false){const e=one(s,scope);if(!e||e.disabled||e.readOnly||(!allowHidden&&!visible(e)))throw Error('Campo indisponível: '+s);return e;}
@@ -1139,7 +1228,7 @@ async function loadFullBoard(){
   scanning=true;loadingBoard=true;stopScan=false;pauseScan=false;pausedAt=0;pausedTotal=0;scanStarted=begun;popupAllowed=autoPopup.checked;popupLimit=+popupCap.value;popupClosed=0;lastScan={requested:1,read:0,manualPauses:0,manualResumes:0};scanContext='Carregamento da carteira';
   const controls=all('input,select,textarea',body),was=controls.map(e=>e.disabled);controls.forEach(e=>{e.disabled=true;});loadAllBtn.disabled=true;
   function context(){assertScan();if(paginationBoard()!==board||drawer()||hasOtherModal())throw Error('Kanban ou janela mudou; carregamento interrompido.');const now=paginationSnapshot(board);if([...expected].some(k=>!now.has(k)))throw Error('Cards desapareceram (filtro ou atualização da carteira). Releia o Kanban.');lastLoad.loaded=now.size;lastLoad.remainingButtons=paginationButtons(board).length;return now;}
-  const pending=new Map(),stages=new Map();
+  const pending=new Map(),stages=new Map();let lastPage=-Infinity;
   const globalBusy=()=>board.matches('[aria-busy="true"]')||all('[aria-busy="true"]',board).some(e=>!e.closest('.crm360-kanban-column')&&alertVisible(e));
   let summary='',endSince=0,lastProgress=performance.now();
   lastLoad.peakParallel=0;
@@ -1160,7 +1249,7 @@ async function loadFullBoard(){
     const blocked=globalBusy();
     // O crescimento de uma coluna nunca libera o próximo clique de outra.
     for(const [stage,job] of pending){
-     const {column,baseline}=job;
+     const {column,baseline}=job;if(time-job.began>3000&&!job.slow){job.slow=true;traffic.caution();}
      if(!board.contains(column))throw Error('Coluna mudou durante o carregamento. Releia o Kanban.');
      const local=paginationSnapshot(column);
      if([...baseline].some(k=>!local.has(k)))throw Error('A coluna foi substituída ou filtrada.');
@@ -1177,8 +1266,9 @@ async function loadFullBoard(){
       lastLoad.completed=true;summary=`Carregamento concluído: ${now.size} cards no filtro atual. Nenhum botão Carregar mais visível.`;break;
      }
     }else endSince=0;
-    if(time-lastProgress>45000)throw Error('Sem novos cards há 45 s. Confira o Kanban antes de retomar.');
+    if(time-lastProgress>45000){traffic.failure(0,'60');throw Error('Sem novos cards há 45 s. Confira o Kanban antes de retomar.');}
     if(!blocked)for(const [stage,{button,column}] of byStage){
+     if(pending.size>=(traffic.slow()?1:2)||time-lastPage<(traffic.slow()?1500:250))break;
      if(pending.has(stage)||!canClickLoad(button)||busyInside(column)||[...pending.values()].some(j=>j.column===column))continue;
      if(lastLoad.clicks>=LOAD_LIMIT)throw Error('Limite de páginas atingido. Clique em Carregar carteira novamente para continuar.');
      assertScan();
@@ -1187,7 +1277,7 @@ async function loadFullBoard(){
      const before=context();
      if(!canClickLoad(button))continue;
      expected=before;
-     pending.set(stage,{column,baseline:paginationSnapshot(column),total:before.size,stable:0});
+     lastPage=time;pending.set(stage,{column,began:time,baseline:paginationSnapshot(column),total:before.size,stable:0});
      button.click();lastLoad.clicks++;lastProgress=performance.now();
      lastLoad.peakParallel=Math.max(lastLoad.peakParallel,pending.size);
     }
@@ -1256,8 +1346,8 @@ function exportReport(){
  }
  for(const l of recentRuns(p))include(l,l.source==='agenda'?'agenda':'san');
  include(currentSanLog(),'san');include(journal,'agenda');
- const data={format:'sphubs-diagnostico',version:'0.8.2.5',pipelineId:p,generatedAt:new Date().toISOString(),
-  health:{jquery:typeof window.jQuery==='function',webLocks:!!navigator.locks?.request,board:!!one('#crm360-kanban-board'),storageFault:!!storageFault},
+ const data={format:'sphubs-diagnostico',version:'0.8.2.6',pipelineId:p,generatedAt:new Date().toISOString(),
+  traffic:traffic.snapshot(),health:{jquery:typeof window.jQuery==='function',webLocks:!!navigator.locks?.request,board:!!one('#crm360-kanban-board'),storageFault:!!storageFault},
   silentMode:{enabled:silentModule.enabled,manualCloseRequests:silentModule.clicks-silentModule.snoozes,manualSnoozeRequests:silentModule.snoozes,...silentModule.metrics}};
  if(pid===p&&rows.length){
   const states={overdue:0,none:0,ok:0,unknown:0};
@@ -1280,7 +1370,7 @@ function exportReport(){
  const captures=diagRecords.filter(c=>c.pipelineId===p);
  if(captures.length)data.captures=captures.map(c=>({...safeFields(c,'kind at drawerOpen ownerCategory'),controls:c.controls,menus:c.menus}));
  const url=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}));
- const a=el('a',undefined,document.body);a.href=url;a.download='SPHubs_DIAGNOSTICO_v0.8.2.5_funil_'+p+'.json';
+ const a=el('a',undefined,document.body);a.href=url;a.download='SPHubs_DIAGNOSTICO_v0.8.2.6_funil_'+p+'.json';
  a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
  say('Diagnóstico único do funil baixado. Não inclui nomes, mensagens ou IDs reais.');
 }
@@ -1342,7 +1432,7 @@ const readButton=batchRow.firstElementChild;readButton.classList.add('primary');
 el('h4','Revisão individual',reviewView);el('p','Selecione uma empresa em Carteira para revisar dados, preparar um perdimento ou preencher um compromisso individual.',reviewView,'muted');btn(reviewView,'Voltar à carteira',()=>showTab('wallet'));reviewView.append(detail);
 el('h4','Critérios e configurações',config);config.append(settings,intro);settings.open=true;settings.querySelector('summary').hidden=true;
 const size=el('button','Ampliar',head);size.type='button';size.style.flex='0 0 auto';size.onclick=()=>{const wide=panel.classList.toggle('wide');size.textContent=wide?'Compactar':'Ampliar';};head.insertBefore(size,toggle);
-function showTab(k){if(!views[k])return;currentTab=k;for(const [key,v] of Object.entries(views)){v.hidden=key!==k;tabs[key].setAttribute('aria-selected',String(key===k));}if(k==='scan')scanView.insertBefore(notices,scanBox);else if(k==='agenda')agenda.insertBefore(notices,planBox);else if(k==='san'){sanView.insertBefore(notices,sanConfig);sanRenderResults();sanRefresh();}else if(k==='holds')renderHolds();else if(k==='day'){dayRender();payAuto();}else if(k==='resched'&&rbUI){views.resched.insertBefore(notices,rbUI.cfg);rbRender();}body.scrollTop=0;}
+function showTab(k){if(!views[k])return;currentTab=k;for(const [key,v] of Object.entries(views)){v.hidden=key!==k;tabs[key].setAttribute('aria-selected',String(key===k));}if(k==='scan')scanView.insertBefore(notices,scanBox);else if(k==='agenda')agenda.insertBefore(notices,planBox);else if(k==='san'){sanView.insertBefore(notices,sanConfig);sanRenderResults();sanRefresh();}else if(k==='holds')renderHolds();else if(k==='day'){dayRender();}else if(k==='resched'&&rbUI){views.resched.insertBefore(notices,rbUI.cfg);rbRender();}body.scrollTop=0;}
 function updateSelectionUI(){syncBoardMarks();selectionUI.textContent=`${selection.size} selecionados de até ${execLimit.value} · ${plan.length} na prévia`;next.disabled=selection.size===0;}
 function refreshExecutionUI(){const pending=journal&&journal.items.some(x=>!['done','skipped'].includes(x.status));const current=journal&&journal.pipeline===pid;reportTitle.textContent=pending?'Fila anterior pendente · revisar ou retomar':'Última execução · detalhes';resumeBtn.hidden=!!journal?.restored||!pending||!current||journal?.mode==='quick_followup';resumeBtn.disabled=!!(journal&&journal.items.some(x=>!['pending','done','skipped'].includes(x.status)));resumeBtn.title=resumeBtn.disabled?'Confira a operação incerta no CRM antes de encerrar a fila.':'Retomar itens pendentes';closeJournalBtn.hidden=!journal;const uncertain=current?journal.items.filter(x=>!['pending','done','skipped'].includes(x.status)):[];reconcileBtn.hidden=!!journal?.restored||uncertain.length!==1||!recoverableProof(uncertain[0]);reconcileBtn.disabled=scanning;const recoverable=current&&!pending?journal.items.filter(retryableDenied).length:0;retryBtn.hidden=!recoverable;retryBtn.textContent='Revisar '+recoverable+' ignorados';if(pending||recoverable)reportBox.open=true;refreshPreparedButtons();}
 // Separate, non-writing selection for future sanitation actions; scheduling retains its original guardrails.
@@ -3977,15 +4067,20 @@ function payText(h){
 }
 const payCents=v=>Math.round(v*100);
 async function readFinancialJSON(url,opts={}){
+ return traffic.read(()=>performRead(url,opts));
+}
+async function performRead(url,opts={}){
  const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),opts.cache==='no-store'?4000:20000);
  try{
   const response=await fetch(url,{...opts,credentials:'same-origin',redirect:'error',signal:abort.signal,headers:{'X-Requested-With':'XMLHttpRequest'}});
+  if(response.ok===false)traffic.failure(response.status,response.headers?.get?.('Retry-After')||'');
   if([401,403,419].includes(response.status)||response.redirected)throw Error('Sessão expirada. Entre de novo e atualize a página.');
   if(!response.ok)throw Error('Falha de leitura no CRM. Código '+response.status+'.');
   const data=await response.json();
-  if(!data||data.error||data.success===false)throw Error('Leitura recusada. Confira sua sessão e recarregue a página.');
+  if(!data||data.error||data.success===false){traffic.failure(0);throw Error('Leitura recusada. Confira sua sessão e recarregue a página.');}
   return data;
  }catch(e){
+  if(['AbortError','SyntaxError','TypeError'].includes(e.name))traffic.failure();
   if(e.name==='AbortError')throw Error('O CRM demorou para responder. Atualize a leitura manualmente.');
   if(e.name==='SyntaxError'||e.name==='TypeError')throw Error('Falha de rede ou sessão expirada. Confira a conexão e recarregue a página.');
   throw e;
@@ -4146,7 +4241,7 @@ function payClassify(card,since,invAll,ctrAll){
  if(older.length)warn.push('cliente tem '+older.length+' fatura'+(older.length>1?'s':'')+' anterior'+(older.length>1?'es':'')+' em aberto ('+payMoney(sum(older))+')');
  return {rank,label,kind,line:parts.join(' · '),warn:warn.join(' · ')};
 }
-let payManualOnly=false;
+
 async function payRefresh(){
  if(payState.busy)return;const p=activePipeline();
  if(!DEFAULTS[p]){payState={...payState,err:'Abra o Kanban de um funil.',items:null};dayRender();return;}
@@ -4174,8 +4269,7 @@ async function payRefresh(){
     }
    }catch(e){failed=true;throw e;}
   };
-  const results=await Promise.allSettled([worker(),worker(),worker(),worker()]);
-  const error=results.find(v=>v.status==='rejected');if(error)throw error.reason;checkJob();
+  await worker();checkJob();
   list.forEach((c,i)=>{const info=infos[i];let cid=info.client,byNameHit=false;
    if(!cid&&info.name){const hit=byName.get(payKey(info.name));if(hit){cid=hit;byNameHit=true;}}
    if(byNameHit||!cid||!info.created){
@@ -4186,9 +4280,9 @@ async function payRefresh(){
    cache.set(c.id,{...raw,signed:contract?.signed});
    items.push({...c,...x});});
   items.sort((a,b)=>b.rank===2&&a.rank!==2?1:a.rank===2&&b.rank!==2?-1:a.rank-b.rank);
-  payManualOnly=false;
+
   payState={busy:false,p,at:new Date().toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}),err:'',items,sum,late,cache,day:followDate(0),readAt:Date.now(),note:cards.length>PAY_MAX_CARDS?'Mostrando os primeiros '+PAY_MAX_CARDS+' cards.':''};
- }catch(e){payManualOnly=true;payState={busy:false,p,at:'',failedAt:Date.now(),err:e.message+' Use Atualizar pagamentos para tentar novamente.',items:null,note:'',sum:null,late:null};}
+ }catch(e){payState={busy:false,p,at:'',failedAt:Date.now(),err:e.message+' Use Atualizar pagamentos para tentar novamente.',items:null,note:'',sum:null,late:null};}
  finally{payState.busy=false;dayRender();}
 }
 // 0.7.2.0: Ganho pelo valor do contrato. O gerenciador só abre o formulário de Ganho do próprio CRM e preenche "Valor final"
@@ -4196,7 +4290,7 @@ async function payRefresh(){
 // A prévia identifica o cliente. Ao confirmar o Ganho, todos os valores são consultados novamente.
 
 
-async function payClientData(cid){const [inv,ctr]=await Promise.all([payInvoices(cid),payContracts(cid)]);return {inv,ctr,at:Date.now()};}
+async function payClientData(cid){const inv=await payInvoices(cid),ctr=await payContracts(cid);return {inv,ctr,at:Date.now()};}
 
 
 
@@ -4275,26 +4369,10 @@ async function wonConfirm(ctx,prev){
   });
  }finally{resultRunning=false;}
 }
-function payAuto(){
- const st=payState,p=activePipeline();
- if(document.hidden||body.hidden||currentTab!=='day'||drawer()||st.busy||!DEFAULTS[p]||scanning||busy||followRunning||quickRunning||resultRunning)return;
- if(payManualOnly||st.p===p&&Date.now()-st.readAt<900000)return;
- payRefresh().catch(()=>{say('Atualize os pagamentos manualmente.');});
-}
-
-
-
-
-
-
-
-
-
-
 const payUI={};
 {
  const s=el('div',undefined,null,'section');el('h4','Pagamentos e contratos',s);
- el('p','Lê todas as faturas, contratos e clientes do CRM e cruza com os cards em Quente e Ag. Ass./PAG pelo cliente. Só leitura: nada é gravado no CRM.',s,'muted');
+ el('p','Clique em Atualizar pagamentos para consultar as faturas, contratos e clientes do CRM e cruza com os cards em Quente e Ag. Ass./PAG pelo cliente. Só leitura: nada é gravado no CRM.',s,'muted');
  const row=el('div',undefined,s,'row');payUI.btn=btn(row,'Atualizar pagamentos',payRefresh);payUI.status=el('span','',row,'muted');
  payUI.sum=el('p','',s,'muted');payUI.list=el('div',undefined,s,'sanList');
  const lw=el('details',undefined,s);payUI.lateHead=el('summary','Faturas vencidas (todos os clientes)',lw);payUI.late=el('div',undefined,lw,'sanList');payUI.lateBox=lw;
@@ -4527,6 +4605,7 @@ function driveProgress(){
 }
 async function driveCollect(mode,resume){
  if(mode==='read')return {v:1,mode};
+ if(!resume||!driveBatch?.ready)traffic.guard();
  if(!resume){
   const data=drivePacket(mode),{cards,scope}=readSnapshot();
   data.scope=scope;
@@ -4793,6 +4872,8 @@ function renewEnd(cells){
  const dates=cells.map(renewDate),at=dates.findIndex(Boolean);
  return at>0&&dates.filter(Boolean).length===2&&dates[at+1]>=dates[at]?dates[at+1]:'';
 }
+
+document.addEventListener('click',e=>{if(e.target.closest?.('#crm360-opp-center-content, .crm360-occ, #crm360-opportunity-center, [data-crm360-open-opportunity], .sphubs-result'))recentHistory.clear();},true);
 async function renewHistory(k){
  const j=await readFinancialJSON('/admin/crm_kanban360/opportunity_center/timeline/'+k+'?page=1&limit=20&type=all_records&sort=newest');
  const t=j.data||j;
@@ -4871,7 +4952,18 @@ async function renewCheck(k,card,contracts,today,check,sync=null){
  if(availability!=='Virgem')return review(due+' · '+availability+(owner&&owner!=='0'?' · já tem outro responsável':''));
  if(!owner&&!['',null].includes(o.owner_id))return review(due+' · responsável incerto');
  if(cardBlocked('2',k)||b.next_activity?.id||o.last_interaction_at||resultAll()['2']?.[k]?.attended)return review(due+' · atividade ou atendimento registrado');
- const history=await renewHistory(k);
+ // Somente triagem. Abrir uma sugestão ou validar uma gravação sempre lê o CRM.
+ const signature=sync&&card.stamp&&o.updated_at&&String(o.updated_at)===card.dataset.updatedAt?
+  JSON.stringify([today,card.stamp,o.updated_at,owner,cid,b.current_staff_id,b.timeline?.counts]):'';
+ const prior=recentHistory.get(k);
+ let history;
+ if(signature&&prior?.signature===signature&&Date.now()-prior.at<300000){
+  history=prior.history;traffic.stats.historyHits++;
+ }else{
+  history=await renewHistory(k);
+  if(signature&&history!=='unknown')recentHistory.set(k,{signature,history,at:Date.now()});
+  else recentHistory.delete(k);
+ }
  if(history==='scheduled'){
   if(sync)sync.c.availability='Com compromisso';
   return review(due+' · Com compromisso');
@@ -5025,7 +5117,7 @@ function renderRenewals(results,done,today,scope,contracts,source){
   }
 }
 
-toggle.addEventListener('click',()=>{msg.hidden=false;if(!body.hidden&&currentTab==='day'){dayRender();payAuto();}});
+toggle.addEventListener('click',()=>{msg.hidden=false;if(!body.hidden&&currentTab==='day'){dayRender();}});
 // Perda confirmada pelo CRM: a Central continua aberta no card, mas ele sai do Kanban e a faixa não é redesenhada.
 function nativeDateWarning(){
  return new Date().toISOString().slice(0,10)!==followDate(0)?' Atenção, confira a data no CRM. O dia em UTC já virou.':'';
@@ -5138,12 +5230,20 @@ function observeCRM(){
  }
 }
 observeCRM();setInterval(()=>{if(!document.hidden)observeCRM();},750);
-document.addEventListener('visibilitychange',()=>{if(!document.hidden){observeCRM();if(!body.hidden&&currentTab==='day'){dayRender();payAuto();}}});
-document.addEventListener('change',e=>{if(e.target?.id==='crm360-pipeline-select'){endLossWatch(resultLostWatch);resultPending=null;payClientCache.clear();setTimeout(()=>syncBoardMarks(),250);setTimeout(()=>{if(!body.hidden&&currentTab==='day'){dayRender();payAuto();}},200);}});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){observeCRM();if(!body.hidden&&currentTab==='day'){dayRender();}}});
+document.addEventListener('change',e=>{if(e.target?.id==='crm360-pipeline-select'){endLossWatch(resultLostWatch);resultPending=null;payClientCache.clear();setTimeout(()=>syncBoardMarks(),250);setTimeout(()=>{if(!body.hidden&&currentTab==='day'){dayRender();}},200);}});
 
 
 // Global silence shares its preference across all CRM admin pages.
 const silentButton=el('button','',head);silentButton.type='button';silentButton.style.cssText='flex:0 0 auto;font-size:11px;padding:6px;white-space:nowrap;color:#fff';head.insertBefore(silentButton,side);
+const netBanner=el('div','',panel,'muted');netBanner.style.flexShrink='0';panel.insertBefore(netBanner,msg);
+function renderTraffic(){
+ const n=traffic.snapshot();
+ const label='CRM · '+n.state+' · '+n.reads+' consultas · '+n.historyHits+' históricos reutilizados'+(n.waitSeconds?' · aguarde '+n.waitSeconds+' s e confira antes de retomar':'');
+ netBanner.hidden=body.hidden&&!n.waitSeconds;
+ if(netBanner.textContent!==label)netBanner.textContent=label;
+}
+renderTraffic();setInterval(()=>{if(!document.hidden)renderTraffic();},1000);
 const silentSettings=el('div',undefined,config,'section');el('h4','Modo silencioso global do CRM',silentSettings);
 const silentSelect=el('select',undefined,silentSettings);silentSelect.setAttribute('aria-label','Ação do modo silencioso');
 const silentInfo=el('p','',silentSettings,'muted');el('p','Silêncio · 1h prioriza Adiar 1 hora. Se essa opção não aparecer, fecha o aviso temporariamente. Se estiver bloqueada ou duplicada, aguarda. Fechar por enquanto dispensa o aviso diretamente. OFF restaura o áudio. A preferência vale nas outras abas. As filas de leitura têm autorização própria.',silentSettings,'muted');config.insertBefore(silentSettings,settings);

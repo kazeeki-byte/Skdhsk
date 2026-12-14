@@ -302,10 +302,10 @@ async function run(browser){
   await panel(p).getByText(/Carregamento concluído: 8 cards/).waitFor({timeout:7500});
   const [log,dup]=await p.evaluate(()=>[logPages,double]);
   assert.equal(dup,false);
-  assert.deepEqual(log.slice(0,3),['start1','start2','start3']);
+  assert.deepEqual(log.slice(0,2),['start1','start2']);
   assert.ok(log.lastIndexOf('start2')<log.indexOf('end1'));
   const d=await downloadDiag(p);
-  assert.equal(d.lastLoad.peakParallel,3);assert.equal(d.lastLoad.clicks,5);
+  assert.equal(d.lastLoad.peakParallel,2);assert.equal(d.lastLoad.clicks,5);
   assert.equal(d.lastLoad.loaded,8);assert.equal(d.lastLoad.completed,true);
   console.log('Carteira simulada',d.lastLoad);
   await noWrite(p);
@@ -316,7 +316,7 @@ async function run(browser){
   const d=await downloadDiag(p);
   assert.equal(d.lastLoad.clicks,11);assert.equal(d.lastLoad.initial,107);
   assert.equal(d.lastLoad.loaded,647);assert.equal(d.board.cards,647);
-  assert.equal(d.lastLoad.peakParallel,3);assert.equal(d.lastLoad.completed,true);
+  assert.ok([1,2].includes(d.lastLoad.peakParallel));assert.equal(d.lastLoad.completed,true);
   assert.equal(await p.evaluate(()=>double),false);
   console.log('Carteira 647',d.lastLoad);
   await noWrite(p);
@@ -361,7 +361,7 @@ async function run(browser){
   await panel(p).getByRole('button',{name:'Meu dia',exact:true}).click();
   if(!read)return;
   await panel(p).getByText('Analisar renovações').click();
-  await panel(p).getByText(/cards · \d+ sugest/).waitFor({timeout:15000});
+  await panel(p).getByText(/cards · \d+ sugest/).waitFor({timeout:await p.locator('.crm360-card').count()>400?180000:15000});
  }
  await test('Financeiro remove ações do nome da empresa na fatura vencida',async p=>{
   await p.evaluate(()=>{
@@ -657,10 +657,10 @@ async function run(browser){
   });
   p.once('dialog',d=>d.accept());
   await ui.getByText('Ler localmente').click();
-  await ui.getByText(/Falha de teste/).waitFor({timeout:15000});
+  await ui.getByText(/Falha de teste/).waitFor({timeout:45000});
   assert.equal(await ui.getByText('Baixar JSON').isDisabled(),true);
   await ui.getByText('Retomar leitura',{exact:true}).click();
-  await ui.getByText(/Pronta · funil 2 .*638 de 638/).waitFor({timeout:20000});
+  await ui.getByText(/Pronta · funil 2 .*638 de 638/).waitFor({timeout:210000});
   for(const label of ['Baixar JSON para o Google','Baixar JSON para o Google']){
    assert.equal(await ui.getByText('Ler localmente').isVisible(),false);
    const wait=p.waitForEvent('download');
@@ -761,6 +761,7 @@ async function run(browser){
    const events=[];
    function next(){
     const i=events.length,d=document.createElement('div');
+    d.dataset.commitmentId=String(i+1);
     d.id='crm360-overdue-commitment-dialog';
     d.style.cssText='position:fixed;left:20px;top:100px;z-index:2147483647;background:white;padding:15px';
     d.innerHTML='<button data-crm360-alert-action="temporary_close">Fechar por enquanto</button>';
@@ -777,7 +778,7 @@ async function run(browser){
   }));
   console.log('Avisos simulados (ms)',events);
   assert.deepEqual(events.map(x=>x[0]),['Adiar 1 hora','Fechar por enquanto','Adiar 1 hora','Adiar 1 hora','Adiar 1 hora']);
-  assert.ok(events.every(([,ms])=>ms<550));await noWrite(p);
+  assert.ok(events.slice(1).every(([,ms])=>ms>=330&&ms<1100));await noWrite(p);
  });
  await test('Silêncio aguarda carregamento sem fechar nem clicar duas vezes',async p=>{
   await aviso(p,false,true);
@@ -824,6 +825,88 @@ async function run(browser){
   await p.waitForTimeout(1000);
   assert.deepEqual(await p.evaluate(()=>acoes),['Adiar 1 hora']);await noWrite(p);
  });
+ await test('Proteção HTTP impede repetição após recriação do aviso com erro',async p=>{
+  await aviso(p,false,true);
+  await p.evaluate(()=>{
+   const d=document.querySelector('#crm360-overdue-commitment-dialog');
+   d.onclick=function(e){
+    acoes.push(e.target.textContent);
+    if(acoes.length===1){
+     const replacement=d.cloneNode(true);
+     replacement.insertAdjacentHTML('afterbegin','<p>Erro HTTP</p>');
+     replacement.onclick=d.onclick;d.replaceWith(replacement);
+    }
+   };
+  });
+  await setSilence(p,'snooze');await p.waitForFunction(()=>acoes.length);
+  await p.waitForTimeout(1200);
+  assert.deepEqual(await p.evaluate(()=>acoes),['Adiar 1 hora']);
+  assert.equal((await downloadDiag(p)).traffic.state,'Instabilidade');
+ });
+ await test('Proteção HTTP evita segundo clique no mesmo compromisso recriado',async p=>{
+  await aviso(p,false,true);
+  await p.evaluate(()=>{
+   const d=document.querySelector('#crm360-overdue-commitment-dialog');
+   d.dataset.commitmentId='12';
+   d.onclick=function(e){
+    acoes.push(e.target.textContent);
+    const replacement=d.cloneNode(true);
+    replacement.onclick=d.onclick;d.replaceWith(replacement);
+   };
+  });
+  await setSilence(p,'snooze');await p.waitForFunction(()=>acoes.length);
+  await p.waitForTimeout(1300);
+  assert.deepEqual(await p.evaluate(()=>acoes),['Adiar 1 hora']);
+  assert.equal((await downloadDiag(p)).traffic.duplicates,1);
+ });
+ await test('Proteção HTTP reduz ritmo e pausa com duas falhas nativas',async p=>{
+  async function signal(){
+   await p.evaluate(()=>{
+    const x={status:502};
+    jQuery(document).trigger('ajaxSend',[x,{url:'/admin/crm_kanban360/opportunity_center/load/22',type:'GET'}]);
+    jQuery(document).trigger('ajaxComplete',[x]);
+   });
+  }
+  await signal();assert.equal((await downloadDiag(p)).traffic.state,'Atenção');
+  await signal();assert.equal((await downloadDiag(p)).traffic.state,'Instabilidade');
+  await noWrite(p);
+ });
+ await test('Proteção HTTP 429 mantém progresso e respeita Retry-After',async p=>{
+  await analyze(p,false);
+  assert.equal(await p.evaluate(()=>reads.length),0);
+  await p.evaluate(()=>{
+   const old=window.fetch;window.calls=0;
+   window.fetch=(...args)=>++calls===4?new Response('',{status:429,headers:{'Retry-After':'120'}}):old(...args);
+  });
+  const ui=panel(p);
+  await ui.getByText('Analisar renovações').click();
+  await p.waitForFunction(()=>window.calls===4);
+  const d=await downloadDiag(p);
+  assert.ok(d.traffic.waitSeconds>100);
+  assert.equal(d.traffic.limited,1);
+  await ui.getByText('Google Drive · sincronização').click();
+  await ui.getByText(/Em memória .*1 de 3 cards/).waitFor();
+  await ui.getByText('Retomar leitura',{exact:true}).click();
+  await p.waitForTimeout(400);
+  assert.equal(await p.evaluate(()=>calls),4);
+ },'2');
+ await test('Proteção HTTP reaproveita histórico recente e invalida versão alterada',async p=>{
+  await analyze(p,false);p.on('dialog',d=>d.accept());
+  await p.evaluate(()=>{
+   const updated_at='2026-12-01 12:00:00';
+   window.ajustes={11:{updated_at},22:{updated_at}};
+   for(const c of document.querySelectorAll('.crm360-card'))Object.assign(c.dataset,{updatedAt:updated_at,lockVersion:'1'});
+  });
+  const go=panel(p).getByText('Analisar renovações',{exact:true});
+  for(let i=0;i<3;i++){
+   if(i===2)await p.evaluate(()=>document.querySelector('.crm360-card[data-opportunity-id="11"]').dataset.lockVersion='2');
+   await go.click();await p.waitForFunction(()=>window.reads.length>0);
+   await p.waitForFunction(()=>![...document.querySelector('#sphubs-carteira-v02').shadowRoot.querySelectorAll('button')].find(b=>b.textContent==='Analisar renovações').disabled);
+   const counts=await p.evaluate(()=>{const a=reads;window.reads=[];return [a.filter(([u])=>u.includes('/load/')).length,a.filter(([u])=>u.includes('/timeline/')).length];});
+   assert.deepEqual(counts,[3,[2,0,1][i]]);
+  }
+  assert.equal((await downloadDiag(p)).traffic.historyHits,3);
+ },'2');
  await test('Silêncio padrão adia uma hora durante avanço sem segunda trava',async p=>{
   await p.evaluate(()=>{localStorage.removeItem('sphubs-silent-alerts-v058');window.dispatchEvent(new StorageEvent('storage'));});
   assert.equal(await silence(p).inputValue(),'snooze');

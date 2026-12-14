@@ -1,8 +1,20 @@
-# SPHubs 0.8.2.5 · Atendimento no card
+# SPHubs 0.8.2.6 · Atendimento no card
+
+## Proteção do CRM
+
+A barra **CRM** indica o estado e conta as consultas diretas do gerenciador nesta aba. Cliques nativos podem gerar outras requisições. O diagnóstico único inclui contadores de leitura, falhas detectadas, respostas 429, históricos reutilizados e cliques em avisos.
+
+- **Normal** — uma consulta direta por vez entre abas do mesmo perfil e origem, com intervalo mínimo de 125 ms entre inícios. Até duas filas de paginação pendentes e pelo menos 250 ms entre cliques.
+- **Atenção** — após uma consulta de 2 segundos ou mais ou uma falha, o intervalo de leitura sobe para 1 segundo. O carregamento pede uma página por vez, com intervalo mínimo de 1,5 segundo.
+- **Instabilidade** — uma resposta 429 ou 503, erro de sessão, erro HTTP visível no aviso ou duas falhas detectadas em 60 segundos suspendem novas consultas e cliques automáticos protegidos por pelo menos um minuto. O gerenciador respeita o prazo maior informado em Retry-After. Requisições já iniciadas podem terminar. O ritmo volta gradualmente.
+
+Mantenha a aba aberta. Para continuar uma leitura interrompida após a espera, use **Meu dia → Google Drive → Retomar leitura**. Confira pendências de gravação antes de repetir qualquer ação. O modo silencioso prefere adiar por uma hora e protege contra avisos recriados pelo identificador ou, quando ausente, pelo texto na mesma aba por um minuto. Avisos indistinguíveis podem exigir intervenção manual.
+
+Use **Atualizar pagamentos** para consultar as listagens financeiras. A conferência de ganho continua verificando dados recentes. Na triagem de renovações, a ferramenta pode reutilizar por até cinco minutos a classificação do histórico quando a versão do card e a data de atualização conferem. A conferência ao abrir a sugestão consulta o CRM novamente.
 
 ## Carregamento da carteira
 
-Em **Carteira → Carregar carteira completa**, as filas disponíveis carregam em paralelo. Cada fila aguarda novos IDs na própria coluna e o botão disponível antes de pedir a página seguinte. Uma fila lenta não bloqueia as outras. O carregamento respeita os filtros atuais, a pausa e a parada. Páginas já solicitadas podem terminar depois de uma pausa. Se não houver progresso por 45 segundos de atividade, confira os avisos e os filtros antes de retomar. No diagnóstico único, lastLoad mostra os totais inicial e final, cliques, tempo e pico de filas com página pendente.
+Em **Carteira → Carregar carteira completa**, até duas filas disponíveis carregam em paralelo. Cada fila aguarda novos IDs na própria coluna e o botão disponível antes de pedir a página seguinte. Uma fila lenta não bloqueia as outras. O carregamento respeita os filtros atuais, a pausa e a parada. Páginas já solicitadas podem terminar depois de uma pausa. Se não houver progresso por 45 segundos de atividade, confira os avisos e os filtros antes de retomar. No diagnóstico único, lastLoad mostra os totais inicial e final, cliques, tempo e pico de filas com página pendente.
 
 ## Diagnóstico único
 
