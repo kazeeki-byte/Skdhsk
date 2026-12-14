@@ -1,4 +1,8 @@
-# SPHubs 0.8.2.4 · Atendimento no card
+# SPHubs 0.8.2.5 · Atendimento no card
+
+## Carregamento da carteira
+
+Em **Carteira → Carregar carteira completa**, as filas disponíveis carregam em paralelo. Cada fila aguarda novos IDs na própria coluna e o botão disponível antes de pedir a página seguinte. Uma fila lenta não bloqueia as outras. O carregamento respeita os filtros atuais, a pausa e a parada. Páginas já solicitadas podem terminar depois de uma pausa. Se não houver progresso por 45 segundos de atividade, confira os avisos e os filtros antes de retomar. No diagnóstico único, lastLoad mostra os totais inicial e final, cliques, tempo e pico de filas com página pendente.
 
 ## Diagnóstico único
 

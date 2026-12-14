@@ -259,6 +259,74 @@ async function run(browser){
  });
  const pos=(p,n)=>p.locator('.sr-position').filter({hasText:n+' de 2'}).waitFor();
  const panel=p=>p.locator('#sphubs-carteira-v02');
+ async function loadQueues(p,scenario){
+  await p.click('.crm360-occ-close');
+  if(await panel(p).getByText('Abrir',{exact:true}).isVisible())await panel(p).getByText('Abrir',{exact:true}).click();
+  await panel(p).getByText('Carteira',{exact:true}).click();
+  await p.evaluate(scenario=>{
+   const board=document.querySelector('#crm360-kanban-board');
+   window.logPages=[];window.double=false;
+   const full=scenario==='647';
+   let sequence=10000;
+   const add=(target,count)=>target.insertAdjacentHTML('afterbegin',Array.from({length:count},()=>'<div class="crm360-card crm360-kanban-card" data-opportunity-id="'+(++sequence)+'">Item</div>').join(''));
+   if(full)add(board,104);
+   for(const i of [1,2,3]){
+    const col=document.createElement('div');
+    col.className='crm360-kanban-column';
+    col.innerHTML='<div class="crm360-kanban-load-more-wrap"><button type="button" class="crm360-kanban-load-more" data-stage-id="'+i+'">Carregar mais</button></div>';
+    board.append(col);
+    let loading=false,n=0;
+    col.onclick=e=>{
+     if(loading){double=true;return;}
+     loading=true;n++;
+     logPages.push('start'+i);
+     if(i===1)col.setAttribute('aria-busy','true');
+     if(i===2)e.target.replaceWith(e.target.cloneNode(true));
+     if(i===3&&scenario==='filter'){board.querySelector('.crm360-card').remove();return;}
+     setTimeout(()=>{
+      const key=scenario==='duplicate'?'22':String(100*i+n);
+      const b=col.querySelector('button');
+      if(full)add(col,i===1&&n===4?40:50);
+      else col.insertAdjacentHTML('afterbegin','<div class="crm360-card crm360-kanban-card" data-opportunity-id="'+key+'">Item '+key+'</div>');
+      col.removeAttribute('aria-busy');loading=false;
+      if(full?n===(i===3?3:4):n===2||i===1)b.remove();
+      logPages.push('end'+i);
+     },full?100*i:i===1?1250:120);
+    };
+   }
+  },scenario);
+  await panel(p).getByText('Carregar carteira completa',{exact:true}).click();
+ }
+ await test('Carteira paralela avança filas rápidas antes da lenta sem repetir páginas',async p=>{
+  await loadQueues(p,'ok');
+  await panel(p).getByText(/Carregamento concluído: 8 cards/).waitFor({timeout:7500});
+  const [log,dup]=await p.evaluate(()=>[logPages,double]);
+  assert.equal(dup,false);
+  assert.deepEqual(log.slice(0,3),['start1','start2','start3']);
+  assert.ok(log.lastIndexOf('start2')<log.indexOf('end1'));
+  const d=await downloadDiag(p);
+  assert.equal(d.lastLoad.peakParallel,3);assert.equal(d.lastLoad.clicks,5);
+  assert.equal(d.lastLoad.loaded,8);assert.equal(d.lastLoad.completed,true);
+  console.log('Carteira simulada',d.lastLoad);
+  await noWrite(p);
+ },'2');
+ await test('Carteira paralela carrega de 107 a 647 cards em 11 páginas',async p=>{
+  await loadQueues(p,'647');
+  await panel(p).getByText(/Carregamento concluído: 647 cards/).waitFor({timeout:15000});
+  const d=await downloadDiag(p);
+  assert.equal(d.lastLoad.clicks,11);assert.equal(d.lastLoad.initial,107);
+  assert.equal(d.lastLoad.loaded,647);assert.equal(d.board.cards,647);
+  assert.equal(d.lastLoad.peakParallel,3);assert.equal(d.lastLoad.completed,true);
+  assert.equal(await p.evaluate(()=>double),false);
+  console.log('Carteira 647',d.lastLoad);
+  await noWrite(p);
+ },'2');
+ for(const mode of ['duplicate','filter'])await test('Carteira paralela interrompe com '+mode,async p=>{
+  await loadQueues(p,mode);
+  await panel(p).getByText(mode==='filter'?/Carregamento interrompido.*desapareceram/:/Carregamento interrompido.*ID único/).waitFor();
+  assert.equal((await downloadDiag(p)).lastLoad.completed,false);
+  await noWrite(p);
+ });
  async function analyze(p,read=true){
   await p.click('.crm360-occ-close');
   await p.evaluate(()=>{

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         SPHubs - Gerenciador de Carteira
 // @namespace    caio-sp-segmed
-// @version      0.8.2.4
+// @version      0.8.2.5
 // @description  Atendimento por card com retomada de marcados, preservação do retorno, rascunhos e conferência financeira
 // @match        https://app.crmsphubs.com.br/admin/*
 // @run-at       document-idle
@@ -12,6 +12,7 @@
 // ==/UserScript==
 (() => {
 'use strict';
+// 0.8.2.5: Paginação paralela por fila do Kanban.
 // 0.8.2.4: Diagnóstico único com operações recentes e cartões anônimos.
 // 0.8.2.3: Avisos de agenda por evento e fechamento rápido.
 // 0.8.2.2: Atualiza a Central se o responsável já mudou no servidor.
@@ -449,7 +450,7 @@ const el=(tag,text,parent,cls)=>{const e=document.createElement(tag);if(text!==u
 let rescheduleActive=false;
 const root=el('div',undefined,document.body);root.id='sphubs-carteira-v02';root.style.cssText='position:fixed;right:12px;bottom:12px;z-index:2147483600;font:13px/1.4 Arial,sans-serif;color:#e5edf7';
 const sh=root.attachShadow({mode:'open'});el('style',`*{box-sizing:border-box}button,input,select,textarea{font:inherit;color:#e5edf7;background:#19283b;border:1px solid #52627b;border-radius:6px;padding:7px}button{cursor:pointer;background:#304760}button:hover{background:#405c78}button:disabled{opacity:.45;cursor:default}h3,h4,p{margin:0}label{display:block;font-size:12px;color:#bacce2}input,select,textarea{width:100%;min-width:0}input[type=checkbox]{width:auto}textarea{resize:vertical} [hidden]{display:none!important}.panel{background:#142132;border:1px solid #52627b;border-radius:10px;padding:12px;width:min(490px,calc(100vw - 24px));max-height:85vh;max-height:min(85dvh,calc(100dvh - 24px));display:flex;flex-direction:column;overflow:hidden;box-shadow:0 6px 25px #0007}.row{display:flex;gap:6px;align-items:center;flex-wrap:wrap}.row>*{flex:1;min-width:0}.muted{color:#b7c7db;font-size:12px}.section{border:1px solid #40516a;border-radius:7px;padding:9px;display:grid;gap:7px}table{width:100%;border-collapse:collapse;font-size:12px}td,th{padding:5px;text-align:left;border-bottom:1px solid #40516a;overflow-wrap:anywhere}th{position:sticky;top:0;background:#22354c}td button{padding:4px 6px} .warn{color:#fcd28a} .good{color:#a7e7b7}`,sh);
-const panel=el('section',undefined,sh,'panel'),head=el('div',undefined,panel,'row');el('h3','SPHubs · Carteira v0.8.2.4',head);head.style.flexShrink='0';const side=el('button','Mover',head);side.type='button';side.style.flex='0 0 auto';side.title='Mover painel para o outro lado';side.onclick=()=>{const left=root.style.left==='12px';root.style.left=left?'auto':'12px';root.style.right=left?'12px':'auto';};const toggle=el('button','Abrir',head);toggle.type='button';toggle.style.flex='0 0 auto';
+const panel=el('section',undefined,sh,'panel'),head=el('div',undefined,panel,'row');el('h3','SPHubs · Carteira v0.8.2.5',head);head.style.flexShrink='0';const side=el('button','Mover',head);side.type='button';side.style.flex='0 0 auto';side.title='Mover painel para o outro lado';side.onclick=()=>{const left=root.style.left==='12px';root.style.left=left?'auto':'12px';root.style.right=left?'12px':'auto';};const toggle=el('button','Abrir',head);toggle.type='button';toggle.style.flex='0 0 auto';
 healthBanner=el('div','',panel,'warn');panel.insertBefore(healthBanner,head.nextSibling);
 healthBanner.style.cssText='padding:6px 10px;background:#fff1cc;color:#603900;font-size:12px';
 showHealth(storageFault);
@@ -510,7 +511,7 @@ const candidates=all('.crm360-card.crm360-kanban-card',board).filter(visible);co
 for(const c of candidates){const sig=all('.crm360-card-task-signal',c),a=one('a.crm360-card-title.crm360-kanban-card-title',c);const ids=[...new Set([c.getAttribute('data-opportunity-id'),...sig.map(x=>x.getAttribute('data-opportunity-id')),a?.getAttribute('data-crm360-open-opportunity')].map(id).filter(Boolean))];if(ids.length!==1){unknownIds++;continue;}const k=ids[0];if(map.has(k)){dup.add(k);continue;}const stage=c.closest('[id^="crm360-stage-"]');map.set(k,{id:k,name:norm(a?.textContent)||'Nome não identificado',stage:stage?.id?.match(/^crm360-stage-(\d+)$/)?.[1]||'?',state:classify(sig.length===1?sig[0]:null)});}
 rows=[...map.values()].filter(x=>!dup.has(x.id));for(const k of selection)if(!rows.some(r=>r.id===k&&planEligible(r))){selection.delete(k);invalidatePlan();}if(chosen&&!rows.some(x=>x.id===chosen)){chosen='';detail.hidden=true;}render();say(`${pid==='1'?'Comercial':'Renovações'}: ${rows.length} cards lidos. ${unknownIds} sem ID seguro; ${dup.size} IDs duplicados excluídos. ${all('button.crm360-kanban-load-more',board).filter(visible).length} botões Carregar mais.`);}
 function eligibleRows(){return rows.filter(r=>(scanScope.value==='all'||['overdue','none'].includes(r.state))&&!observations.has(reviewKey(r)));}
-function updateProgress(){if(loadingBoard&&lastLoad){bar.removeAttribute('value');progress.textContent=`Carregando carteira · ${lastLoad.loaded} cards · ${lastLoad.clicks} páginas solicitadas · ${Math.floor((Date.now()-scanStarted)/1000)} s${pauseScan?' · pausa solicitada':''}`;return;}if(!lastScan)return;const elapsed=Math.max(0,(Date.now()-scanStarted)/1000);const active=Math.max(0,elapsed-(pausedTotal+(pausedAt?Date.now()-pausedAt:0))/1000);const speed=active>0?lastScan.read*60/active:0;bar.max=Math.max(1,lastScan.requested);bar.value=lastScan.read;progress.textContent=`${lastScan.read}/${lastScan.requested} · ${Math.floor(elapsed/60)}m ${Math.floor(elapsed%60)}s · ${speed.toFixed(1)} cards/min (sem pausa voluntária)${pauseScan?' · pausa solicitada':''}`;}
+function updateProgress(){if(loadingBoard&&lastLoad){bar.removeAttribute('value');progress.textContent=`Carregando carteira · ${lastLoad.loaded} cards · ${lastLoad.clicks} páginas solicitadas · ${lastLoad.inFlight||0} fila(s) aguardando · ${Math.floor((Date.now()-scanStarted)/1000)} s${pauseScan?' · pausa solicitada':''}`;return;}if(!lastScan)return;const elapsed=Math.max(0,(Date.now()-scanStarted)/1000);const active=Math.max(0,elapsed-(pausedTotal+(pausedAt?Date.now()-pausedAt:0))/1000);const speed=active>0?lastScan.read*60/active:0;bar.max=Math.max(1,lastScan.requested);bar.value=lastScan.read;progress.textContent=`${lastScan.read}/${lastScan.requested} · ${Math.floor(elapsed/60)}m ${Math.floor(elapsed%60)}s · ${speed.toFixed(1)} cards/min (sem pausa voluntária)${pauseScan?' · pausa solicitada':''}`;}
 function filteredRows(){const p=profiles[pid];const q=fold(search.value),f=filter.value;return rows.filter(r=>{const x=rowData(r);return (ownerFilter.value==='all'||(observations.get(reviewKey(r))?.owner||hintOwner(pid,r.id)||x.owner)===ownerFilter.value)&&(!q||fold(r.name).includes(q)||r.id.includes(q))&&(f==='all'||f==='pending'&&['overdue','none'].includes(r.state)||f===r.state||f==='mine'&&x.owner==='mine'||['candidate','review','protected'].includes(f)&&p&&evaluate(x,p)===f||f==='priority'&&p&&priority(x,p));});}
 function render(){refreshExecutionUI();renderPlan();list.replaceChildren();queueInfo.textContent=`${eligibleRows().length} cards carregados ainda não lidos no escopo escolhido. Filtros da lista abaixo não alteram a fila.`;const p=profiles[pid];const counts={overdue:0,none:0,ok:0,unknown:0};for(const r of rows)counts[r.state]++;const n=p?rows.filter(r=>evaluate(rowData(r),p)==='candidate').length:0;count.textContent=`${rows.length} cards · ${counts.overdue} vencidos · ${counts.none} sem compromisso · ${counts.ok} válidos · ${counts.unknown} não validados · ${n} candidatos revisados · ${rows.filter(r=>observations.has(reviewKey(r))).length} lidos automaticamente`;
 const found=filteredRows();
@@ -1138,19 +1139,60 @@ async function loadFullBoard(){
   scanning=true;loadingBoard=true;stopScan=false;pauseScan=false;pausedAt=0;pausedTotal=0;scanStarted=begun;popupAllowed=autoPopup.checked;popupLimit=+popupCap.value;popupClosed=0;lastScan={requested:1,read:0,manualPauses:0,manualResumes:0};scanContext='Carregamento da carteira';
   const controls=all('input,select,textarea',body),was=controls.map(e=>e.disabled);controls.forEach(e=>{e.disabled=true;});loadAllBtn.disabled=true;
   function context(){assertScan();if(paginationBoard()!==board||drawer()||hasOtherModal())throw Error('Kanban ou janela mudou; carregamento interrompido.');const now=paginationSnapshot(board);if([...expected].some(k=>!now.has(k)))throw Error('Cards desapareceram (filtro ou atualização da carteira). Releia o Kanban.');lastLoad.loaded=now.size;lastLoad.remainingButtons=paginationButtons(board).length;return now;}
-  let summary='';
+  const pending=new Map(),stages=new Map();
+  const globalBusy=()=>board.matches('[aria-busy="true"]')||all('[aria-busy="true"]',board).some(e=>!e.closest('.crm360-kanban-column')&&alertVisible(e));
+  let summary='',endSince=0,lastProgress=performance.now();
+  lastLoad.peakParallel=0;
   try{
    while(true){
-    const nextPage=await until(()=>{const now=context();if(busyInside(board))return null;const buttons=paginationButtons(board);if(!buttons.length)return {key:'end:'+now.size,value:{end:true,now}};const ready=buttons.find(canClickLoad);if(!ready)return null;const control=loadControl(ready,board);return {key:ready,value:{button:ready,...control,now}};},'botão Carregar mais ou fim da paginação',1200);
-    expected=nextPage.now;
-    if(nextPage.end){lastLoad.completed=true;summary=`Carregamento concluído: ${expected.size} cards no filtro atual. Nenhum botão Carregar mais visível.`;break;}
-    if(lastLoad.clicks>=LOAD_LIMIT)throw Error('Limite de páginas atingido. Clique em Carregar carteira novamente para continuar.');
-    const {button,column,stage}=nextPage;const baseline=paginationSnapshot(column),wholeBefore=expected;
-    assertScan();context();if(!canClickLoad(button)||loadControl(button,board).column!==column)continue;
-    button.click();lastLoad.clicks++;updateProgress();
-    // One click per observed page. A disabled/recreated button or timeout alone is not proof of progress.
-    const after=await until(()=>{const now=context();if(!column.isConnected||!board.contains(column))throw Error('Coluna mudou durante o carregamento. Releia o Kanban.');const local=paginationSnapshot(column);if([...baseline].some(k=>!local.has(k)))throw Error('A coluna foi substituída ou filtrada.');if(busyInside(board)||busyInside(column))return null;const buttons=paginationButtons(board).filter(b=>id(b.getAttribute('data-stage-id'))===stage);const grew=local.size>baseline.size&&now.size>wholeBefore.size;if(buttons.length>1)throw Error('Paginação ambígua na etapa.');if(!grew)return null;if(buttons.length&&!canClickLoad(buttons[0]))return null;return {key:local.size+':'+now.size+':'+buttons.length,value:now};},'novos cards da etapa '+stage+' (sem repetir clique)',1200);
-    expected=after;
+    const gateStart=performance.now();
+    await scanGate();
+    lastProgress+=performance.now()-gateStart;
+    const now=context(),time=performance.now();
+    if(now.size!==expected.size){endSince=0;lastProgress=time;}
+    expected=now;
+    const buttons=paginationButtons(board),byStage=new Map(),columns=new Set();
+    for(const button of buttons){
+     const {stage,column}=loadControl(button,board);
+     if(columns.has(column)||stages.has(stage)&&stages.get(stage)!==column)throw Error('Fila de paginação ambígua ou substituída.');
+     columns.add(column);stages.set(stage,column);byStage.set(stage,{button,column});
+    }
+    const blocked=globalBusy();
+    // O crescimento de uma coluna nunca libera o próximo clique de outra.
+    for(const [stage,job] of pending){
+     const {column,baseline}=job;
+     if(!board.contains(column))throw Error('Coluna mudou durante o carregamento. Releia o Kanban.');
+     const local=paginationSnapshot(column);
+     if([...baseline].some(k=>!local.has(k)))throw Error('A coluna foi substituída ou filtrada.');
+     const next=byStage.get(stage);
+     if(blocked||busyInside(column)||local.size<=baseline.size||now.size<=job.total||next&&!canClickLoad(next.button)){
+      job.stable=0;continue;
+     }
+     if(job.size!==local.size||!job.stable){job.size=local.size;job.stable=time;continue;}
+     if(time-job.stable>=100){pending.delete(stage);lastProgress=time;}
+    }
+    if(!buttons.length&&!pending.size&&!busyInside(board)){
+     if(!endSince)endSince=time;
+     if(time-endSince>=600){
+      lastLoad.completed=true;summary=`Carregamento concluído: ${now.size} cards no filtro atual. Nenhum botão Carregar mais visível.`;break;
+     }
+    }else endSince=0;
+    if(time-lastProgress>45000)throw Error('Sem novos cards há 45 s. Confira o Kanban antes de retomar.');
+    if(!blocked)for(const [stage,{button,column}] of byStage){
+     if(pending.has(stage)||!canClickLoad(button)||busyInside(column)||[...pending.values()].some(j=>j.column===column))continue;
+     if(lastLoad.clicks>=LOAD_LIMIT)throw Error('Limite de páginas atingido. Clique em Carregar carteira novamente para continuar.');
+     assertScan();
+     if(pauseScan||alertDialogs().length||globalBusy())break;
+     if(!board.contains(button)||loadControl(button,board).column!==column||id(button.dataset.stageId)!==stage)continue;
+     const before=context();
+     if(!canClickLoad(button))continue;
+     expected=before;
+     pending.set(stage,{column,baseline:paginationSnapshot(column),total:before.size,stable:0});
+     button.click();lastLoad.clicks++;lastProgress=performance.now();
+     lastLoad.peakParallel=Math.max(lastLoad.peakParallel,pending.size);
+    }
+    lastLoad.inFlight=pending.size;
+    await domSettle(140);
    }
   }catch(e){lastLoad.stopReason=e.message;summary='Carregamento interrompido: '+e.message;}
   finally{lastLoad.elapsedSeconds=Math.round((Date.now()-begun)/1000);lastLoad.popupTemporaryCloses=popupClosed;lastLoad.manualPauses=lastScan.manualPauses;lastLoad.manualResumes=lastScan.manualResumes;lastScan=beforeScan;loadingBoard=false;scanning=false;stopScan=false;pauseScan=false;pausedAt=0;popupAllowed=false;scanContext='';controls.forEach((e,i)=>{e.disabled=was[i];});loadAllBtn.disabled=false;bar.max=1;bar.value=lastLoad.completed?1:0;progress.textContent=`Carteira: ${lastLoad.loaded} cards · ${lastLoad.clicks} páginas · ${lastLoad.completed?'concluído':'interrompido'}`;if(activePipeline()===start&&!drawer()){try{scan();}catch(e){summary+=' · Releia o Kanban: '+e.message;}}if(activePipeline()===start)dayRender();say(summary);}
@@ -1214,7 +1256,7 @@ function exportReport(){
  }
  for(const l of recentRuns(p))include(l,l.source==='agenda'?'agenda':'san');
  include(currentSanLog(),'san');include(journal,'agenda');
- const data={format:'sphubs-diagnostico',version:'0.8.2.4',pipelineId:p,generatedAt:new Date().toISOString(),
+ const data={format:'sphubs-diagnostico',version:'0.8.2.5',pipelineId:p,generatedAt:new Date().toISOString(),
   health:{jquery:typeof window.jQuery==='function',webLocks:!!navigator.locks?.request,board:!!one('#crm360-kanban-board'),storageFault:!!storageFault},
   silentMode:{enabled:silentModule.enabled,manualCloseRequests:silentModule.clicks-silentModule.snoozes,manualSnoozeRequests:silentModule.snoozes,...silentModule.metrics}};
  if(pid===p&&rows.length){
@@ -1224,7 +1266,7 @@ function exportReport(){
   const scan=safeFields(lastScan,'requested read manualPauses manualResumes popupTemporaryCloses verificationReopens elapsedSeconds');
   if(Object.keys(scan).length)data.lastScan=scan;
  }
- if(lastLoad?.pipelineId===p)data.lastLoad=safeFields(lastLoad,'clicks initial final elapsedSeconds');
+ if(lastLoad?.pipelineId===p)data.lastLoad=safeFields(lastLoad,'clicks initial loaded elapsedSeconds completed peakParallel remainingButtons');
  if(runs.size)data.operations=[...runs.values()];
  const attempts=read(sessionStorage,QUICK_ATTEMPT_KEY).entries;
  if(Array.isArray(attempts)){
@@ -1238,7 +1280,7 @@ function exportReport(){
  const captures=diagRecords.filter(c=>c.pipelineId===p);
  if(captures.length)data.captures=captures.map(c=>({...safeFields(c,'kind at drawerOpen ownerCategory'),controls:c.controls,menus:c.menus}));
  const url=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}));
- const a=el('a',undefined,document.body);a.href=url;a.download='SPHubs_DIAGNOSTICO_v0.8.2.4_funil_'+p+'.json';
+ const a=el('a',undefined,document.body);a.href=url;a.download='SPHubs_DIAGNOSTICO_v0.8.2.5_funil_'+p+'.json';
  a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
  say('Diagnóstico único do funil baixado. Não inclui nomes, mensagens ou IDs reais.');
 }
@@ -1259,7 +1301,7 @@ const intro=body.firstElementChild;intro.remove();
 for(const [k,label] of names){const b=el('button',label,nav);b.type='button';b.setAttribute('aria-selected','false');b.onclick=()=>showTab(k);tabs[k]=b;views[k]=el('div',undefined,body,'tabView');}
 const wallet=views.wallet, agenda=views.agenda, scanView=views.scan, reviewView=views.review, config=views.settings;
 el('h4','1. Selecione as oportunidades',wallet);wallet.append(count);
-const loadAllBtn=btn(wallet,'Carregar carteira completa',loadFullBoard);loadAllBtn.classList.add('primary');el('p','Carrega as páginas do funil atual e lê o Kanban ao terminar. Respeita os filtros do CRM; se aparecer um aviso, feche-o ou autorize nas opções avançadas de Avisos do CRM. Nenhum compromisso é alterado.',wallet,'muted');
+const loadAllBtn=btn(wallet,'Carregar carteira completa',loadFullBoard);loadAllBtn.classList.add('primary');el('p','Carrega filas em paralelo, uma página por vez em cada fila, e lê o Kanban ao terminar. Respeita os filtros do CRM; se aparecer um aviso, feche-o ou autorize nas opções avançadas de Avisos do CRM. Nenhum compromisso é alterado.',wallet,'muted');
 const boardBox=el('div',undefined,wallet,'section');el('h4','Seleção direta no Kanban',boardBox);const boardStatus=el('p','0 marcados',boardBox,'counter');const boardToggle=btn(boardBox,'Ativar seleção no Kanban',()=>{if(boardMode){boardMode=false;syncBoardMarks();say('Modo de seleção desativado. Marcações mantidas nesta aba.');return;}ensureBoardIdle();scan();if(!DEFAULTS[pid])throw Error('Abra o Kanban primeiro.');boardMode=true;boardPid=pid;syncBoardMarks();say('Marque as caixas nos cards do próprio CRM.');});boardToggle.classList.add('primary');
 const boardTools=el('div',undefined,boardBox,'row');const boardAttend=btn(boardTools,'Atender marcados',startMarked);boardAttend.classList.add('primary');
 const boardContinue=btn(boardTools,'Continuar',()=>resumeMarked('resume'));
