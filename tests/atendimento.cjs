@@ -71,7 +71,7 @@ async function run(browser){
   assert.equal(obj.captures.length,1);
   await noWrite(p);
  },'2');
- for(const claim of [false,true,'desatualizado','rascunho','divergente','timeout'])await test((claim?'Assumir e sincronizar '+claim+' · ':'')+'Tag sem resposta AJAX confirma IDs pelo servidor sem reabrir',async p=>{
+ for(const claim of [false,true,'desatualizado','rascunho','divergente','timeout','recuperado'])await test((claim?'Assumir e sincronizar '+claim+' · ':'')+'Tag sem resposta AJAX confirma IDs pelo servidor sem reabrir',async p=>{
   p.on('dialog',d=>d.accept());
   await p.evaluate(()=>{
    window.tagsSalvas=[];window.tagClicks=0;
@@ -98,6 +98,13 @@ async function run(browser){
      $('.crm360-opportunity-center').append(controls);
     },200);
    };
+   if(mode==='recuperado'){
+    const old=window.fetch;let failed=false;
+    window.fetch=async(...args)=>{
+     if(!failed){failed=true;throw new DOMException('timeout','AbortError');}
+     return old(...args);
+    };
+   }
    if(mode==='timeout')window.fetch=async()=>{throw new DOMException('timeout','AbortError');};
    if(mode==='divergente'){
     const get=window.fetch;
@@ -115,13 +122,27 @@ async function run(browser){
     e.preventDefault();window.saves=(window.saves||0)+1;
     crm360CenterState.saving=true;
     setTimeout(()=>{
-     if(mode===true)crm360CenterState.bootstrap.opportunity.owner_id=137;
+     if(mode===true||mode==='recuperado')crm360CenterState.bootstrap.opportunity.owner_id=137;
      if(mode==='rascunho')$('#crm360-occ-body').val('Preservar');
      label.text('Responsável pela oportunidade: Caio Nunes Amelotti');
      crm360CenterState.saving=false;
     },350);
    });
   },claim);
+  if(claim==='recuperado'){
+   await p.evaluate(()=>{
+    const x={status:429,getResponseHeader:()=> '120'};
+    jQuery(document).trigger('ajaxSend',[x,{url:'/admin/crm_kanban360/opportunity_center/load/22',type:'GET'}]);
+    jQuery(document).trigger('ajaxComplete',[x]);
+   });
+   await p.getByText('Assumir card',{exact:true}).click();
+   const blocked=p.locator('.sphubs-claim-status').filter({hasText:'Proteção ativa · CRM · HTTP 429'});
+   await blocked.waitFor();
+   assert.equal(await p.evaluate(()=>window.saves||0),0);
+   await p.evaluate(()=>{const now=Date.now;Date.now=()=>now()+181000;});
+   await blocked.waitFor({state:'hidden'});
+   assert.equal(await p.evaluate(()=>window.saves||0),0);
+  }
   await p.getByText(claim?'Assumir card':'Corrigir minha tag',{exact:true}).click();
   if(['divergente','rascunho','timeout'].includes(claim)){
    await p.locator('.sphubs-claim-status').filter({hasText:'Pendência deste card'}).waitFor({timeout:18000});
@@ -139,6 +160,7 @@ async function run(browser){
   }
   await p.locator('.sphubs-claim-status').filter({hasText:'conferidos'}).waitFor({timeout:18000});
   assert.deepEqual(await p.evaluate(()=>[abertos,tagClicks,consultas,window.saves||0]),[['22'],1,claim==='desatualizado'?4:claim?3:2,claim?1:0]);
+  if(claim==='recuperado')assert.equal((await downloadDiag(p)).traffic.proofRetries,1);
   if(claim)assert.equal(await p.evaluate(()=>reloads),claim==='desatualizado'?1:0);
  },'2');
  await test('Servidor divergente bloqueia duplicação e não contabiliza',async p=>{
@@ -154,6 +176,17 @@ async function run(browser){
   await panel.getByText('Nenhuma pendência de execução.',{exact:true}).waitFor();
   assert.deepEqual(await p.evaluate(()=>[abertos,gravados.length,consultas]),[['22'],1,4]);
   assert.equal(await p.innerText('.sr-count'),'1 card atendido hoje');
+ });
+ await test('Confirmação recuperada após 502 não repete o atendimento',async p=>{
+  await p.evaluate(()=>{
+   const old=window.fetch;
+   window.gets=0;
+   window.fetch=async(...args)=>++gets===1?new Response('',{status:502}):old(...args);
+  });
+  await p.click('[data-result=sem_resposta]');await p.click('.sr-go');
+  await p.locator('.sr-position').filter({hasText:'2 de 2'}).waitFor({timeout:20000});
+  assert.deepEqual(await p.evaluate(()=>[gravados.length,gets,consultas]),[1,2,1]);
+  assert.equal((await downloadDiag(p)).traffic.proofRetries,1);
  });
  await test('Resposta lenta aguarda o CRM e confirma um único atendimento',async p=>{
   await p.evaluate(()=>{
@@ -841,7 +874,12 @@ async function run(browser){
   await setSilence(p,'snooze');await p.waitForFunction(()=>acoes.length);
   await p.waitForTimeout(1200);
   assert.deepEqual(await p.evaluate(()=>acoes),['Adiar 1 hora']);
-  assert.equal((await downloadDiag(p)).traffic.state,'Instabilidade');
+  const diag=await downloadDiag(p);
+  assert.equal(diag.traffic.state,'Atenção');
+  assert.deepEqual(diag.traffic.holds.map(x=>x.scope),['alerts']);
+  await p.evaluate(()=>document.querySelector('#crm360-overdue-commitment-dialog').remove());
+  await p.click('[data-result=sem_resposta]');await p.click('.sr-go');
+  await pos(p,2);assert.equal(await p.evaluate(()=>gravados.length),1);
  });
  await test('Proteção HTTP evita segundo clique no mesmo compromisso recriado',async p=>{
   await aviso(p,false,true);
@@ -868,7 +906,7 @@ async function run(browser){
    });
   }
   await signal();assert.equal((await downloadDiag(p)).traffic.state,'Atenção');
-  await signal();assert.equal((await downloadDiag(p)).traffic.state,'Instabilidade');
+  await signal();assert.deepEqual((await downloadDiag(p)).traffic.holds.map(x=>[x.scope,x.reason]),[['native','HTTP 502']]);
   await noWrite(p);
  });
  await test('Proteção HTTP 429 mantém progresso e respeita Retry-After',async p=>{

@@ -1,12 +1,16 @@
-# SPHubs 0.8.2.6 · Atendimento no card
+# SPHubs 0.8.2.7 · Atendimento no card
 
 ## Proteção do CRM
 
 A barra **CRM** indica o estado e conta as consultas diretas do gerenciador nesta aba. Cliques nativos podem gerar outras requisições. O diagnóstico único inclui contadores de leitura, falhas detectadas, respostas 429, históricos reutilizados e cliques em avisos.
 
 - **Normal** — uma consulta direta por vez entre abas do mesmo perfil e origem, com intervalo mínimo de 125 ms entre inícios. Até duas filas de paginação pendentes e pelo menos 250 ms entre cliques.
-- **Atenção** — após uma consulta de 2 segundos ou mais ou uma falha, o intervalo de leitura sobe para 1 segundo. O carregamento pede uma página por vez, com intervalo mínimo de 1,5 segundo.
-- **Instabilidade** — uma resposta 429 ou 503, erro de sessão, erro HTTP visível no aviso ou duas falhas detectadas em 60 segundos suspendem novas consultas e cliques automáticos protegidos por pelo menos um minuto. O gerenciador respeita o prazo maior informado em Retry-After. Requisições já iniciadas podem terminar. O ritmo volta gradualmente.
+- **Atenção** — o ritmo diminui na rotina afetada por lentidão ou falha. Um erro HTTP no aviso pausa o tratamento automático de avisos. Feche a notificação manualmente se estiver cobrindo o card. Duas falhas em um minuto na mesma rotina ou HTTP 503 sem prazo do servidor podem pausar essa rotina. O painel indica motivo e tempo restante.
+- **Instabilidade** — HTTP 429, problemas de autenticação ou permissão (401, 403, 419) e respostas de erro com Retry-After suspendem as operações protegidas em todas as abas do mesmo perfil e origem por pelo menos 60 segundos. O gerenciador respeita prazos maiores. Quando a pausa termina, o gerenciador remove a mensagem de bloqueio inicial. A operação individual exige um novo clique.
+
+Se a consulta de confirmação de responsável, tag ou retorno falhar por tempo esgotado, erro de rede ou HTTP 500, 502 ou 504, o gerenciador pode consultar o mesmo card mais uma vez. A nova consulta usa GET e mantém as verificações de identidade e conteúdo. A gravação nunca é repetida automaticamente. Se o resultado continuar incerto, confira o card e a aba **Pendências** antes de prosseguir.
+
+O diagnóstico mostra as pausas em `traffic.holds`, os erros recentes em `traffic.recentErrors` e as novas tentativas de consulta em `traffic.proofRetries`.
 
 Mantenha a aba aberta. Para continuar uma leitura interrompida após a espera, use **Meu dia → Google Drive → Retomar leitura**. Confira pendências de gravação antes de repetir qualquer ação. O modo silencioso prefere adiar por uma hora e protege contra avisos recriados pelo identificador ou, quando ausente, pelo texto na mesma aba por um minuto. Avisos indistinguíveis podem exigir intervenção manual.
 
