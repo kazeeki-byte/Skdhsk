@@ -1,8 +1,9 @@
-SPHubs 0.8.0.3 | Ativar a base pessoal
+SPHubs 0.8.0.4 | Ativar a base pessoal
 
 A planilha está pronta. Falta associar o conector à sua conta e instalar o gerenciador no navegador que usa o CRM. Faça a primeira sincronização com um filtro pequeno. Não use conta ou navegador compartilhado.
 
-Se já implantou o conector da versão 0.8.0.0, vá direto ao passo 2. O código do Google permanece igual.
+Atualização de versões anteriores
+Substitua o código anterior por Conector.gs na mesma planilha e salve. Se Cards ainda tiver registros duplicados, execute repararBase uma vez pelo editor e confirme. A função cria cópias das abas Cards e Documentos antes de alterar os dados. Se a base já foi reparada, pule essa etapa. Depois vá em Implantar → Gerenciar implantações → Editar (lápis) → Nova versão → Implantar. Mantenha o acesso Somente eu. Usando a mesma implantação o endereço permanece igual. Continue no passo 2.
 
 Renovações · O motivo na coluna O de Cards indica Virgem quando não há tag detectada e a agenda confirma ausência de compromisso. O responsável relativo na coluna G continua refletindo o CRM. Refaça a leitura para classificar os cards antigos. Confira no CRM se há contatos anteriores antes da abordagem.
 
@@ -22,15 +23,15 @@ Renovações · O motivo na coluna O de Cards indica Virgem quando não há tag 
 • Em Carteira, carregue as páginas desejadas. Em Meu dia → Google Drive · sincronização, clique em Ler localmente. Você pode abrir cards e receber avisos durante a leitura. Mantenha a aba aberta no mesmo funil e no mesmo dia. Recarregar ou fechar a aba apaga o progresso. Se a rede falhar, use Retomar leitura.
 • Ao terminar, use Baixar JSON para guardar uma cópia privada. Enviar leitura pronta usa o mesmo lote. Confira os totais e confirme na janela do Google. Confira a operação em Leituras. O lote é liberado após confirmação de recebimento.
 • O lote usa os IDs, validades visíveis, resultados e preferências do início da leitura. O servidor é consultado ao longo da coleta. Alterações posteriores podem ficar para o próximo lote. Confira os dados atuais no CRM antes do atendimento.
-• Sincronizar com Drive inicia uma coleta nova com envio direto. Se a janela do Google ficar aguardando o CRM, use a transferência por arquivo após concluir a leitura local.
-• Atualizar alterações relê os cards carregados e grava as diferenças. A data em Cards indica a última gravação do card. Leituras mostra cada lote. Cards ausentes do filtro permanecem na base. Os documentos são mantidos por versão de vencimento. O número de documentos no painel inclui registros anteriores.
+• Enviar leitura pronta reutiliza o lote local. Se a janela do Google ficar aguardando o CRM, use a transferência por arquivo após concluir a leitura local.
+• Opções de leitura → Nova leitura de alterações relê os cards carregados e grava as diferenças. A data em Cards indica a última gravação do card. Leituras mostra cada lote. Cards ausentes do filtro permanecem na base. Os documentos são mantidos por versão de vencimento. O número de documentos no painel inclui registros anteriores.
 • Carregar do Drive lê a fila salva, preferências e a distribuição de vagas em Regras. A lista é uma referência e pode estar desatualizada. Antes do contato, carregue o card no CRM e use Analisar renovações para conferir o histórico. O conector não assume cards, envia mensagens nem altera o CRM.
 • O envio requer sua ação. Os resultados confirmados após ativar o registro ficam na fila local até o retorno da planilha. Não limpe os dados do navegador antes de sincronizar. Sincronize cada funil separadamente. A opção de registro também habilita sincronizar Deixar para depois e Voltar à fila.
 • Se não houver confirmação, confira Leituras antes de repetir. A mesma chave de evento não gera novo contato. As abas de dados são mantidas pelo conector. Use visualizações de filtro em vez de ordenar colunas isoladas. Preserve os títulos e a ordem das colunas originais.
 
 4. Se o navegador bloquear a comunicação entre abas
-• Em Transferir por arquivo, escolha Exportar leitura para o Google. Abra diretamente sua URL /exec na conta proprietária. Selecione o JSON gerado pelo gerenciador e confirme. Salve o retorno e importe-o no campo de arquivo da mesma seção do gerenciador. Para só consultar, use Baixar base no conector.
-• Esses arquivos contêm IDs internos. Mantenha-os privados. Não use o antigo Exportar resumo para esta finalidade.
+• Escolha Baixar JSON para o Google e use somente o arquivo SPHubs-GOOGLE-*.json. Abra diretamente sua URL /exec na conta proprietária. Selecione o JSON gerado pelo gerenciador e confirme. Salve o retorno e importe-o em Importar retorno do Google no gerenciador. Para só consultar, use Baixar base no conector.
+• Esses arquivos contêm IDs internos. Mantenha-os privados. Não use Resumo para diagnóstico para esta finalidade.
 
 5. Interprete os indicadores
 • Analise inicia com os últimos 30 dias. Para consultar outro período, substitua as datas B2 e C2. Ganhos ÷ (ganhos + perdas) mede os fechamentos observados, não a conversão de toda a carteira.

@@ -1,4 +1,4 @@
-// SPHubs 0.8.0.0 · script vinculado à planilha. Publicar somente para o proprietário.
+// SPHubs 0.8.0.4 · script vinculado à planilha. Publicar somente para o proprietário.
 const schema={"Cards":["Chave do card","ID do funil","ID da oportunidade","ID do cliente","Etapa","Situação","Responsável relativo","Último contato","Próxima atividade","Histórico conferido em","Atualizado no CRM","Lido em","ID da leitura","Elegibilidade","Motivo","Vencimento de referência","Tipo de documento"],"Documentos":["Chave do documento","Chave do card","Tipo","ID de origem","Vencimento","Fonte da data","Validade verificada em","ID da leitura"],"Contatos":["Chave do evento","Chave do card","Data e hora","Canal","Resultado","ID da leitura"],"Preferencias":["Chave do card","Decisão pessoal","Rever em","Alterado em"],"Leituras":["ID da leitura","ID do funil","Início","Fim","Escopo","Cards lidos","Inseridos","Atualizados","Sem alteração","Pendentes","Resultado"],"Resultados":["ID do evento","Chave do card","Data e hora","ID do funil","Tipo de evento","Resultado","Canal","Vencimento de referência","Dias desde vencimento","Faixa no evento","Origem","ID da leitura","Versão do formato"]};
 function configurar(){
  const book=SpreadsheetApp.getActiveSpreadsheet();
@@ -28,19 +28,21 @@ function doGet(e){
  <script>
  const crm='https://app.crmsphubs.com.br',nonce='${nonce}',info=document.getElementById('info'),ok=document.getElementById('ok');
  let port,request;
- function show(data){request=data;info.textContent=data.mode==='read'?'Consultar a base no Google Drive?':'Funil '+data.p+' · '+data.cards.length+' cards · '+data.events.length+' resultados. Confirme a atualização da planilha.';ok.disabled=false;}
+ function show(data){
+  if(!data||data.v!==1||!['read','sync','delta'].includes(data.mode)||data.mode!=='read'&&(!Array.isArray(data.cards)||!Array.isArray(data.events)))throw Error('arquivo');
+  request=data;info.textContent=data.mode==='read'?'Consultar a base no Google Drive?':'Funil '+data.p+' · '+data.cards.length+' cards · '+data.events.length+' resultados. Confirme a atualização da planilha.';ok.disabled=false;}
  function run(data,chan){
   ok.disabled=true;
   info.textContent='Conferindo a base…';
   google.script.run.withFailureHandler(()=>{info.textContent='Não confirmado. Confira a planilha e a implantação antes de repetir.';if(chan)chan.postMessage({error:true});}).withSuccessHandler(x=>{
-   info.textContent='Concluído. '+x.cards.length+' cards na base.';
+   info.textContent='Concluído. '+(data.mode==='read'?'Consulta. ':data.cards.length+' cards neste lote. ')+x.cards.length+' cards únicos na base.';
    if(chan)chan.postMessage(x);
-   else{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(x)],{type:'application/json'}));a.download='SPHubs-retorno.json';a.textContent='Salvar retorno para importar no CRM';info.append(' ',a);}
+   {const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(x)],{type:'application/json'}));a.download='SPHubs-retorno.json';a.textContent='Salvar retorno para importar no CRM';info.append(' ',a);}
   }).sincronizar(data);
  }
  ok.onclick=()=>run(request,port);
  document.getElementById('down').onclick=()=>run({mode:'read',v:1},null);
- document.getElementById('file').onchange=async e=>{try{port=null;show(JSON.parse(await e.target.files[0].text()));}catch{info.textContent='Arquivo inválido.';}};
+ document.getElementById('file').onchange=async e=>{ok.disabled=true;request=null;port=null;try{show(JSON.parse(await e.target.files[0].text()));if(request.mode==='read')throw Error('arquivo');}catch{request=null;ok.disabled=true;info.textContent='Escolha o lote gerado por Baixar JSON para o Google. O resumo de diagnóstico e o retorno não são lotes.';}};
  if(nonce&&window.top.opener){
   const c=new MessageChannel();port=c.port1;port.onmessage=e=>show(e.data);
   window.top.opener.postMessage({sphubs:nonce},crm,[c.port2]);
@@ -65,6 +67,13 @@ function processar_(book,d){
   if(tables[name])return tables[name];
   const sheet=book.getSheetByName(name),width=schema[name].length,n=sheet.getLastRow()-1;
   const rows=n?sheet.getRange(2,1,n,width).getValues().map(row=>row.map(serial)):[];
+  // O Sheets pode interpretar uma chave como 2:2145 como duração. A identidade vem das colunas B e C.
+  if(name==='Cards')for(const row of rows){
+   if(row.every(x=>x===''))continue;
+   const key=String(row[1])+':'+String(row[2]);
+   if(!/^[12]:[1-9]\d*$/.test(key)||typeof row[0]==='string'&&row[0]&&row[0]!==key)throw Error('Confira a identidade em Cards.');
+   row[0]=key;
+  }
   const map=new Map(),writes=new Set();
   rows.forEach((row,i)=>{if(!row[0])return;if(map.has(row[0]))throw Error('Chave repetida em '+name);map.set(row[0],i);});
   const get=k=>rows[map.get(k)];
@@ -80,6 +89,8 @@ function processar_(book,d){
    for(let i=0;i<indexes.length;){
     const first=indexes[i++];while(i<indexes.length&&indexes[i]===indexes[i-1]+1)i++;
     const len=indexes[i-1]-first+1;
+    const col={Cards:1,Documentos:2,Preferencias:1,Resultados:2,Contatos:2}[name];
+    if(col)sheet.getRange(first+2,col,len,1).setNumberFormat('@');
     sheet.getRange(first+2,1,len,width).setValues(rows.slice(first,first+len));
    }
   }
@@ -132,4 +143,48 @@ function processar_(book,d){
  for(const t of [cards,docs,prefs,events,contacts])t.save();
  SpreadsheetApp.flush();log.save();
  return finish();
+}
+// Ação manual no editor da planilha. Sem execução automática pela página de sincronização.
+function repararBase(){
+ const ui=SpreadsheetApp.getUi();
+ if(ui.alert('Reparar a base?','Criar cópias das abas Cards e Documentos e manter a leitura mais recente por funil e oportunidade?',ui.ButtonSet.YES_NO)!==ui.Button.YES)return;
+ const book=livro_(),lock=LockService.getScriptLock();
+ lock.waitLock(12000);
+ try{
+  validar_(book);
+  const targets=['Cards','Documentos'].map(name=>{
+   const sheet=book.getSheetByName(name),n=sheet.getLastRow()-1,width=schema[name].length;
+   if(n<1||sheet.getLastColumn()>width)throw Error('Confira a estrutura de '+name);
+   const range=sheet.getRange(2,1,n,width);
+   if(range.getFormulas().some(row=>row.some(Boolean)))throw Error('Há fórmulas na área de dados de '+name);
+   return {sheet,rows:range.getValues(),n,width};
+  });
+  const [cards,docs]=targets;
+  const plan=planejarReparo_(cards.rows,docs.rows);
+  const suffix=' backup '+Date.now();
+  for(const t of targets)t.sheet.copyTo(book).setName(t.sheet.getName()+suffix);
+  SpreadsheetApp.flush();
+  const keys=plan.docs.map(k=>[k]);
+  docs.sheet.getRange(2,2,keys.length,1).setNumberFormat('@').setValues(keys);
+  cards.sheet.getRange(2,1,cards.n,1).setNumberFormat('@');
+  cards.sheet.getRange(2,1,plan.cards.length,cards.width).setValues(plan.cards);
+  if(cards.n>plan.cards.length)cards.sheet.getRange(2+plan.cards.length,1,cards.n-plan.cards.length,cards.width).clearContent();
+  SpreadsheetApp.flush();
+  book.toast(plan.cards.length+' cards únicos. Confira as abas de backup.');
+ }finally{lock.releaseLock();}
+}
+function planejarReparo_(rows,docs){
+ const map=new Map();
+ for(const row of rows){
+  const key=row[1]+':'+row[2],stamp=Number(row[11]),old=map.get(key);
+  if(!/^[12]:[1-9]\d*$/.test(key)||!Number.isFinite(stamp)||stamp<=0||
+     typeof row[0]==='string'&&row[0]!==key||old&&Number(old[11])===stamp)throw Error('Identidade ou data ambígua em Cards.');
+  if(!old||Number(old[11])<stamp)map.set(key,[key,...row.slice(1)]);
+ }
+ const keys=docs.map(row=>{
+  const parts=String(row[0]).split(':'),key=parts.slice(0,2).join(':');
+  if(!map.has(key)||parts.length!==5||parts[2]!==row[2])throw Error('Documento sem vínculo seguro.');
+  return key;
+ });
+ return {cards:[...map.values()],docs:keys};
 }

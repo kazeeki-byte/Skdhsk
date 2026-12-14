@@ -6,7 +6,7 @@ for(const [n,h] of Object.entries(c.headers))store[n]=[h];
 const book={getSpreadsheetTimeZone:()=>'America/Sao_Paulo',getSheetByName(n){
  const target=store[n];
  return {getLastRow:()=>target.length,getMaxRows:()=>5000,getRange(r,col,count,width){
-  return {getValues:()=>target.slice(r-1,r-1+count).map(row=>row.slice(col-1,col-1+width)),setValues:rows=>rows.forEach((row,i)=>{target[r-1+i]=row.slice()})};
+  return {setNumberFormat:fmt=>assert.equal(fmt,'@'),getValues:()=>target.slice(r-1,r-1+count).map(row=>row.slice(col-1,col-1+width)),setValues:rows=>rows.forEach((row,i)=>{target[r-1+i]=row.slice()})};
  }};
 }};
 const data={v:1,mode:'sync',run:crypto.randomUUID(),at:46369.35,p:'2',scope:'Filtro atual',cards:[],prefs:[],events:[]};
@@ -29,3 +29,20 @@ assert.throws(()=>sync({...delta,run:crypto.randomUUID(),cards:[{...delta.cards[
 assert.equal(sync({v:1,mode:'read'}).cards.length,458);
 assert.equal(store.Leituras.length,3);
 console.log('OK · 458 cards, faixas, reenvio, parcial, alterações, preferências, tipos de evento e validação');
+
+store.Cards[1][0]=121/1440;
+const replay={...data,run:crypto.randomUUID(),at:46371};
+assert.equal(sync(replay).cards.length,458);
+assert.equal(store.Cards[1][0],'2:1');
+store.Cards.push([...store.Cards[1]]);
+assert.throws(()=>sync({v:1,mode:'read'}),/Chave repetida/);
+console.log('OK · chave convertida em hora, novo lote e bloqueio de duplicatas');
+const first=Array.from({length:638},(_,i)=>[(120+i+1)/1440,2,i+1,...Array(8).fill(''),46369.73]);
+const latest=first.map(r=>[...r.slice(0,11),46369.77]);
+const mixed=[...latest.slice(0,4),...first.slice(4),...latest.slice(4)];
+const docs=latest.slice(0,637).map(r=>['2:'+r[2]+':Contrato:1:46360',r[0],'Contrato']);
+const plan=c.planejarReparo_(mixed,docs);
+assert.equal(plan.cards.length,638);assert.ok(plan.cards.every(r=>r[11]===46369.77&&r[0]==='2:'+r[2]));
+assert.equal(plan.docs.length,637);assert.equal(plan.docs[636],'2:637');
+assert.throws(()=>c.planejarReparo_(mixed,[['2:999:Contrato:1:46360','','Contrato']]));
+console.log('OK · 1272 linhas, 638 chaves, 637 documentos');

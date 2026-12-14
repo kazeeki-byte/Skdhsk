@@ -310,8 +310,8 @@ async function run(browser){
   assert.equal(await ui.getByText('Baixar JSON').isDisabled(),true);
   await ui.getByText('Retomar leitura',{exact:true}).click();
   await ui.getByText(/Pronta · funil 2 .*638 de 638/).waitFor({timeout:20000});
-  for(const label of ['Baixar JSON','Exportar leitura para o Google']){
-   if(label.startsWith('Exportar'))await ui.getByText('Transferir por arquivo').click();
+  for(const label of ['Baixar JSON para o Google','Baixar JSON para o Google']){
+   assert.equal(await ui.getByText('Ler localmente').isVisible(),false);
    const wait=p.waitForEvent('download');
    await ui.getByText(label,{exact:true}).click();
    const data=JSON.parse(require('node:fs').readFileSync(await (await wait).path(),'utf8'));
@@ -327,16 +327,23 @@ async function run(browser){
   await ui.getByText('Google Drive · sincronização').click();
   await ui.getByLabel('Registrar resultados neste navegador').check();
   await ui.getByText('Deixar para depois').first().click();
-  await ui.getByText('Transferir por arquivo').click();
-  p.once('dialog',d=>d.accept());
+  p.once('dialog',d=>d.accept());await ui.getByText('Ler localmente').click();
   const download=p.waitForEvent('download',{timeout:15000});
-  await ui.getByText('Exportar leitura para o Google').click();
+  await ui.getByText('Baixar JSON para o Google').click();
   const data=JSON.parse(require('node:fs').readFileSync(await (await download).path(),'utf8'));
   assert.equal(data.cards.length,3);assert.equal(data.prefs.length,1);assert.equal(data.cards.filter(c=>c.flag==='Sugerir').length,2);
   assert.doesNotMatch(JSON.stringify(data),/Exemplo|header_company_name|password|cnpj|contact_firstname/i);
   const ret={v:1,ack:data.run,cards:data.cards.map(c=>[c.key,c.client,data.at,c.flag,c.date,c.kind]),prefs:data.prefs,rules:[6,1,3]};
   await ui.getByLabel('Importar retorno da planilha').setInputFiles({name:'retorno.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(ret))});
   await ui.getByText(/Recebimento confirmado.*1 possíveis/).waitFor();
+  const offer=ret.cards.find(c=>c[3]==='Sugerir'&&!ret.prefs.some(r=>r[0]===c[0]));
+  ret.cards.push(['2:991',Number(offer[1]),data.at,'Revisar',offer[4],'Contrato']);
+  ret.ack='';
+  await ui.getByLabel('Importar retorno da planilha').setInputFiles({name:'retorno.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(ret))});
+  await ui.getByText(/0 possíveis renovações/).waitFor();
+  ret.cards.push(offer);
+  await ui.getByLabel('Importar retorno da planilha').setInputFiles({name:'retorno.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(ret))});
+  await ui.getByText(/Base com chaves repetidas/).waitFor();
   await noWrite(p);
  },'2');
  await test('Drive registra o resultado confirmado sem armazenar texto da mensagem',async p=>{
