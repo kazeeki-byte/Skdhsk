@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         SPHubs - Gerenciador de Carteira
 // @namespace    caio-sp-segmed
-// @version      0.8.2.2
+// @version      0.8.2.3
 // @description  Atendimento por card com retomada de marcados, preservação do retorno, rascunhos e conferência financeira
 // @match        https://app.crmsphubs.com.br/admin/*
 // @run-at       document-idle
@@ -12,6 +12,7 @@
 // ==/UserScript==
 (() => {
 'use strict';
+// 0.8.2.3: Avisos de agenda por evento e fechamento rápido.
 // 0.8.2.2: Atualiza a Central se o responsável já mudou no servidor.
 // 0.8.2.1: Confirmações individuais sem repetir gravações.
 // 0.8.2.0: Central compartilhada, restauração por JSON e conferência direta dos vencidos.
@@ -156,7 +157,18 @@ function startGlobalSilence(button,info,isBusy,select=null){
  const vis=e=>{if(!e?.isConnected||!e.getClientRects().length)return false;for(let n=e;n;n=n.parentElement){const st=getComputedStyle(n);if(n.hidden||st.display==='none'||st.visibility==='hidden'||st.visibility==='collapse'||Number(st.opacity)===0)return false;}return true;};
  const usable=e=>vis(e)&&!e.disabled&&e.getAttribute('aria-disabled')!=='true'&&!e.closest('[inert],[aria-hidden="true"]')&&getComputedStyle(e).pointerEvents!=='none';
  const label=(e,rx)=>[e.innerText,e.textContent,e.getAttribute('aria-label'),e.title].some(t=>rx.test(fold(t)));
- const dialogs=()=>q('#crm360-overdue-commitment-dialog,.crm360-overdue-commitment-dialog').filter(vis);
+ const selector='#crm360-overdue-commitment-dialog,.crm360-overdue-commitment-dialog';
+ const dialogs=()=>q(selector).filter(vis);
+ const source=selector+',#crm360-commitment-alert-host';
+ const detected=new WeakMap();
+ let scheduled=null,due=Infinity,actionTotal=0,maxAction=0;
+ function wake(ms=0){
+  if(stopped||!enabled||document.hidden)return;
+  const at=performance.now()+ms;
+  if(scheduled!==null&&due<=at)return;
+  clearTimeout(scheduled);due=at;
+  scheduled=setTimeout(()=>{scheduled=null;due=Infinity;tick().catch(()=>status('Falha no monitoramento'));},ms);
+ }
  // A native agenda dialog may be inside a modal wrapper, or above another open modal.
  // Require the actual target to be on top, rather than blocking every background modal.
  const front=b=>{const r=b.getBoundingClientRect();const x=r.left+r.width/2,y=r.top+r.height/2;if(x<0||y<0||x>=innerWidth||y>=innerHeight)return false;const hit=document.elementFromPoint(x,y);return !!hit&&(hit===b||b.contains(hit));};
@@ -165,12 +177,15 @@ function startGlobalSilence(button,info,isBusy,select=null){
  let fallback=null;
  const choose=d=>{
   if(loading(d)){fallback=null;return {why:'CRM processando'};}
-  const buttons=q('button',d).filter(vis);
+  const controls=q('button',d),buttons=controls.filter(vis);
   const native=b=>b.hasAttribute('data-crm360-alert-action')||b.classList.contains('crm360-overdue-commitment-btn')||b.classList.contains('crm360-commitment-snooze');
   const decide=(a,kind)=>a.length!==1?{why:'Controle ambíguo'}:!usable(a[0])||a[0].type==='submit'&&a[0].form?{why:'Botão indisponível'}:!front(a[0])?{why:'Aviso encoberto por outra janela'}:{b:a[0],kind};
+  let assembling=false;
   if(mode==='snooze'){
    const exact=/^(?:adiar\s*(?:por\s*)?)?(?:1\s*h(?:ora)?|60\s*min(?:utos)?)$/;
-   const hour=buttons.filter(b=>native(b)&&(b.dataset.minutes==='60'||label(b,exact)||/^(snooze|adiar|postpone)[_-](60|1h)$/.test(b.dataset.crm360AlertAction||'')));
+   const isHour=b=>native(b)&&(b.dataset.minutes==='60'||label(b,exact)||/^(snooze|adiar|postpone)[_-](60|1h)$/.test(b.dataset.crm360AlertAction||''));
+   const hour=buttons.filter(isHour);
+   assembling=controls.some(b=>!buttons.includes(b)&&isHour(b));
    if(hour.length){
     fallback=null;
     const b=hour[0],action=b.dataset.crm360AlertAction||'',text=fold(b.innerText||b.getAttribute('aria-label')||b.title);
@@ -187,7 +202,8 @@ function startGlobalSilence(button,info,isBusy,select=null){
   const close=soft.length?decide(soft,'close'):cross.length?decide(cross,'close'):{why:'Botão de agenda não reconhecido'};
   if(mode!=='snooze'||!close.b){fallback=null;return close;}
   if(fallback?.dialog!==d||fallback.button!==close.b)fallback={dialog:d,button:close.b,since:performance.now()};
-  if(performance.now()-fallback.since<900)return {why:'Aguardando opção de 1 hora'};
+  const remaining=(assembling?950:200)-(performance.now()-fallback.since);
+  if(remaining>0){wake(Math.ceil(remaining));return {why:'Aguardando opção de 1 hora'};}
   return close;
  };
  const pref=()=>{try{const v=localStorage.getItem(key);return v==='off'||v==='close'?v:'snooze';}catch{return 'off';}};
@@ -203,7 +219,7 @@ function startGlobalSilence(button,info,isBusy,select=null){
    if(enabled)localStorage.setItem(key+'-last',mode);
    localStorage.setItem(key,mode);
   }catch{reason='Preferência válida só nesta página';}
-  agendaAudioMute.setEnabled(enabled);render();
+  agendaAudioMute.setEnabled(enabled);render();wake();
  }
  button.onclick=()=>{
   let last='snooze';try{if(localStorage.getItem(key+'-last')==='close')last='close';}catch{}
@@ -213,27 +229,66 @@ function startGlobalSilence(button,info,isBusy,select=null){
  window.addEventListener('storage',e=>{if(e.key===key||e.key===null)setMode(pref(),false);});
  const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
  async function tick(owned=null){
-  if(document.hidden){fallback=null;return;}const ds=dialogs();if(ds.length!==1)fallback=null;if(!enabled){status('Desligado');return;}if(pending)return;
+  if(stopped||document.hidden||!enabled){fallback=null;return;}
+  if(pending)return;
+  const ds=dialogs();if(ds.length!==1)fallback=null;
+  if(ds.length===1&&!detected.has(ds[0]))detected.set(ds[0],performance.now());
   if(!ds.length){if(!quietAt)quietAt=Date.now();if(Date.now()-quietAt>=400)seen=null;status('Monitorando avisos');return;}
   if(quietAt&&Date.now()-quietAt>=400)seen=null;quietAt=0;
   if(isBusy()){fallback=null;status('Gerenciador executando operação');return;}if(ds.length!==1){status('Mais de um aviso visível');return;}
-  const d=ds[0];if(seen===d){status('Aviso já tratado; aguardando desaparecer');return;}if(Date.now()-last<650)return;
-  const a=choose(d);if(!a.b){status(a.why);return;}if(!navigator.locks?.request){status('Trava de segurança indisponível');return;}
+  const d=ds[0];if(seen===d){status('Aviso já tratado; aguardando desaparecer');return;}if(Date.now()-last<80){wake(80-(Date.now()-last));return;}
+  const a=choose(d);if(!a.b){status(a.why);if(performance.now()-detected.get(d)<1200&&a.why!=='Aguardando opção de 1 hora')wake(50);return;}if(!navigator.locks?.request){status('Trava de segurança indisponível');return;}
   const handle=async lock=>{
    if(!lock){status('Outra aba ou operação está utilizando a trava');return;}
    if(stopped||document.hidden||!enabled||isBusy()||dialogs().length!==1||dialogs()[0]!==d||seen===d)return;
    const action=choose(d);if(!action.b){status(action.why);return;}
+   const reaction=Math.round(performance.now()-detected.get(d));
+   actionTotal+=reaction;maxAction=Math.max(maxAction,reaction);
    fallback=null;seen=d;last=Date.now();waiting=true;status(action.kind==='snooze'?'Solicitando adiamento de 1 hora':'Fechando aviso temporariamente');action.b.click();clicks++;if(action.kind==='snooze')snoozes++;render();
-   let absentSince=0;while(!stopped&&Date.now()-last<(owned?1800:45000)){if(!dialogs().includes(d)){if(!absentSince)absentSince=Date.now();if(Date.now()-absentSince>=400){if(seen===d)seen=null;const elapsed=Date.now()-last;confirmed++;waitTotal+=elapsed;maxWait=Math.max(maxWait,elapsed);break;}}else absentSince=0;await sleep(100);}
+   // Uma janela persistente nunca recebe novo clique. Não atrasar outra janela independente.
+   let absentSince=0;
+   while(!stopped&&enabled&&Date.now()-last<(owned?1800:45000)){
+    const elapsed=Date.now()-last;
+    if(!d.isConnected||!vis(d)){
+     if(!absentSince)absentSince=Date.now();
+     if(Date.now()-absentSince>=60){
+      // O mesmo nó que apenas piscou continua protegido por 400 ms.
+      quietAt=absentSince;
+      detected.delete(d);confirmed++;waitTotal+=elapsed;maxWait=Math.max(maxWait,elapsed);break;
+     }
+    }else absentSince=0;
+    await sleep(absentSince||elapsed<400?20:80);
+   }
    status(seen===d?'Aviso já tratado; aguardando desaparecer':'Monitorando avisos');
   };
   pending=true;
   try{
    if(owned?.name===lockName&&owned.mode==='exclusive')await handle(owned);
    else await navigator.locks.request(lockName,{ifAvailable:true},handle);
-  }catch(e){status('Falha ao tratar aviso; confira manualmente');}finally{pending=false;waiting=false;render();}
+  }catch(e){status('Falha ao tratar aviso; confira manualmente');}finally{pending=false;waiting=false;render();if(enabled&&!stopped&&dialogs().some(x=>x!==d))wake();}
  }
- const timer=setInterval(()=>{tick().catch(()=>status('Falha no monitoramento'));},650);window.addEventListener('pagehide',e=>{if(!e.persisted){stopped=true;clearInterval(timer);}});render();return {duringMove:tick,get enabled(){return enabled;},get clicks(){return clicks;},get snoozes(){return snoozes;},get metrics(){return {confirmedDisappearances:confirmed,meanWaitMs:confirmed?Math.round(waitTotal/confirmed):0,maxWaitMs:maxWait,...agendaAudioMute.metrics};}};
+ // Observar apenas o que pode afetar a agenda. Um único disparo por lote de mudanças.
+ const observer=new MutationObserver(records=>{
+  if(!enabled||pending||document.hidden||stopped)return;
+  for(const m of records){
+   const e=m.target.nodeType===1?m.target:m.target.parentElement;
+   if(e?.closest(source)){wake();return;}
+   if(m.type==='childList')for(const n of m.addedNodes){
+    if(n.nodeType===1&&(n.matches(source)||n.querySelector(source))){wake();return;}
+   }
+  }
+ });
+ observer.observe(document.body,{subtree:true,childList:true,characterData:true,attributes:true,
+  attributeFilter:['hidden','class','style','disabled','aria-disabled','aria-hidden','aria-busy','data-minutes','data-crm360-alert-action']});
+ const visibleAgain=()=>wake();
+ document.addEventListener('visibilitychange',visibleAgain);
+ const timer=setInterval(visibleAgain,650);
+ window.addEventListener('pagehide',e=>{if(!e.persisted){
+  stopped=true;clearInterval(timer);clearTimeout(scheduled);observer.disconnect();
+  document.removeEventListener('visibilitychange',visibleAgain);
+ }});
+ render();wake();
+ return {duringMove:tick,get enabled(){return enabled;},get clicks(){return clicks;},get snoozes(){return snoozes;},get metrics(){return {confirmedDisappearances:confirmed,meanActionMs:clicks?Math.round(actionTotal/clicks):0,maxActionMs:maxAction,meanWaitMs:confirmed?Math.round(waitTotal/confirmed):0,maxWaitMs:maxWait,...agendaAudioMute.metrics};}};
 
 }
 function makeSilenceDraggable(b){
@@ -392,7 +447,7 @@ const el=(tag,text,parent,cls)=>{const e=document.createElement(tag);if(text!==u
 let rescheduleActive=false;
 const root=el('div',undefined,document.body);root.id='sphubs-carteira-v02';root.style.cssText='position:fixed;right:12px;bottom:12px;z-index:2147483600;font:13px/1.4 Arial,sans-serif;color:#e5edf7';
 const sh=root.attachShadow({mode:'open'});el('style',`*{box-sizing:border-box}button,input,select,textarea{font:inherit;color:#e5edf7;background:#19283b;border:1px solid #52627b;border-radius:6px;padding:7px}button{cursor:pointer;background:#304760}button:hover{background:#405c78}button:disabled{opacity:.45;cursor:default}h3,h4,p{margin:0}label{display:block;font-size:12px;color:#bacce2}input,select,textarea{width:100%;min-width:0}input[type=checkbox]{width:auto}textarea{resize:vertical} [hidden]{display:none!important}.panel{background:#142132;border:1px solid #52627b;border-radius:10px;padding:12px;width:min(490px,calc(100vw - 24px));max-height:85vh;max-height:min(85dvh,calc(100dvh - 24px));display:flex;flex-direction:column;overflow:hidden;box-shadow:0 6px 25px #0007}.row{display:flex;gap:6px;align-items:center;flex-wrap:wrap}.row>*{flex:1;min-width:0}.muted{color:#b7c7db;font-size:12px}.section{border:1px solid #40516a;border-radius:7px;padding:9px;display:grid;gap:7px}table{width:100%;border-collapse:collapse;font-size:12px}td,th{padding:5px;text-align:left;border-bottom:1px solid #40516a;overflow-wrap:anywhere}th{position:sticky;top:0;background:#22354c}td button{padding:4px 6px} .warn{color:#fcd28a} .good{color:#a7e7b7}`,sh);
-const panel=el('section',undefined,sh,'panel'),head=el('div',undefined,panel,'row');el('h3','SPHubs · Carteira v0.8.2.2',head);head.style.flexShrink='0';const side=el('button','Mover',head);side.type='button';side.style.flex='0 0 auto';side.title='Mover painel para o outro lado';side.onclick=()=>{const left=root.style.left==='12px';root.style.left=left?'auto':'12px';root.style.right=left?'12px':'auto';};const toggle=el('button','Abrir',head);toggle.type='button';toggle.style.flex='0 0 auto';
+const panel=el('section',undefined,sh,'panel'),head=el('div',undefined,panel,'row');el('h3','SPHubs · Carteira v0.8.2.3',head);head.style.flexShrink='0';const side=el('button','Mover',head);side.type='button';side.style.flex='0 0 auto';side.title='Mover painel para o outro lado';side.onclick=()=>{const left=root.style.left==='12px';root.style.left=left?'auto':'12px';root.style.right=left?'12px':'auto';};const toggle=el('button','Abrir',head);toggle.type='button';toggle.style.flex='0 0 auto';
 healthBanner=el('div','',panel,'warn');panel.insertBefore(healthBanner,head.nextSibling);
 healthBanner.style.cssText='padding:6px 10px;background:#fff1cc;color:#603900;font-size:12px';
 showHealth(storageFault);
@@ -1100,7 +1155,7 @@ async function loadFullBoard(){
  });
 }
 
-function exportReport(){if(!DEFAULTS[pid]||activePipeline()!==pid)throw Error('Leia o funil atual antes de exportar.');const states={overdue:0,none:0,ok:0,unknown:0},triage={awaiting_owner:0,excluded:0,protected:0,review:0,candidate:0,keep:0},owners={mine:0,other:0,unassigned:0,unknown:0};const storedObservations=read(sessionStorage,OKEY);let priorities=0;for(const r of rows){const x=rowData(r);states[r.state]++;triage[evaluate(x,profiles[pid])]++;owners[x.owner in owners?x.owner:'unknown']++;if(priority(x,profiles[pid]))priorities++;}const obj={format:'sphubs-carteira',version:'0.8.2.2',health:{jquery:typeof window.jQuery==='function',webLocks:!!navigator.locks?.request,board:!!one('#crm360-kanban-board'),cardCount:all('.crm360-card.crm360-kanban-card').length,structuredCardCount:all('.crm360-card.crm360-kanban-card[data-color-state][data-lock-version]').length},silentMode:{enabled:silentModule.enabled,manualCloseRequests:silentModule.clicks-silentModule.snoozes,manualSnoozeRequests:silentModule.snoozes,...silentModule.metrics},lastScan:safeFields(lastScan,'requested read manualPauses manualResumes popupTemporaryCloses verificationReopens elapsedSeconds'),lastLoad:lastLoad?.pipelineId===pid?safeFields(lastLoad,'pipelineId clicks initial final elapsedSeconds'):null,pipelineId:pid,profiles,quickAttempts:quickAttemptExport(pid),reschedule:rescheduleExport(pid),scope:'cards carregados; leitura automática parcial; execução autorizada separada no relatório',autoRead:rows.filter(r=>observations.has(reviewKey(r))).length,autoReadPersisted:rows.filter(r=>Object.prototype.hasOwnProperty.call(storedObservations,reviewKey(r))).length,autoOwnerCounts:rows.reduce((a,r)=>{const o=observations.get(reviewKey(r));if(o)a[o.owner]=(a[o.owner]||0)+1;return a;},{}),cards:rows.length,states,triage,owners,awaitingOwnerReview:owners.unknown,confirmedOtherOrUnassigned:owners.other+owners.unassigned,priorities,kanbanSelection:{enabled:boardMode,marked:boardPid===pid?boardSelection.size:0,eligible:boardPid===pid?rows.filter(r=>boardSelection.has(r.id)&&planEligible(r)).length:0},planning:{selected:selection.size,preview:plan.length,mode:'batch_max_50',limit:+execLimit.value,preflight:preparedCurrent()?{checked:prepared.results.length,eligible:prepared.results.filter(x=>x.ok).length,selected:prepared.results.filter(x=>x.ok&&x.include).length}:null},execution:journal&&journal.pipeline===pid?{mode:journal.mode||'individual',items:journal.items.map((x,i)=>({index:i+1,...(reportId.checked?{opportunityId:x.id}:{}),date:x.date,time:x.time,initialState:x.state,channel:x.channel||'note',serverConfirmed:!!x.serverConfirmed,serverConflict:!!x.serverConflict,reusedSaveProof:!!x.reusedSaveProof,reusedCompletionProof:!!x.reusedCompletionProof,replaceFuture:!!x.replaceFuture,newProofMode:x.newProofMode||undefined,saveProofMs:x.saveProofMs,completionProofMs:x.completionProofMs,proofDiagnostic:x.proofDiagnostic,status:x.status,updatedAt:x.updatedAt?new Date(x.updatedAt).toISOString():undefined,requiresReview:!!x.error})),lastRun:journal.lastRun||undefined,interrupted:!!journal.stop}:null};const url=URL.createObjectURL(new Blob([JSON.stringify(obj,null,2)],{type:'application/json'}));const a=el('a',undefined,document.body);a.href=url;a.download=`SPHubs_DIAGNOSTICO_v0.8.2.2_funil_${pid}.json`;a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);say('Download do resumo JSON solicitado. Confira os downloads do navegador.');}
+function exportReport(){if(!DEFAULTS[pid]||activePipeline()!==pid)throw Error('Leia o funil atual antes de exportar.');const states={overdue:0,none:0,ok:0,unknown:0},triage={awaiting_owner:0,excluded:0,protected:0,review:0,candidate:0,keep:0},owners={mine:0,other:0,unassigned:0,unknown:0};const storedObservations=read(sessionStorage,OKEY);let priorities=0;for(const r of rows){const x=rowData(r);states[r.state]++;triage[evaluate(x,profiles[pid])]++;owners[x.owner in owners?x.owner:'unknown']++;if(priority(x,profiles[pid]))priorities++;}const obj={format:'sphubs-carteira',version:'0.8.2.3',health:{jquery:typeof window.jQuery==='function',webLocks:!!navigator.locks?.request,board:!!one('#crm360-kanban-board'),cardCount:all('.crm360-card.crm360-kanban-card').length,structuredCardCount:all('.crm360-card.crm360-kanban-card[data-color-state][data-lock-version]').length},silentMode:{enabled:silentModule.enabled,manualCloseRequests:silentModule.clicks-silentModule.snoozes,manualSnoozeRequests:silentModule.snoozes,...silentModule.metrics},lastScan:safeFields(lastScan,'requested read manualPauses manualResumes popupTemporaryCloses verificationReopens elapsedSeconds'),lastLoad:lastLoad?.pipelineId===pid?safeFields(lastLoad,'pipelineId clicks initial final elapsedSeconds'):null,pipelineId:pid,profiles,quickAttempts:quickAttemptExport(pid),reschedule:rescheduleExport(pid),scope:'cards carregados; leitura automática parcial; execução autorizada separada no relatório',autoRead:rows.filter(r=>observations.has(reviewKey(r))).length,autoReadPersisted:rows.filter(r=>Object.prototype.hasOwnProperty.call(storedObservations,reviewKey(r))).length,autoOwnerCounts:rows.reduce((a,r)=>{const o=observations.get(reviewKey(r));if(o)a[o.owner]=(a[o.owner]||0)+1;return a;},{}),cards:rows.length,states,triage,owners,awaitingOwnerReview:owners.unknown,confirmedOtherOrUnassigned:owners.other+owners.unassigned,priorities,kanbanSelection:{enabled:boardMode,marked:boardPid===pid?boardSelection.size:0,eligible:boardPid===pid?rows.filter(r=>boardSelection.has(r.id)&&planEligible(r)).length:0},planning:{selected:selection.size,preview:plan.length,mode:'batch_max_50',limit:+execLimit.value,preflight:preparedCurrent()?{checked:prepared.results.length,eligible:prepared.results.filter(x=>x.ok).length,selected:prepared.results.filter(x=>x.ok&&x.include).length}:null},execution:journal&&journal.pipeline===pid?{mode:journal.mode||'individual',items:journal.items.map((x,i)=>({index:i+1,...(reportId.checked?{opportunityId:x.id}:{}),date:x.date,time:x.time,initialState:x.state,channel:x.channel||'note',serverConfirmed:!!x.serverConfirmed,serverConflict:!!x.serverConflict,reusedSaveProof:!!x.reusedSaveProof,reusedCompletionProof:!!x.reusedCompletionProof,replaceFuture:!!x.replaceFuture,newProofMode:x.newProofMode||undefined,saveProofMs:x.saveProofMs,completionProofMs:x.completionProofMs,proofDiagnostic:x.proofDiagnostic,status:x.status,updatedAt:x.updatedAt?new Date(x.updatedAt).toISOString():undefined,requiresReview:!!x.error})),lastRun:journal.lastRun||undefined,interrupted:!!journal.stop}:null};const url=URL.createObjectURL(new Blob([JSON.stringify(obj,null,2)],{type:'application/json'}));const a=el('a',undefined,document.body);a.href=url;a.download=`SPHubs_DIAGNOSTICO_v0.8.2.3_funil_${pid}.json`;a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);say('Download do resumo JSON solicitado. Confira os downloads do navegador.');}
 toggle.onclick=()=>{if(rescheduleActive&&body.hidden)return;body.hidden=!body.hidden;msg.hidden=body.hidden;nav.hidden=body.hidden;toolbar.hidden=body.hidden;runControls.hidden=body.hidden;toggle.textContent=body.hidden?'Abrir':'Recolher';};search.oninput=render;filter.onchange=render;ownerFilter.onchange=render;scanScope.onchange=render;for(const e of [owner,adv,days,attempts,late,evidence])e.onchange=updateVerdict;
 
 // presentation only; all original controls are moved, not duplicated.
@@ -1200,7 +1255,7 @@ let diagArmed=false,diagHover=null;const diagRecords=[];
 const diagToggle=btn(diagBox,'Ativar captura técnica',()=>{if(scanning||busy)throw Error('Aguarde a operação atual.');diagArmed=!diagArmed;diagHover=null;diagRefresh();say(diagArmed?'Diagnóstico ativo. Abra o campo no CRM e pressione Alt + Shift + D.':'Diagnóstico desativado.');});diagToggle.classList.add('primary');
 const diagCaptureBtn=btn(diagBox,'Registrar tela atual (sem alterar)',()=>diagCapture());
 const diagLog=el('div',undefined,diagBox);diagLog.style.cssText='display:grid;gap:5px;max-height:240px;overflow:auto';
-const diagExportBtn=btn(diagBox,'Exportar diagnóstico JSON',()=>{if(!diagRecords.length)throw Error('Nenhuma captura registrada.');const obj={format:'sphubs-diagnostico-saneamento',version:'0.8.2.2',scope:'DOM local; sem escrita; sem histórico, valores de campos livres ou dados de cliente intencionais',captures:diagRecords.map((item,index)=>({index:index+1,...safeFields(item,'kind pipelineId at drawerOpen ownerCategory'),controls:Array.isArray(item.controls)?item.controls.length:0,sections:Object.keys(item).length}))};const url=URL.createObjectURL(new Blob([JSON.stringify(obj,null,2)],{type:'application/json'}));const a=el('a',undefined,document.body);a.href=url;a.download='SPHubs_Diagnostico_Saneamento_v0.8.2.2.json';a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);});
+const diagExportBtn=btn(diagBox,'Exportar diagnóstico JSON',()=>{if(!diagRecords.length)throw Error('Nenhuma captura registrada.');const obj={format:'sphubs-diagnostico-saneamento',version:'0.8.2.3',scope:'DOM local; sem escrita; sem histórico, valores de campos livres ou dados de cliente intencionais',captures:diagRecords.map((item,index)=>({index:index+1,...safeFields(item,'kind pipelineId at drawerOpen ownerCategory'),controls:Array.isArray(item.controls)?item.controls.length:0,sections:Object.keys(item).length}))};const url=URL.createObjectURL(new Blob([JSON.stringify(obj,null,2)],{type:'application/json'}));const a=el('a',undefined,document.body);a.href=url;a.download='SPHubs_Diagnostico_Saneamento_v0.8.2.3.json';a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);});
 btn(diagBox,'Limpar capturas',()=>{diagRecords.length=0;diagRefresh();say('Capturas locais limpas.');});
 el('p','Os dados ficam apenas em memória até a exportação. Não recarregue a página antes de exportar. Não são coletados HTML integral, histórico, notas, campos livres, URLs, cookies ou tokens. As listas de responsáveis, tags e etapas podem conter nomes internos; confira o JSON antes de enviar.',diagBox,'muted');
 function diagRefresh(){diagStatus.textContent=`${diagRecords.length} capturas · ${diagArmed?'ativo':'desativado'}`;diagToggle.textContent=diagArmed?'Desativar captura técnica':'Ativar captura técnica';diagCaptureBtn.disabled=!diagArmed;diagExportBtn.disabled=!diagRecords.length;diagLog.replaceChildren();for(const [i,r] of diagRecords.entries())el('p',`${i+1}. ${r.kind} · ${r.controls.length} controles · ${r.menus.length} menus${r.drawerOpen?' · card aberto':''}`,diagLog,'muted');}
@@ -1294,7 +1349,7 @@ const sanReview=el('div',undefined,sanView,'section');el('h4','2 · Revise o ant
 const sanConsentLabel=el('label',undefined,sanReview);const sanConsent=el('input',undefined,sanConsentLabel);sanConsent.type='checkbox';sanConsentLabel.append(document.createTextNode(' Autorizo as alterações exibidas nos cards liberados.'));
 const sanExec=btn(sanReview,'Executar saneamento aprovado',sanExecute);sanExec.classList.add('primary');sanConsent.onchange=()=>sanRefresh();
 const sanReport=el('div',undefined,sanView,'section');el('h4','3 · Último resultado',sanReport);const sanResult=el('div',undefined,sanReport,'sanList');
-btn(sanReport,'Exportar relatório de saneamento',()=>{if(!sanLog)throw Error('Nenhum relatório de saneamento.');const data={format:'sphubs-saneamento',version:'0.8.2.2',...logOnly(sanLog)};const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));const a=el('a',undefined,document.body);a.href=url;a.download='SPHubs_Saneamento_v0.8.2.2.json';a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);});
+btn(sanReport,'Exportar relatório de saneamento',()=>{if(!sanLog)throw Error('Nenhum relatório de saneamento.');const data={format:'sphubs-saneamento',version:'0.8.2.3',...logOnly(sanLog)};const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));const a=el('a',undefined,document.body);a.href=url;a.download='SPHubs_Saneamento_v0.8.2.3.json';a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);});
 function sanSelectRetry(includeReviewed=false){
  ensureBoardIdle();
  const log=read(localStorage,SAN_KEY);if(log.pipeline!==activePipeline()||!DEFAULTS[log.pipeline])throw Error('Abra o funil do relatório.');
@@ -1658,7 +1713,7 @@ el('style',`.nav{grid-template-columns:repeat(4,minmax(0,1fr))}.nav button{font-
 sanRender();
 const holdView=views.holds;el('h4','Pendências de execução por oportunidade',holdView);el('p','Outros cards continuam liberados. Confira a gravação no CRM antes de liberar o card. Itens não iniciados arquivados são apenas referência para nova seleção.',holdView,'muted');
 const holdList=el('div',undefined,holdView,'sanList');btn(holdView,'Atualizar pendências',renderHolds);
-btn(holdView,'Exportar pendências arquivadas',()=>{const url=URL.createObjectURL(new Blob([JSON.stringify({format:'sphubs-pendencias',version:'0.8.2.2',entries:entriesOnly(holdArchive()),agendaMirrors:entriesOnly(agendaMirrors()),saneamento:logOnly(currentSanLog()),agenda:logOnly(journal)},null,2)],{type:'application/json'}));const a=el('a',undefined,document.body);a.href=url;a.download='SPHubs_Pendencias_v0.8.2.2.json';a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);});
+btn(holdView,'Exportar pendências arquivadas',()=>{const url=URL.createObjectURL(new Blob([JSON.stringify({format:'sphubs-pendencias',version:'0.8.2.3',entries:entriesOnly(holdArchive()),agendaMirrors:entriesOnly(agendaMirrors()),saneamento:logOnly(currentSanLog()),agenda:logOnly(journal)},null,2)],{type:'application/json'}));const a=el('a',undefined,document.body);a.href=url;a.download='SPHubs_Pendencias_v0.8.2.3.json';a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);});
 function holdEntries(){const result=holdArchive().filter(e=>e.blocked||e.item.status==='pending'&&!e.reviewedAt).map((e)=>({...e,where:'archive'}));for(const e of agendaMirrors())if(e.run!==journal?.holdRun)result.push({...e,where:'mirror',token:holdToken('agenda',e.pipeline,e.item)});const log=currentSanLog();for(const [source,l] of [['san',log],['agenda',journal]])if(l?.items)for(const i of l.items){if(source==='san'?!sanHeld(i):!agendaHeld(i))continue;result.push({source,pipeline:l.pipeline,item:i,blocked:true,generation:l.startedAt||l.started,where:'current',token:holdToken(source,l.pipeline,i)});}return result;}
 function clearCardWarnings(p,k){
  const same=m=>m?.p===p&&m.id===k;

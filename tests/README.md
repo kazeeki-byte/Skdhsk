@@ -1,4 +1,4 @@
-# SPHubs 0.8.2.2 · Atendimento no card
+# SPHubs 0.8.2.3 · Atendimento no card
 
 ## Conferências no card
 
@@ -41,7 +41,7 @@ Os testes simulam o CRM. Validar no ambiente real a posição das datas na tabel
 
 Em **Ajustes → Modo silencioso global do CRM**, escolha **Preferir 1 hora ou fechar**, **Fechar por enquanto** ou **Desativado**. O botão do cabeçalho desliga e religa a última opção ativa. A preferência é compartilhada entre abas do mesmo navegador. Quem já havia desligado o modo continua com ele desligado.
 
-O padrão solicita o adiamento pelo botão nativo de 60 minutos. Se a opção não aparecer, o modo espera pelo menos 900 ms com o fechamento temporário disponível e confere novamente antes do clique. Se o botão de uma hora estiver duplicado, desabilitado ou encoberto, aguarda. Teste também o X temporário e o carregamento tardio do botão de uma hora. O contador indica cliques solicitados. O desaparecimento da janela não comprova que o servidor registrou o adiamento. As filas de leitura continuam usando sua autorização separada de fechamento temporário.
+O padrão solicita o adiamento pelo botão nativo de 60 minutos. O monitor reage à criação e às mudanças do aviso. Sem a opção de uma hora, confere o fechamento temporário após 200 ms. Se a opção já existir oculta, espera 950 ms para ela aparecer. Indicadores de carregamento suspendem a decisão. Se o CRM inserir o botão só depois de 200 ms sem nenhum sinal de carregamento, o aviso pode já ter sido fechado temporariamente. Se o botão de uma hora estiver duplicado, desabilitado ou encoberto, aguarda. Teste também o X temporário e o carregamento tardio do botão de uma hora. O contador indica cliques solicitados. No resumo JSON, meanActionMs e maxActionMs medem o tempo da detecção até o clique. meanWaitMs e maxWaitMs medem o tempo entre o clique e a confirmação visual de desaparecimento. O desaparecimento da janela não comprova que o servidor registrou o adiamento. As filas de leitura continuam usando sua autorização separada de fechamento temporário.
 
 Em ambiente de teste, abra dois cards marcados e simule um aviso de compromisso na passagem para o segundo. Confira uma única ação no botão escolhido e a continuidade da rodada sem repetir a abertura. Em **Desativado**, o aviso deve permanecer até intervenção manual.
 

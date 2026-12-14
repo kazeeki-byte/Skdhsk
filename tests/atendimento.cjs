@@ -648,7 +648,48 @@ async function run(browser){
   assert.deepEqual(await p.evaluate(()=>abertos),['22','11']);
  });
  const silence=p=>panel(p).getByLabel('Ação do modo silencioso');
- const setSilence=async(p,value)=>{
+ await test('Silêncio rápido atende fila mista sem esperar a varredura periódica',async p=>{
+  await setSilence(p,'snooze');
+  const events=await p.evaluate(()=>new Promise(resolve=>{
+   const events=[];
+   function next(){
+    const i=events.length,d=document.createElement('div');
+    d.id='crm360-overdue-commitment-dialog';
+    d.style.cssText='position:fixed;left:20px;top:100px;z-index:2147483647;background:white;padding:15px';
+    d.innerHTML='<button data-crm360-alert-action="temporary_close">Fechar por enquanto</button>';
+    function addHour(){d.insertAdjacentHTML('beforeend','<button data-crm360-alert-action="snooze" data-minutes="60">Adiar 1 hora</button>');}
+    if(i===2)setTimeout(addHour,110);else if(i!==1)addHour();
+    const start=performance.now();
+    d.onclick=e=>{
+     events.push([e.target.textContent,Math.round(performance.now()-start)]);
+     d.remove();if(events.length===5)resolve(events);else next();
+    };
+    document.body.append(d);
+   }
+   next();setTimeout(()=>resolve(events),3500);
+  }));
+  console.log('Avisos simulados (ms)',events);
+  assert.deepEqual(events.map(x=>x[0]),['Adiar 1 hora','Fechar por enquanto','Adiar 1 hora','Adiar 1 hora','Adiar 1 hora']);
+  assert.ok(events.every(([,ms])=>ms<550));await noWrite(p);
+ });
+ await test('Silêncio aguarda carregamento sem fechar nem clicar duas vezes',async p=>{
+  await aviso(p,false,true);
+  await p.evaluate(()=>{
+   const d=document.querySelector('#crm360-overdue-commitment-dialog');
+   d.setAttribute('aria-busy','true');d.querySelector('[data-minutes="60"]').remove();
+  });
+  await setSilence(p,'snooze');await p.waitForTimeout(500);
+  assert.deepEqual(await p.evaluate(()=>acoes),[]);
+  await p.evaluate(()=>{
+   const d=document.querySelector('#crm360-overdue-commitment-dialog');
+   d.removeAttribute('aria-busy');
+   d.insertAdjacentHTML('beforeend','<button data-crm360-alert-action="snooze" data-minutes="60">Adiar 1 hora</button>');
+  });
+  await p.waitForFunction(()=>acoes.length);
+  await p.waitForTimeout(750);
+  assert.deepEqual(await p.evaluate(()=>acoes),['Adiar 1 hora']);await noWrite(p);
+ });
+ async function setSilence(p,value){
   await panel(p).getByText('Ajustes',{exact:true}).click();
   await silence(p).selectOption(value);
  };
@@ -666,6 +707,16 @@ async function run(browser){
    if(onNext)document.querySelector('[data-crm360-open-opportunity="11"]').addEventListener('click',open);else open();
   },{onNext,hold});
  }
+ await test('Silêncio ignora reaparecimento breve da mesma janela',async p=>{
+  await aviso(p,false,true);
+  await p.evaluate(()=>{
+   const d=document.querySelector('#crm360-overdue-commitment-dialog');
+   d.addEventListener('click',()=>{d.hidden=true;setTimeout(()=>d.hidden=false,145);},{once:true});
+  });
+  await setSilence(p,'snooze');await p.waitForFunction(()=>acoes.length);
+  await p.waitForTimeout(1000);
+  assert.deepEqual(await p.evaluate(()=>acoes),['Adiar 1 hora']);await noWrite(p);
+ });
  await test('Silêncio padrão adia uma hora durante avanço sem segunda trava',async p=>{
   await p.evaluate(()=>{localStorage.removeItem('sphubs-silent-alerts-v058');window.dispatchEvent(new StorageEvent('storage'));});
   assert.equal(await silence(p).inputValue(),'snooze');
