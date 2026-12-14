@@ -1,4 +1,4 @@
-// SPHubs 0.8.0.4 · script vinculado à planilha. Publicar somente para o proprietário.
+// SPHubs 0.8.1.0 · script vinculado à planilha. Publicar somente para o proprietário.
 const schema={"Cards":["Chave do card","ID do funil","ID da oportunidade","ID do cliente","Etapa","Situação","Responsável relativo","Último contato","Próxima atividade","Histórico conferido em","Atualizado no CRM","Lido em","ID da leitura","Elegibilidade","Motivo","Vencimento de referência","Tipo de documento"],"Documentos":["Chave do documento","Chave do card","Tipo","ID de origem","Vencimento","Fonte da data","Validade verificada em","ID da leitura"],"Contatos":["Chave do evento","Chave do card","Data e hora","Canal","Resultado","ID da leitura"],"Preferencias":["Chave do card","Decisão pessoal","Rever em","Alterado em"],"Leituras":["ID da leitura","ID do funil","Início","Fim","Escopo","Cards lidos","Inseridos","Atualizados","Sem alteração","Pendentes","Resultado"],"Resultados":["ID do evento","Chave do card","Data e hora","ID do funil","Tipo de evento","Resultado","Canal","Vencimento de referência","Dias desde vencimento","Faixa no evento","Origem","ID da leitura","Versão do formato"]};
 function configurar(){
  const book=SpreadsheetApp.getActiveSpreadsheet();
@@ -23,16 +23,26 @@ function doGet(e){
  const nonce=String(e.parameter.n||'');
  if(nonce&&!/^[0-9a-f-]{36}$/.test(nonce))throw Error('Pedido inválido.');
  return HtmlService.createHtmlOutput(`<!doctype html><meta charset="utf-8"><style>body{font:16px system-ui;color:#18324a;max-width:610px;margin:36px auto;padding:18px}button{padding:10px;background:#12665c;color:white;border:none;border-radius:6px}p{line-height:1.6}</style>
- <h2>SPHubs · Sincronização pessoal</h2><p id="info">Aguardando o CRM. Se abriu esta página manualmente, selecione o arquivo da carteira ou baixe a base.</p>
+ <h2>SPHubs · Sincronização pessoal · 0.8.1.0</h2><p id="info">Aguardando o CRM. Se abriu esta página manualmente, selecione o arquivo da carteira ou baixe a base.</p>
  <button id="ok" disabled>Confirmar operação</button><hr><input type="file" id="file" accept=".json"><button id="down">Baixar base</button>
  <script>
  const crm='https://app.crmsphubs.com.br',nonce='${nonce}',info=document.getElementById('info'),ok=document.getElementById('ok');
- let port,request;
+ let port,request,timer;
+ function expired(){
+  request=null;ok.disabled=true;port?.close();port=null;
+  info.textContent='Conexão expirada. Volte ao CRM ou selecione o arquivo baixado. Nenhuma operação iniciada.';
+ }
  function show(data){
   if(!data||data.v!==1||!['read','sync','delta'].includes(data.mode)||data.mode!=='read'&&(!Array.isArray(data.cards)||!Array.isArray(data.events)))throw Error('arquivo');
+  clearTimeout(timer);
+  if(port&&data.expires){
+   if(Date.now()>=data.expires)return expired();
+   timer=setTimeout(expired,data.expires-Date.now());
+  }
   request=data;info.textContent=data.mode==='read'?'Consultar a base no Google Drive?':'Funil '+data.p+' · '+data.cards.length+' cards · '+data.events.length+' resultados. Confirme a atualização da planilha.';ok.disabled=false;}
  function run(data,chan){
-  ok.disabled=true;
+  if(chan&&data.expires&&Date.now()>=data.expires)return expired();
+  clearTimeout(timer);request=null;ok.disabled=true;
   info.textContent='Conferindo a base…';
   google.script.run.withFailureHandler(()=>{info.textContent='Não confirmado. Confira a planilha e a implantação antes de repetir.';if(chan)chan.postMessage({error:true});}).withSuccessHandler(x=>{
    info.textContent='Concluído. '+(data.mode==='read'?'Consulta. ':data.cards.length+' cards neste lote. ')+x.cards.length+' cards únicos na base.';
@@ -42,9 +52,10 @@ function doGet(e){
  }
  ok.onclick=()=>run(request,port);
  document.getElementById('down').onclick=()=>run({mode:'read',v:1},null);
- document.getElementById('file').onchange=async e=>{ok.disabled=true;request=null;port=null;try{show(JSON.parse(await e.target.files[0].text()));if(request.mode==='read')throw Error('arquivo');}catch{request=null;ok.disabled=true;info.textContent='Escolha o lote gerado por Baixar JSON para o Google. O resumo de diagnóstico e o retorno não são lotes.';}};
+ document.getElementById('file').onchange=async e=>{clearTimeout(timer);ok.disabled=true;request=null;port=null;try{show(JSON.parse(await e.target.files[0].text()));if(request.mode==='read')throw Error('arquivo');}catch{request=null;ok.disabled=true;info.textContent='Escolha o lote gerado por Baixar JSON para o Google. O resumo de diagnóstico e o retorno não são lotes.';}};
+ if(nonce)timer=setTimeout(expired,85000);
  if(nonce&&window.top.opener){
-  const c=new MessageChannel();port=c.port1;port.onmessage=e=>show(e.data);
+  const c=new MessageChannel();port=c.port1;port.onmessage=e=>{if(port===c.port1)show(e.data);};
   window.top.opener.postMessage({sphubs:nonce},crm,[c.port2]);
  }
  </script>`).setTitle('SPHubs · Sincronização pessoal');
@@ -100,7 +111,7 @@ function processar_(book,d){
  const cards=table('Cards'),prefs=table('Preferencias'),log=table('Leituras');
  const rules=book.getSheetByName('Regras').getRange(2,4,3,1).getValues().flat();
  if(!rules.every(n=>Number.isInteger(n)&&n>=0)||rules.reduce((a,b)=>a+b,0)!==10)throw Error('As vagas devem somar dez.');
- const finish=()=>({v:1,ack:d.mode==='read'?'':d.run,rules,cards:cards.rows.filter(r=>r[0]).map(r=>[r[0],r[3],r[11],r[13],r[15],r[16]]),prefs:prefs.rows.filter(r=>r[0]).map(r=>r.slice(0,4))});
+ const finish=()=>({v:1,connector:"0.8.1.0",ack:d.mode==='read'?'':d.run,rules,cards:cards.rows.filter(r=>r[0]).map(r=>[r[0],r[3],r[11],r[13],r[15],r[16],r[14],r[5],String(r[16]).match(/Contrato #([0-9]+)/)?.[1]||""]),prefs:prefs.rows.filter(r=>r[0]).map(r=>r.slice(0,4))});
  if(d.mode==='read')return finish();
  const validDate=n=>Number.isFinite(n)&&n>20000&&n<100000;
  const validKey=k=>typeof k==='string'&&/^[12]:[1-9]\d*$/.test(k);
@@ -116,15 +127,17 @@ function processar_(book,d){
   if(old&&old[11]>d.at){same++;continue;}
   const row=[c.key,d.p,c.key.slice(2),c.client,c.stage,c.state,c.owner,c.last,c.next,c.checked,c.changed,d.at,d.run,c.flag,c.reason,c.date,c.kind];
   if(c.flag==='Revisar')review++;
+  const identical=old&&row.every((v,i)=>[9,11,12].includes(i)||String(old[i])===String(v)||
+   [7,8,10,15].includes(i)&&Number.isFinite(v)&&Number.isFinite(old[i])&&Math.round(v*86400)===Math.round(old[i]*86400));
   if(!old)inserted++;
-  else if(row.every((v,i)=>[9,11,12].includes(i)||String(old[i])===String(v))){same++;}
+  else if(identical){same++;}
   else updated++;
   for(const [kind,k,date] of c.docs){
    if(!validDate(date)||!['Contrato','Laudo'].includes(kind))throw Error('Documento inválido.');
    const key=c.key+':'+kind+':'+(k||'card')+':'+date;
    if(!docs.get(key))docs.put([key,c.key,kind,k,date,'CRM',d.at,d.run]);
   }
-  if(d.mode==='delta'&&old&&row.every((v,i)=>[9,11,12].includes(i)||String(old[i])===String(v)))continue;
+  if(d.mode==='delta'&&identical)continue;
   cards.put(row);
  }
  for(const p of d.prefs){
@@ -134,8 +147,8 @@ function processar_(book,d){
  for(const e of d.events){
   if(!validKey(e.key)||e.key[0]!==d.p||!validDate(e.at)||!['Atendimento','Classificação','Fechamento'].includes(e.type)||!/^([a-f0-9-]{36}|[12]:\d+:(Ganho|Perdido))$/.test(e.id))throw Error('Evento inválido.');
   const date=e.date||cards.get(e.key)?.[15]||'';
-  const age=validDate(date)&&date<=e.at?Math.floor(e.at)-Math.floor(date):'';
-  const bucket=age===''?'Sem faixa':age<=30?'0–30':age<=59?'31–59':age<=120?'60–120':'121+';
+  const age=validDate(date)?Math.floor(e.at)-Math.floor(date):'';
+  const bucket=age===''?'Sem faixa':age<0?'A vencer':age<=30?'0–30':age<=59?'31–59':age<=120?'60–120':'121+';
   if(!events.get(e.id))events.put([e.id,e.key,e.at,e.key[0],e.type,e.result,e.channel,date,age,bucket,e.source,d.run,1]);
   if(e.type==='Atendimento'&&!contacts.get(e.id))contacts.put([e.id,e.key,e.at,e.channel,e.result,d.run]);
  }

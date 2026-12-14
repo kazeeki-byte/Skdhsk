@@ -157,9 +157,9 @@ async function run(browser){
      if(k==='44'){o.owner_id=171;o.tag_ids=[4];}
      if(k==='88')delete o.owner_id;
      if(k==='99')o.renewal_contract_id=59;
-     data={data:{bootstrap:{opportunity:o,rnv_panel:{}}}};
+     data={data:{bootstrap:{opportunity:o,rnv_panel:{},...window.extra?.[k]}}};
     }
-    if(url.includes('/timeline/'))data={data:{opportunity_id:k,more:k==='111',items:k==='55'||window.contatado?[{kind:'interaction'}]:[]}};
+    if(url.includes('/timeline/'))data={data:{opportunity_id:k,counts:window.counts?.[k],more:k==='111',items:k==='55'||window.contatado?[{kind:'interaction'}]:[]}};
     return new Response(JSON.stringify(data));
    };
   });
@@ -214,6 +214,26 @@ async function run(browser){
   await ui.getByText(/Card #22 mudou/).waitFor();
   await noWrite(p);
  },'2',['22','11','12','13','14','15','55']);
+ await test('Renovação lê JSON, bloqueia irmão ativo, preserva encerrado e separa futuros',async p=>{
+  await p.evaluate(()=>{
+   window.ajustes={11:{client_id:42,owner_id:137},13:{client_id:14,lost_at:'2026-01-01'}};
+   window.idades={11:-12,15:-30,16:-31};
+   window.extra={11:{tags:[{id:1}]},13:{tags:[{id:2}]},77:{rnv_panel:{card_block:{end_date:new Date().toLocaleDateString('sv-SE')}}}};
+   window.counts={12:{activity_overdue:1}};
+  });
+  await analyze(p);
+  const box=panel(p).getByText('Central de atendimento · Renovações').locator('..');
+  const ids=()=>box.locator('.renewQueue button:first-child').allTextContents();
+  assert.deepEqual(await ids(),['Conferir card #14','Conferir card #77']);
+  await box.getByText('A vencer em 1–30 dias (1)').click();
+  assert.deepEqual(await ids(),['Conferir card #15']);
+  await box.getByText(/Conferência manual/).click();
+  await box.getByText(/cliente em atendimento no card #11/).waitFor({timeout:3000});
+  await box.getByText('Atender próximo sugerido').click();
+  await p.waitForFunction(()=>abertos.includes('15'));
+  assert.deepEqual(await ids(),[]);
+  assert.deepEqual(await p.evaluate(()=>gravados),[]);
+ },'2',['22','11','12','13','14','15','16','77']);
  await test('Renovação distribui 7 recentes, 1 intermediário e 2 antigos sem incluir futuros ou arquivo',async p=>{
   await p.evaluate(()=>window.idades={22:0,11:1,12:2,13:3,14:4,15:5,16:30,17:31,18:59,19:60,20:119,21:120,23:121,24:-1,25:500,55:7});
   await analyze(p);
@@ -278,6 +298,30 @@ async function run(browser){
  const makeFuture=async p=>{
   await p.evaluate(()=>window.futuro());await p.locator('.sr-wait').waitFor();
  };
+ await test('Lote local pausa após card em andamento e retoma sem reler',async p=>{
+  await analyze(p);
+  const ui=panel(p);await ui.getByText('Google Drive · sincronização').click();
+  await p.evaluate(()=>{
+   const real=fetch;window.calls=[];
+   window.fetch=async(url,opts)=>{
+    if(url.includes('/load/')){
+     calls.push(url);
+     if(calls.length===1)await new Promise(r=>window.unblock=r);
+    }
+    return real(url,opts);
+   };
+  });
+  p.once('dialog',d=>d.accept());
+  await ui.getByText('Ler localmente').click();
+  await p.waitForFunction(()=>window.unblock);
+  await ui.getByText('Pausar leitura local').click();
+  await p.evaluate(()=>unblock());
+  await ui.getByText(/Leitura pausada/).waitFor();
+  await ui.getByText('Retomar leitura',{exact:true}).click();
+  await ui.getByText(/Pronta · funil 2/).waitFor();
+  assert.equal(await p.evaluate(()=>calls.length),3);
+  await noWrite(p);
+ },'2');
  await test('Lote local de 638 cards com aviso, abertura de card, redesenho e falha de rede',async p=>{
   await analyze(p);
   const ui=panel(p);
@@ -341,6 +385,17 @@ async function run(browser){
   ret.ack='';
   await ui.getByLabel('Importar retorno da planilha').setInputFiles({name:'retorno.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(ret))});
   await ui.getByText(/0 possíveis renovações/).waitFor();
+  const sibling=ret.cards.at(-1);
+  ret.connector="0.8.1.0";
+  sibling.splice(3,5,'Fora da fila',Math.floor(data.at)+10,'Contrato','Com tag · Sem indicação','Aberto');
+  const importAgain=()=>ui.getByLabel('Importar retorno da planilha').setInputFiles({name:'retorno.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(ret))});
+  await importAgain();
+  await ui.getByText('Conector 0.8.1.0',{exact:true}).waitFor();
+  await ui.getByText('Conferir outro card do cliente · 1').waitFor();
+  await ui.getByText(/0 possíveis renovações/).waitFor();
+  sibling[7]='Ganho';
+  await importAgain();
+  await ui.getByText(/1 possíveis renovações/).waitFor();
   ret.cards.push(offer);
   await ui.getByLabel('Importar retorno da planilha').setInputFiles({name:'retorno.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(ret))});
   await ui.getByText(/Base com chaves repetidas/).waitFor();
@@ -423,6 +478,16 @@ async function run(browser){
   await p.locator('[data-minutes="60"]').evaluate(b=>b.remove());
   await setSilence(p,'snooze');
   await p.waitForFunction(()=>acoes.length);await p.waitForTimeout(900);
+  assert.deepEqual(await p.evaluate(()=>acoes),['Fechar por enquanto']);await noWrite(p);
+ });
+ await test('Silêncio prefere o botão ao X com o mesmo rótulo',async p=>{
+  await aviso(p,false,true);
+  await p.locator('[data-minutes="60"]').evaluate(b=>{
+   b.remove();
+   document.querySelector('#crm360-overdue-commitment-dialog').insertAdjacentHTML('afterbegin','<button class="crm360-commitment-temp-close-x crm360-overdue-commitment-icon-btn" data-crm360-alert-action="temporary_close" aria-label="Fechar por enquanto"></button>');
+  });
+  await setSilence(p,'snooze');
+  await p.waitForFunction(()=>acoes.length,null,{timeout:4000});
   assert.deepEqual(await p.evaluate(()=>acoes),['Fechar por enquanto']);await noWrite(p);
  });
  await test('Silêncio espera a opção de uma hora aparecer no aviso',async p=>{

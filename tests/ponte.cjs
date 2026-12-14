@@ -31,6 +31,15 @@ const {chromium}=require('playwright'),vm=require('node:vm'),fs=require('node:fs
   const tab=await popup;
   await tab.frameLocator('iframe').getByText('Confirmar operação').click({timeout:6000});
   await root.getByText(/0 cards na base/).waitFor({state:'attached',timeout:6000});
+  const orphan=await context.newPage();
+  await orphan.clock.install();
+  await orphan.goto(host+'/');
+  await orphan.clock.fastForward(86000);
+  await orphan.getByText(/Conexão expirada/).waitFor({timeout:3000});
+  assert.equal(await orphan.locator('#ok').isDisabled(),true);
+  await orphan.locator('#file').setInputFiles({name:'lote.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({v:1,p:2,mode:'sync',cards:[],events:[]}))});
+  await orphan.locator('#ok').click({timeout:3000});
+  await orphan.getByText(/Salvar retorno/).waitFor({timeout:3000});
   assert.deepEqual(errors,[]);console.log('OK · canal de retorno entre navegador e janela simulada do conector');
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1});

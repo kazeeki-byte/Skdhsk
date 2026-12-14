@@ -1,4 +1,4 @@
-# SPHubs 0.8.0.3 · Atendimento no card
+# SPHubs 0.8.1.0 · Atendimento no card
 
 ## Google Drive
 
@@ -13,7 +13,7 @@ Consulte integracao/LEIA-ME.txt. Use uma cópia sem clientes para validar a impl
 5. **Conferir card** relê o responsável e o histórico da sugestão antes de abrir. A análise não assume oportunidades, envia mensagens ou altera contratos. Refazer a análise atualiza a lista. Verifique também que a seção não aparece no Comercial.
 
 6. Confira a fila sugerida com vencimentos de hoje e dos últimos 120 dias. Se houver volume, cada dez sugestões incluem sete de hoje a 30 dias, uma de 31 a 59 e duas de 60 a 120. Na recuperação, os mais próximos de 120 dias vêm primeiro. As vagas restantes vão para outras faixas. O filtro por faixa permite atender uma delas isoladamente.
-7. Teste **Deixar para depois** e **Voltar à fila**. A escolha dura até refazer a análise ou recarregar. Abrir um card o retira desta lista sem registrar atendimento. Em **Mais de 120 dias**, confira as oportunidades antigas separadamente. Nenhum card é descartado pela idade.
+7. Teste **Deixar para depois** e **Voltar à fila**. Novos adiamentos ficam no navegador até amanhã. Refaça a análise ao mudar de dia. Abrir um card o retira desta lista sem registrar atendimento. Em **Mais de 120 dias**, confira as oportunidades antigas separadamente. Nenhum card é descartado pela idade.
 
 Os testes simulam o CRM. Validar no ambiente real a posição das datas na tabela, os campos de validade de laudo e a paginação do histórico. A lista de contratos é consultada pelo relatório nativo e as oportunidades e históricos são lidos por GET. Nenhum detalhe de cliente é exportado por esta função.
 

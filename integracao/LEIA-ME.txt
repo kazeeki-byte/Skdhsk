@@ -1,4 +1,4 @@
-SPHubs 0.8.0.4 | Ativar a base pessoal
+SPHubs 0.8.1.0 | Ativar a base pessoal
 
 A planilha está pronta. Falta associar o conector à sua conta e instalar o gerenciador no navegador que usa o CRM. Faça a primeira sincronização com um filtro pequeno. Não use conta ou navegador compartilhado.
 
@@ -37,3 +37,11 @@ Renovações · O motivo na coluna O de Cards indica Virgem quando não há tag 
 • Analise inicia com os últimos 30 dias. Para consultar outro período, substitua as datas B2 e C2. Ganhos ÷ (ganhos + perdas) mede os fechamentos observados, não a conversão de toda a carteira.
 • O sistema não recupera automaticamente todas as vendas passadas. Se um card sair do Kanban antes de ser lido, seu fechamento pode faltar. Há no máximo um ganho e uma perda por card. A data de referência é a disponível na sincronização. Sem data verificável, o evento fica sem faixa.
 • Não inclua dados de identificação pessoal, conversas, anexos ou credenciais. Não compartilhe a planilha ou os arquivos de sincronização com terceiros.
+
+6. Validação da 0.8.1.0
+• Confira 0.8.1.0 no painel do CRM e no título da página /exec. Use a implantação existente, com acesso Somente eu.
+• Carregue a carteira completa de Renovações. Em Meu dia → Google Drive, use Ler localmente. Pausar leitura local espera o card em andamento e preserva o lote nesta aba. Retomar leitura continua do próximo card. Recarregar a página descarta o lote em memória.
+• Envie a leitura completa uma vez para atualizar os motivos antigos. Compare o total de chaves únicas com o filtro e confira a versão no retorno. A fila só conhece os cards efetivamente lidos. Resultados de lotes antigos ou parciais podem estar desatualizados.
+• Na Central, Atender próximo sugerido abre um card por clique para conferência. Cada abertura retira o card daquela lista, sem registrar atendimento. Para evitar duas análises, use Atender próximo do Drive depois de sincronizar. Escolha uma fila por vez.
+• Vencimentos nos próximos 30 dias estão separados. Os vencidos mantêm as vagas de Regras. Novos adiamentos duram até amanhã e ficam no navegador. Para enviar preferências, ative o registro antes de iniciar o lote.
+• O pacote foi testado com simulações locais. Antes de abordar, confirme histórico, cliente e vencimento. Não execute repararBase como parte da atualização normal.
