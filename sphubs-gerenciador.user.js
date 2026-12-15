@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         SPHubs - Gerenciador de Carteira
 // @namespace    caio-sp-segmed
-// @version      0.8.3.1
+// @version      0.8.3.2
 // @description  Atendimento por card com retomada de marcados, preservação do retorno, rascunhos e conferência financeira
 // @match        https://app.crmsphubs.com.br/admin/*
 // @run-at       document-idle
@@ -12,6 +12,7 @@
 // ==/UserScript==
 (() => {
 'use strict';
+// 0.8.3.2: Agendar e reagendar próximas atividades sem o limite de 30 dias; aceita qualquer data futura válida.
 // 0.8.3.1: Corrigir minha tag lê as tags do card em bootstrap.tags, formato atual da Central.
 // 0.8.3.0: Ignora recusas do painel de indicações da Central e registra o endereço de cada 403 no diagnóstico.
 // 0.8.2.9: Limpeza única das pausas antigas, limite para 403 repetidos e nova conferência da tag.
@@ -2214,10 +2215,12 @@ function followDeleteModel(c,note){const data=sessionModels,a=Array.isArray(data
 function followNoteValid(note){return typeof note==='string'&&!!note.trim()&&note.trim().length<=1000;}
 let followRunning=false,followFeedback=null,followDraft=null,followCollapsed=false;
 const followGlobalStop=el('button','Parar acompanhamento',head);followGlobalStop.type='button';followGlobalStop.hidden=true;followGlobalStop.style.flex='0 0 auto';followGlobalStop.onclick=()=>{if(followRunning){stopScan=true;say('Parada solicitada; confira o card antes de repetir.');}};
+// Horizonte técnico apenas para barrar datas digitadas por engano (ex.: ano 20270).
+const FOLLOW_MAX_DAYS=3650;
 function followDate(offset,now=new Date()){const d=new Date(now);d.setDate(d.getDate()+offset);return dateKey(d);}
 function followValid(date,time,now=new Date()){
  if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!/^([01]\d|2[0-3]):[0-5]\d$/.test(time))return false;
- const d=new Date(date+'T12:00:00');return Number.isFinite(+d)&&dateKey(d)===date&&date>=followDate(0,now)&&date<=followDate(30,now)&&future(date,time,now);
+ const d=new Date(date+'T12:00:00');return Number.isFinite(+d)&&dateKey(d)===date&&date>=followDate(0,now)&&date<=followDate(FOLLOW_MAX_DAYS,now)&&future(date,time,now);
 }
 function followPlan(d,r,date,time,note,replace,c='note',keep=false){
  const fail=reason=>({ok:false,reason});
@@ -2225,7 +2228,7 @@ function followPlan(d,r,date,time,note,replace,c='note',keep=false){
  if(!isOpenOpportunity(d))return fail('Oportunidade não está em andamento.');
  if(!noDraft(d)||quickEditedForms.has(one('#crm360-occ-edit-form',d)))return fail('Há edição ou rascunho aberto no CRM.');
  if(!allowedChannel(c)||!channelTab(d,c)||!activeQuickChannel(d)||!fieldsFor(d,activeQuickChannel(d)))return fail('Abra Nota, Ligação, WhatsApp ou Proposta sem rascunho, com Caio como responsável.');
- if(!(keep?future(date,time):followValid(date,time))||!followNoteValid(note))return fail('Informe uma observação e data/hora futura em até 30 dias.');
+ if(!(keep?future(date,time):followValid(date,time))||!followNoteValid(note))return fail('Informe uma observação e data/hora futura.');
  const state=liveState(r),x={id:r.id,state,stage:stageOf(d),date,time,note:note.trim(),channel:c,status:'pending',keep,replaceFuture:!keep&&state==='ok'&&replace===true};
  if(keep&&(state!=='ok'||c==='note'||currentSlot(d)!==date+' '+time))return fail('Compromisso futuro mudou. Confira o card.');
  let oldTask=null;
@@ -2395,7 +2398,7 @@ function followSync(ctx,host){
   stop.onclick=()=>{if(followRunning)stopScan=true;};
  }
  const dt=h.querySelector('input[type=date]'),tm=h.querySelector('input[type=time]'),b=h.querySelector('.sphubs-follow-btn'),reset=h.querySelector('.sphubs-follow-reset'),stop=h.querySelector('.sphubs-follow-stop'),info=h.querySelector('.sphubs-follow-result');
- dt.min=followDate(0);dt.max=followDate(30);
+ dt.min=followDate(0);dt.max=followDate(FOLLOW_MAX_DAYS);
  const running=followRunning||scanning||busy;const foldBtn=h.querySelector('.sphubs-follow-toggle');if(foldBtn.disabled!==running)foldBtn.disabled=running;let why='',plan=null;
  const note=h.querySelector('.sphubs-follow-text'),model=h.querySelector('select[aria-label="Modelo de observação"]'),channel=h.querySelector('.sphubs-follow-channel'),replace=h.querySelector('.sphubs-follow-replace-check'),previous=h.querySelector('.sphubs-follow-old');
  if(!running){try{plan=followPlan(d,r,dt.value,tm.value,note.value,replace.checked,channel.value);why=plan.ok?'':plan.reason;}catch{why='Aguardando controles do CRM.';}if(cardBlocked(p,r.id))why=rescheduleHistoryPending(p,r.id)?RESCHEDULE_HISTORY_PENDING:'Pendência deste card · confira na aba Pendências.';}
@@ -2624,7 +2627,7 @@ async function rescheduleObserveLive(r,origin,stage,approved,desired,trace,step,
 function rescheduleSync(ctx,host){const {d,r,p}=ctx;let h=host.querySelector('[data-sphubs-reschedule]');if(!h){h=document.createElement('details');h.dataset.sphubsReschedule='';h.open=!rescheduleCollapsed;h.addEventListener('toggle',()=>{if(h.isConnected)rescheduleCollapsed=!h.open;});const title=el('summary','Reagendar compromisso',h);const inner=el('div',undefined,h,'sphubs-reschedule-inner');const prev=el('p','',inner);prev.className='rs-prev';el('p','Altera apenas o prazo. Mantém a atividade original, sem novo atendimento.',inner,'sphubs-reschedule-note');const presets=el('div',undefined,inner,'sphubs-follow-controls sphubs-reschedule-presets');const controls=el('div',undefined,inner,'sphubs-follow-controls sphubs-reschedule-date');const dt=el('input',undefined,controls);dt.type='date';dt.setAttribute('aria-label','Nova data do reagendamento');const tm=el('input',undefined,controls);tm.type='time';tm.setAttribute('aria-label','Novo horário do reagendamento');const b=el('button','Reagendar sem novo registro',controls);b.type='button';b.className='sphubs-follow-btn';const info=el('p','',inner,'sphubs-follow-status');info.setAttribute('role','status');for(const n of [1,2,3,5,7,15,30]){const q=el('button','+'+n+'d',presets);q.type='button';q.onclick=()=>{dt.value=followDate(n);change();};}const change=()=>{if(rescheduleDraft){rescheduleDraft.date=dt.value;rescheduleDraft.time=tm.value;rescheduleFeedback=null;}rescheduleSync(ctx,host);};dt.oninput=change;tm.oninput=change;for(const ev of ['pointerdown','mousedown','dblclick','keydown','click'])h.addEventListener(ev,e=>e.stopPropagation());host.append(h);}
  const dt=h.querySelector('input[type=date]'),tm=h.querySelector('input[type=time]'),b=h.querySelector('.sphubs-follow-btn'),prev=h.querySelector('.rs-prev'),info=h.querySelector('[role=status]');let a=null,why='';try{if(scanning||busy)throw Error('Outra operação em andamento.');if(cardBlocked(p,r.id))throw Error(rescheduleHistoryPending(p,r.id)?RESCHEDULE_HISTORY_PENDING:'Pendência deste card: confira antes de reagendar.');a=rescheduleTarget(d,r).task;}catch(e){why=e.message;}
  if(a&&(!rescheduleDraft||rescheduleDraft.p!==p||rescheduleDraft.id!==r.id||rescheduleDraft.key!==a.key||rescheduleDraft.oldDue!==a.due)){rescheduleDraft={p,id:r.id,key:a.key,oldDue:a.due,date:followDate(5),time:a.due.slice(11)};}
- if(rescheduleDraft?.p===p&&rescheduleDraft.id===r.id){if(dt.value!==rescheduleDraft.date)dt.value=rescheduleDraft.date;if(tm.value!==rescheduleDraft.time)tm.value=rescheduleDraft.time;}dt.min=followDate(0);dt.max=followDate(30);
+ if(rescheduleDraft?.p===p&&rescheduleDraft.id===r.id){if(dt.value!==rescheduleDraft.date)dt.value=rescheduleDraft.date;if(tm.value!==rescheduleDraft.time)tm.value=rescheduleDraft.time;}dt.min=followDate(0);dt.max=followDate(FOLLOW_MAX_DAYS);
  const expectedStage=stageOf(d),desired=dt.value+' '+tm.value,valid=!!a&&followValid(dt.value,tm.value)&&desired!==a.due;const label=a?'Atual: '+a.title+' · '+a.due:cardBlocked(p,r.id)?'Conferência pendente · não repita o reagendamento.': 'Selecione um card com compromisso pendente.';if(prev.textContent!==label)prev.textContent=label;if(b.disabled!==(!!why||!valid))b.disabled=!!why||!valid;for(const e of [dt,tm,...h.querySelectorAll('button:not(.sphubs-follow-btn)')])if(e.disabled!==!!why)e.disabled=!!why;const f=rescheduleFeedback?.p===p&&rescheduleFeedback.id===r.id?rescheduleFeedback.text:'';const text=f&&rescheduleHistoryPending(p,r.id)?f+' '+RESCHEDULE_HISTORY_PENDING:f||why||(a?'Mantém o ID e o horário original por padrão. Não registra novo contato.':'');if(info.textContent!==text)info.textContent=text;const statusKind=f?(f.startsWith('Reagendado e conferido:')?'ok':'error'):'';if(info.dataset.kind!==statusKind)info.dataset.kind=statusKind;b.onclick=async()=>{try{if(!a||!valid||why)throw Error('Confira o prazo antes de reagendar.');await rescheduleRun(r,p,a,dt.value,tm.value,expectedStage);}catch(e){recordQuickAttempt(p,r.id,'reschedule',e.message);rescheduleFeedback={p,id:r.id,text:'Não iniciado: '+e.message};say(rescheduleFeedback.text);quickSync();}};
 }
 // 0.6.9.2.1: avoid the native dirty-state bug at its source. No dirty reset or direct POST.
@@ -2841,7 +2844,7 @@ function rbCapacity(p,x){
 
 // Distribui somente os itens lidos e incluídos; mais atrasados primeiro. Nenhuma leitura no CRM.
 function rbAssign(plan){
- if(!plan)return;const o=rbOptions(),max=followDate(30);
+ if(!plan)return;const o=rbOptions(),max=followDate(FOLLOW_MAX_DAYS);
  const list=plan.items.filter(x=>x.read).sort((a,b)=>a.oldDue.localeCompare(b.oldDue)||(+a.id)-(+b.id));
  const occ=o.cap&&o.countExisting?rbOccupancy(plan.pipeline):{counts:new Map(),byId:new Map(),src:{kanban:0,ledger:0}};
  if(o.cap&&o.countExisting)for(const item of list){
@@ -2860,7 +2863,7 @@ function rbAssign(plan){
   let day=o.date;
   while(day<=max){if(o.skipWeekend&&rbWeekend(day)){day=rbAddDays(day,1);continue;}if(o.cap&&x.include&&(counts.get(day)||0)-(occ.byId.get(x.id)===day?1:0)>=o.cap){day=rbAddDays(day,1);continue;}break;}
   x.date=day;x.time=time;x.desired=day+' '+time;
-  if(day>max){x.reason='Passaria do limite de 30 dias. Aumente o máximo por dia ou escolha uma data mais próxima.';continue;}
+  if(day>max){x.reason='Data fora do intervalo permitido. Escolha uma data mais próxima.';continue;}
   if(!followValid(day,time)){x.reason='Prazo no passado (o horário já passou hoje).';continue;}
   if(x.desired===x.oldDue){if(o.cap&&!o.countExisting&&x.include)counts.set(day,(counts.get(day)||0)+1);x.reason='Já está nesse prazo.';continue;}
   x.ok=true;
@@ -3086,7 +3089,7 @@ async function rbOne(r,p,x,item,next=null){
  try{
   await scanGate(deadline);
   if(cardBlocked(p,x.id,{ignoreSan:true}))return await early('Pendência individual deste card; nada enviado.');
-  if(!followValid(x.date,x.time))return await early('O novo prazo deixou de ser válido (passado ou acima de 30 dias); nada enviado.');
+  if(!followValid(x.date,x.time))return await early('O novo prazo deixou de ser válido (data no passado); nada enviado.');
   const t0=Date.now();if(rbOpenOn===r.id&&drawer()){rbOpenOn=null;await until(()=>readyCard(r),'card e histórico estabilizarem',300,deadline);d=verifyDrawer(r);step.openedBySwitch=true;}else{rbOpenOn=null;d=await openForExec(r,deadline);}step.openMs=Date.now()-t0;
   // Idempotência: só leitura. Prazo já igual ao desejado = already_done, sem POST.
   let tasks;try{tasks=pendingTasks(d,r);}catch(e){return await skip(e.message);}
@@ -3202,7 +3205,7 @@ async function rbExecute(){
  u.moreDue=btn(dueBox,'Próximo bloco',markOverdueBlock);u.moreDue.hidden=true;
  btn(dueBox,'Consultar responsáveis dos vencidos',lookupOverdue);
  const cfg=el('details',undefined,v,'section');u.cfg=cfg;cfg.open=true;el('summary','1 · Escolha o novo prazo',cfg);
- u.date=field(cfg,'Nova data (a partir de)','date');u.date.value=followDate(1);u.date.min=followDate(0);u.date.max=followDate(30);
+ u.date=field(cfg,'Nova data (a partir de)','date');u.date.value=followDate(1);u.date.min=followDate(0);u.date.max=followDate(FOLLOW_MAX_DAYS);
  const presets=el('div',undefined,cfg,'row');for(const d of [1,2,3,5,7,15])btn(presets,'+'+d+'d',()=>{u.date.value=followDate(d);rbChanged();});
  u.timeMode=field(cfg,'Horário','select',[['keep','Manter o horário de cada compromisso'],['fixed','Usar um horário fixo']]);
  u.time=field(cfg,'Horário fixo','time');u.time.value='09:00';
@@ -3211,7 +3214,7 @@ async function rbExecute(){
  const xl=el('label',undefined,cfg);u.existing=el('input',undefined,xl);u.existing.type='checkbox';u.existing.checked=true;xl.append(document.createTextNode(' No máximo por dia, contar o que já está em cada dia (Kanban e lotes anteriores)'));
  const mine=el('label',undefined,cfg);u.mineOnly=el('input',undefined,mine);u.mineOnly.type='checkbox';
  mine.append(' Contar só os cards com a tag Caio no Kanban. Os itens do lote e as reservas fora da tela continuam na conta.');
- el('p','Os mais atrasados recebem as primeiras datas. Limite: até 30 dias à frente e até '+RB_LIMIT+' cards por execução.',cfg,'muted');
+ el('p','Os mais atrasados recebem as primeiras datas. Limite: até '+RB_LIMIT+' cards por execução.',cfg,'muted');
  u.preview=btn(cfg,'Conferir pelo servidor (sem gravar)',rbPrepareServer);
  btn(cfg,'Conferir marcados (sem gravar)',rbPrepare).title='Alternativa com abertura dos cards. Substitui a prévia anterior.';
  el('p','A consulta direta não abre cards. Se houver dados incompletos, use a segunda opção só nos casos que desejar conferir pelo CRM. A execução usa o formulário nativo.',cfg,'muted');u.preview.classList.add('primary');
@@ -3886,7 +3889,7 @@ function quickSlot(ctx,date,exact){
  }
  const counts=new Map();
  for(const day of dates.values())counts.set(day,1+(counts.get(day)||0));
- const limit=followDate(30);
+ const limit=followDate(FOLLOW_MAX_DAYS);
  if(!validDay(date)||date<followDate(1)||date>limit)return null;
  for(let day=date;day<=limit;day=rbAddDays(day,1)){
   if(exact&&day!==date)break;
@@ -3913,7 +3916,7 @@ function buildPreview(ctx,kind,date,swap){
   if(ownerOf(d)!=='mine'||!stage||!isOpenOpportunity(d)||!noDraft(d)||hasOtherModal())return {p,id:r.id,kind,ok:false,text:'Confira o responsável, o estado do card e os rascunhos no CRM.'};
   return {p,id:r.id,kind,mode:'label',stage,ok:true,text:'#'+r.id+' já foi atendido hoje. Marcar “'+RESULT_LABEL[kind]+'” só no gerenciador, sem novo registro ou alteração do prazo no CRM.'};
  }
- if(kind==='retomar'&&attended){let a=null;try{a=rescheduleTarget(d,r).task;}catch(e){return {p,id:r.id,kind,ok:false,text:e.message};}const time=a.due.slice(11);if(!followValid(date,time))return {p,id:r.id,kind,ok:false,text:'Escolha uma data futura em até 30 dias.'};if(a.due===date+' '+time)return {p,id:r.id,kind,ok:false,text:'O compromisso já está nesse prazo.'};
+ if(kind==='retomar'&&attended){let a=null;try{a=rescheduleTarget(d,r).task;}catch(e){return {p,id:r.id,kind,ok:false,text:e.message};}const time=a.due.slice(11);if(!followValid(date,time))return {p,id:r.id,kind,ok:false,text:'Escolha uma data futura.'};if(a.due===date+' '+time)return {p,id:r.id,kind,ok:false,text:'O compromisso já está nesse prazo.'};
   return {p,id:r.id,kind,stage:stageOf(d),mode:'reschedule',ok:true,date,time,task:a,text:'Muda o compromisso pendente de '+dm(a.due.slice(0,10))+' para '+dm(date)+' às '+time+', sem novo atendimento (o de hoje já foi registrado).'};}
  if(!preset&&!['retomar','aguardando'].includes(kind))return {p,id:r.id,kind,ok:false,text:'Resultado inválido.'};
  const channel=preset?.channel||'whatsapp',days=kind==='sem_resposta'?(rec?.misses>=2?3:1):5;
@@ -3991,7 +3994,7 @@ function resultSync(ctx,host){
   mk('Trocar data','sr-swap',cf).hidden=true;
   for(const n of [1,2,3,5,7,15,30]){
    const date=quickDay(n),o=new Option('+'+n+(n===1?' dia':' dias')+' · '+dm(date),String(n));
-   o.disabled=date>followDate(30);dates.add(o);
+   o.disabled=date>followDate(FOLLOW_MAX_DAYS);dates.add(o);
   }
   mk('Confirmar','sr-btn sr-ok',cf);mk('Confirmar e próximo','sr-btn sr-go',cf);mk('Cancelar','sr-cancel',cf);
   h.append(closing);
@@ -4014,7 +4017,7 @@ function resultSync(ctx,host){
  if(st.textContent!==text)st.textContent=text;const kind=m?.kind||(rec&&!rec.result&&attended?'warn':'');if(st.dataset.kind!==kind)st.dataset.kind=kind;
  for(const b of h.querySelectorAll('.sr-btn:not(.sr-ok),.sr-preset'))b.disabled=running||blocked;dt.disabled=running||blocked;
  for(const b of h.querySelectorAll('.sr-btn:not(.sr-ok)'))b.classList.toggle('sr-current',!!rec?.result&&(b.dataset.result===rec.result||b.classList.contains({aguardando:'sr-wait',retomar:'sr-resume',perdido:'sr-lost'}[rec.result])));
- pre.hidden=!resultResumeOpen;dt.min=followDate(1);dt.max=followDate(30);
+ pre.hidden=!resultResumeOpen;dt.min=followDate(1);dt.max=followDate(FOLLOW_MAX_DAYS);
  cf.hidden=!resultPending;if(resultPending){if(pv.textContent!==resultPending.text)pv.textContent=resultPending.text;pv.dataset.kind=resultPending.ok?'':'error';ok.hidden=!resultPending.ok;ok.disabled=running||blocked||!resultPending.ok;}
  more.textContent=quickMoreOpen?'Menos ▾':'Mais ▸';more.title='Novo atendimento completo, concluir atividades e reagendar';
  const ask=(kind,date,swap=false)=>{
@@ -4058,7 +4061,7 @@ function resultSync(ctx,host){
  h.querySelector('.sr-lost').onclick=()=>{resultResumeOpen=null;ask('perdido');};
  h.querySelector('.sr-won').onclick=async()=>{resultResumeOpen=null;resultMsg=null;resultPending={p,id:r.id,ok:false,text:'Conferindo contrato e faturas…'};const request=resultPending;quickSync();let pv;try{pv={...await wonPreview(ctx),mode:'won'};}catch(e){pv={p,id:r.id,ok:false,text:'Não foi possível conferir: '+e.message};}if(resultPending===request&&activePipeline()===p&&drawer()===d&&drawerIdentity(d)[0]===r.id)resultPending=pv;quickSync();};
  for(const b of pre.querySelectorAll('.sr-preset')){
-  b.disabled=running||blocked||quickDay(+b.dataset.days)>followDate(30);
+  b.disabled=running||blocked||quickDay(+b.dataset.days)>followDate(FOLLOW_MAX_DAYS);
   b.onclick=()=>{const v=quickDay(+b.dataset.days);dt.value=v;ask('retomar',v);};
  }
  dt.onchange=()=>{if(dt.value)ask('retomar',dt.value);};
