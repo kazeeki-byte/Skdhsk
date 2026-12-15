@@ -26,7 +26,7 @@ Use **Atualizar pagamentos** para consultar as listagens financeiras. A conferê
 
 ## Meus vencidos em lote
 
-Em **Reagendar lote → Meus vencidos**, o gerenciador lê os cards carregados no Kanban com sinal de vencido e lista os seus, do mais antigo para o mais recente, com os dias de atraso. O responsável vem da leitura automática, da consulta direta, do JSON do Google ou do atributo `data-owner-id` do card, quando o CRM o expõe. **Consultar responsáveis dos vencidos** consulta por GET só os vencidos ainda sem responsável identificado.
+Em **Reagendar lote → Meus vencidos**, o gerenciador lê os cards carregados no Kanban com sinal de vencido e lista os seus, do mais antigo para o mais recente, com os dias de atraso. O responsável vem da leitura automática, da consulta direta, do JSON do Google do atributo `data-owner-id` do card, quando o CRM o expõe, ou da tag **Caio** no card. O Kanban atual não traz o responsável no card, então a tag é o sinal usado na leitura passiva. **Consultar responsáveis dos vencidos** consulta por GET só os vencidos ainda sem responsável identificado.
 
 Os filtros **Mostrar** e **Atraso mínimo** mudam só a lista. **Marcar todos do filtro** e **Desmarcar do filtro** ajustam a seleção. **Levar ao lote** marca no Kanban até 20 dos selecionados. O restante continua selecionado para o próximo bloco. **Destacar meus vencidos no Kanban** esmaece os outros cards e contorna os seus, sem clicar nem consultar o CRM. A prévia do lote continua conferindo o responsável e o prazo no servidor antes de qualquer gravação.
 

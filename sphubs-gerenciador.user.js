@@ -12,7 +12,7 @@
 // ==/UserScript==
 (() => {
 'use strict';
-// 0.8.4.0: Meus vencidos com filtro por atraso, seleção em lote marcável, destaque no Kanban e consulta só dos responsáveis não identificados.
+// 0.8.4.0: Meus vencidos com filtro por atraso, seleção em lote marcável, reconhecimento pela tag Caio, destaque no Kanban e consulta só dos responsáveis não identificados.
 // 0.8.3.2: Agendar e reagendar próximas atividades sem o limite de 30 dias; aceita qualquer data futura válida.
 // 0.8.3.1: Corrigir minha tag lê as tags do card em bootstrap.tags, formato atual da Central.
 // 0.8.3.0: Ignora recusas do painel de indicações da Central e registra o endereço de cada 403 no diagnóstico.
@@ -2911,7 +2911,7 @@ function rbRenderResults(){
  for(const i of log.items){const card=el('div',undefined,u.result,'sanItem');const st=i.steps?.[0]||{};el('strong',(sanReportName(i,log.pipeline)||'Nome não carregado')+' #'+i.id,card);el('p',(labels[i.status]||i.status)+' · '+(st.due||'?')+' → '+(st.desiredDue||'?'),card,['done','already_done'].includes(i.status)?'good':'muted');if(i.error)el('p',i.error,card,'warn');if(['uncertain','writing','pending','skipped'].includes(i.status))btn(card,'Abrir card #'+i.id,()=>sanOpenReport(i,log.pipeline));}
 }
 // Meus vencidos: leitura passiva do Kanban (sinal vencido + prazo do card). O responsável vem da leitura
-// automática, da consulta direta, do JSON do Google ou do atributo data-owner-id do card, quando o CRM o expõe.
+// automática, da consulta direta, do JSON do Google, do atributo data-owner-id (se o CRM o expuser) ou da tag Caio no card.
 // A prévia do lote sempre reconfere o responsável no servidor antes de qualquer gravação.
 let overdueQueue=null;
 function dueOwner(p,k,card){
@@ -2919,6 +2919,8 @@ function dueOwner(p,k,card){
  const hint=hintOwner(p,k);if(hint&&hint!=='unknown')return {owner:hint,src:'consulta'};
  const raw=norm(card?.getAttribute?.('data-owner-id'));
  if(/^\d{1,9}$/.test(raw))return {owner:raw==='137'?'mine':raw==='0'?'unassigned':'other',src:'kanban'};
+ // A tag Caio (id 11) acompanha o responsável 137 no fluxo do gerenciador. Serve só para pré-selecionar.
+ if(card&&all('.crm360-card-tag',card).some(t=>t.getAttribute('data-tag-id')==='11'||fold(t.getAttribute('title')||t.textContent)==='caio'))return {owner:'mine',src:'tag'};
  return {owner:'',src:''};
 }
 function dueItems(p){
@@ -2951,8 +2953,8 @@ function dueRender(){
  if(!q||q.p!==activePipeline()){u.dueInfo.textContent='Clique em Meus vencidos para ler o Kanban carregado. Vencidos de outros responsáveis não entram no lote.';u.selectDue.hidden=true;u.dueTools.hidden=true;return;}
  for(const k of [...q.picked])if(!q.items.some(x=>x.id===k&&dueSelectable(x))||q.sent.has(k))q.picked.delete(k);
  const mine=q.items.filter(x=>x.owner==='mine'),unknown=q.items.filter(x=>!x.owner),others=q.items.length-mine.length-unknown.length;
- const fromBoard=mine.filter(x=>x.src==='kanban').length;
- u.dueInfo.textContent=mine.length+' seus vencidos · '+q.items.length+' vencidos no Kanban carregado · '+others+' de outros · '+unknown.length+' sem responsável identificado'+(fromBoard?' · '+fromBoard+' identificados pelo card':'')+(q.sent.size?' · '+q.sent.size+' já levados ao lote':'')+'.'+(unknown.length?' Use Consultar responsáveis para incluir os não identificados.':'');
+ const fromBoard=mine.filter(x=>x.src==='kanban').length,fromTag=mine.filter(x=>x.src==='tag').length;
+ u.dueInfo.textContent=mine.length+' seus vencidos · '+q.items.length+' vencidos no Kanban carregado · '+others+' de outros · '+unknown.length+' sem responsável identificado'+(fromBoard?' · '+fromBoard+' identificados pelo card':'')+(fromTag?' · '+fromTag+' pela tag Caio':'')+(q.sent.size?' · '+q.sent.size+' já levados ao lote':'')+'.'+(unknown.length?' Use Consultar responsáveis para incluir os não identificados.':'');
  u.dueTools.hidden=false;u.lookupDue.textContent='Consultar responsáveis dos vencidos ('+unknown.length+' sem identificação)';
  const shown=dueVisible(q),label={mine:'Seu',other:'Outro responsável',unassigned:'Sem responsável','':'Responsável não identificado'};
  for(const x of shown){
@@ -2960,7 +2962,7 @@ function dueRender(){
   cb.checked=q.picked.has(x.id);cb.disabled=!dueSelectable(x);cb.setAttribute('aria-label','Selecionar vencido '+x.id);
   cb.onchange=()=>{if(cb.checked)q.picked.add(x.id);else q.picked.delete(x.id);dueCount();};
   l.append(document.createTextNode(' '+x.name+' #'+x.id));
-  el('p',(x.late!=null?'Vencido há '+x.late+(x.late===1?' dia':' dias'):'Vencido')+(x.day?' ('+dm(x.day)+')':'')+' · '+(x.blocked?'pendência de execução':label[x.owner]||label[''])+(x.src==='kanban'?' (pelo card)':''),card,x.blocked||x.owner&&x.owner!=='mine'?'warn':'muted');
+  el('p',(x.late!=null?'Vencido há '+x.late+(x.late===1?' dia':' dias'):'Vencido')+(x.day?' ('+dm(x.day)+')':'')+' · '+(x.blocked?'pendência de execução':label[x.owner]||label[''])+(x.src==='kanban'?' (pelo card)':x.src==='tag'?' (pela tag Caio)':''),card,x.blocked||x.owner&&x.owner!=='mine'?'warn':'muted');
  }
  if(!shown.length)el('p','Nenhum vencido neste filtro.',u.dueList,'muted');
  dueCount();

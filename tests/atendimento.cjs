@@ -595,16 +595,22 @@ async function run(browser){
     sig.className='crm360-card-task-signal crm360-card-task-signal--overdue';sig.dataset.taskSignalStatus='overdue';
     c.setAttribute('data-owner-id',owner);c.dataset.nextDueAt=day(late);
    }
+   const c=document.querySelector('.crm360-card[data-opportunity-id="11"]').cloneNode(true);
+   c.dataset.opportunityId='44';c.querySelector('a').dataset.crm360OpenOpportunity='44';c.removeAttribute('data-owner-id');c.dataset.nextDueAt=day(4);
+   const tag=document.createElement('span');tag.className='crm360-card-tag';tag.title='Caio';tag.textContent='Caio';c.append(tag);
+   document.querySelector('.crm360-card[data-opportunity-id="11"]').parentElement.append(c);
   });
   await ui.getByText('Reagendar lote',{exact:true}).click();
   await ui.getByText('Meus vencidos',{exact:true}).click();
-  await ui.getByText(/^2 seus vencidos · 3 vencidos no Kanban carregado · 1 de outros · 0 sem responsável/).waitFor();
+  await ui.getByText(/^3 seus vencidos · 4 vencidos no Kanban carregado · 1 de outros · 0 sem responsável identificado · 2 identificados pelo card · 1 pela tag Caio/).waitFor();
+  await ui.getByText(/Vencido há 4 dias .*Seu \(pela tag Caio\)/).waitFor();
   await ui.getByText('Vencido há 10 dias',{exact:false}).waitFor();
   await ui.getByLabel('Atraso mínimo').selectOption('7');
   assert.equal(await ui.getByLabel('Selecionar vencido 22').count(),0);
   await ui.getByText('Desmarcar do filtro',{exact:true}).click();
-  await ui.getByText('1 selecionados',{exact:true}).waitFor();
+  await ui.getByText('2 selecionados',{exact:true}).waitFor();
   await ui.getByLabel('Atraso mínimo').selectOption('0');
+  await ui.getByLabel('Selecionar vencido 44').uncheck();
   await ui.getByText(/Destacar meus vencidos no Kanban/).click();
   assert.deepEqual(await p.evaluate(()=>['11','22','33'].map(k=>document.querySelector('.crm360-card[data-opportunity-id="'+k+'"]').getAttribute('data-sphubs-due-focus'))),['mine','picked','dim']);
   p.once('dialog',d=>d.accept());
