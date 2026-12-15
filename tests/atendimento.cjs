@@ -178,10 +178,12 @@ async function run(browser){
   localStorage.setItem('sphubs-net-827-proof-cause','3');
   localStorage.setItem('sphubs-net-827-proof-slow',now+105000);
  });
- for(const mode of ['saved','denied','pending','retry','timeout','legit_pause'])await test('Tag avulsa protegida '+mode,async p=>{
+ for(const mode of ['saved','saved_bootstrap','stale_bootstrap','denied','pending','retry','timeout','legit_pause'])await test('Tag avulsa protegida '+mode,async p=>{
   p.on('dialog',d=>d.accept());
   await p.evaluate(mode=>{
    window.tagClicks=0;window.tagsSalvas=mode==='saved'?[11]:[];
+   if(mode==='saved_bootstrap'){window.tagsFormato='bootstrap';window.tagsSalvas=[11];}
+   if(mode==='stale_bootstrap'){window.tagsFormato='bootstrap';window.tagsSalvas=[4];}
    $('#crm360-occ-edit-form').append('<select name="owner_id"><option value="137" selected>Caio Nunes Amelotti</option></select>');
    $('.crm360-opportunity-center').append('<select class="crm360-occ-stage-select"><option selected value="1">Etapa</option></select><div class="bootstrap-select"><select multiple id="crm360-occ-tag-select"><option value="11">Caio</option></select><button data-id="crm360-occ-tag-select" aria-expanded="true">Tags</button><div class="dropdown-menu"><div role="listbox" aria-multiselectable="true"><button role="option" aria-selected="false">Caio</button></div></div></div>');
    $('[role=option]').on('click',()=>tagClicks++);
@@ -195,7 +197,7 @@ async function run(browser){
    if(mode==='timeout')window.fetch=async()=>{throw new DOMException('timeout','AbortError');};
   },mode);
   await p.getByText('Corrigir minha tag',{exact:true}).click();
-  const expected={saved:'já conferidos',denied:'403',pending:'429',retry:'já conferidos',
+  const expected={saved:'já conferidos',saved_bootstrap:'já conferidos',stale_bootstrap:'sem confirmação no servidor',denied:'403',pending:'429',retry:'já conferidos',
    timeout:'sem resposta do servidor após 2 tentativas (tempo esgotado). Nada foi enviado',legit_pause:'Proteção ativa · Conferência · HTTP 503'}[mode];
   await p.locator('.sphubs-claim-status').filter({hasText:expected}).waitFor({timeout:8000});
   const d=await downloadDiag(p);

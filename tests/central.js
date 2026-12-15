@@ -19,9 +19,12 @@ function montarCentral(){
   window.consultas=(window.consultas||0)+1;
   const id=state.oppId,last=gravados.find(x=>x.id===id);
   const opportunity={id,stage_id:1,pipeline_id:new URL(location.href).searchParams.get('pipeline_id'),owner_id:137,status:'open'};
-  if(window.tagsSalvas)opportunity.tag_ids=tagsSalvas;
+  const extra={};
+ // Formato atual da Central: tags do card em bootstrap.tags, como objetos, sem tag_ids.
+ if(window.tagsSalvas&&window.tagsFormato==='bootstrap')extra.tags=tagsSalvas.map(id=>({id,name:'Tag '+id}));
+ else if(window.tagsSalvas)opportunity.tag_ids=tagsSalvas;
   const next_activity=last&&{id:window.divergente?'999':'1'+id,owner_id:137,due_at:last.date+' '+last.time+':00'};
-  return Response.json({data:{bootstrap:{current_staff_id:137,opportunity,next_activity}}});
+  return Response.json({data:{bootstrap:{current_staff_id:137,opportunity,next_activity,...extra}}});
  };
  window.futuro=(dias=2)=>{
   const id=state.oppId,dt=new Date();dt.setDate(dt.getDate()+dias);
