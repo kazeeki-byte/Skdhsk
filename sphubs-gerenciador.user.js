@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         SPHubs - Gerenciador de Carteira
 // @namespace    caio-sp-segmed
-// @version      0.8.2.9
+// @version      0.8.3.0
 // @description  Atendimento por card com retomada de marcados, preservação do retorno, rascunhos e conferência financeira
 // @match        https://app.crmsphubs.com.br/admin/*
 // @run-at       document-idle
@@ -12,6 +12,7 @@
 // ==/UserScript==
 (() => {
 'use strict';
+// 0.8.3.0: Ignora recusas do painel de indicações da Central e registra o endereço de cada 403 no diagnóstico.
 // 0.8.2.9: Limpeza única das pausas antigas, limite para 403 repetidos e nova conferência da tag.
 // 0.8.2.8: Isola recusas e falhas de conferência da operação individual.
 // 0.8.2.7: Pausas por rotina e recuperação de confirmações por leitura.
@@ -157,10 +158,14 @@ if(typeof module==='object'&&module.exports&&typeof document==='undefined'){modu
 const agendaAudioMute=createAgendaAudioMute(window.HTMLMediaElement?.prototype,document,location.href);
 try{agendaAudioMute.setEnabled(localStorage.getItem('sphubs-silent-alerts-v058')!=='off');}catch{agendaAudioMute.setEnabled(true);}
 const recentHistory=new Map();
+const IGNORED_PATHS=/^\/admin\/crm_kanban360\/referrals\//;
 let currentExecution=null;
 // Proteção compartilhada entre abas da mesma origem. Nenhum conteúdo de card no armazenamento.
 const traffic=(()=>{
- const stats={proofRetries:0,deniedBursts:0,reads:0,failures:0,limited:0,historyHits:0,alertClicks:0,duplicates:0};
+ const stats={proofRetries:0,deniedBursts:0,reads:0,failures:0,limited:0,historyHits:0,alertClicks:0,duplicates:0,ignoredDenied:0};
+ // Últimos 403 desta aba: método, rotina e caminho sem números nem parâmetros (sem IDs reais).
+ const deniedLog=[];
+ const safePath=u=>{try{return new URL(u,location.href).pathname.replace(/\/\d+(?=\/|$)/g,'/:id').slice(0,160);}catch{return '';}};
  const memory=new Map(),recent=new Map(),handled=new WeakMap(),failed=new WeakSet();
  const get=k=>{try{return Number(localStorage.getItem('sphubs-net-'+k)??memory.get(k))||0;}catch{return memory.get(k)||0;}};
  const put=(k,n)=>{memory.set(k,n);try{localStorage.setItem('sphubs-net-'+k,String(n));}catch{}};
@@ -184,9 +189,10 @@ const traffic=(()=>{
   if(paused(s))throw Error('Proteção ativa · '+names[blocked]+' · '+describe(get(key(blocked,'cause')))+'. Aguarde o contador.');
  };
  function caution(s='all'){const k=key(s,'slow');put(k,Math.max(get(k),Date.now()+60000));}
- function failure(status=4,retry='',scope='native'){
+ function failure(status=4,retry='',scope='native',url='',method='GET'){
   stats.failures++;
   const now=Date.now();
+  if(status===403){deniedLog.push({at:new Date(now).toISOString(),method:String(method||'GET').toUpperCase(),scope,path:safePath(url)});if(deniedLog.length>10)deniedLog.shift();}
   // Uma recusa isolada afeta só a operação. Várias em um minuto, em qualquer aba, pausam todas as rotinas.
   let denied=false;
   if(status===403){
@@ -215,7 +221,7 @@ const traffic=(()=>{
    scope:s,reason:describe(get(key(s,'cause'))),waitSeconds:Math.ceil((until(s)-now)/1000)
   }));
   const recentErrors=scopes.filter(s=>get(key(s,'failure'))>now-60000).map(s=>({scope:s,reason:describe(get(key(s,'last')))}));
-  return {...stats,state:paused()?'Instabilidade':holds.length||scopes.some(s=>slow(s))?'Atenção':'Normal',
+  return {...stats,deniedRecent:deniedLog.slice(),state:paused()?'Instabilidade':holds.length||scopes.some(s=>slow(s))?'Atenção':'Normal',
    waitSeconds:Math.max(0,...holds.map(h=>h.waitSeconds)),holds,recentErrors};
  }
  async function read(fn,scope){
@@ -260,28 +266,31 @@ const traffic=(()=>{
   if(now-get('alert')<(slow('alerts')?1500:350))return false;
   put('alert',now);recent.set(key,now+60000);handled.set(d,key);stats.alertClicks++;return true;
  }
- return {names,guard,slow,paused,read,alertError,allow,caution,failure,snapshot,stats};
+ return {names,guard,slow,paused,read,alertError,allow,caution,failure,snapshot,stats,safePath};
 })();
 // Escuta passiva. Nunca cancela cliques manuais nem repete gravações do CRM.
 if(typeof window.jQuery==='function'){
- const started=new WeakMap();
+ const started=new WeakMap(),ignored=new WeakSet();
  window.jQuery(document).on('ajaxSend.sphubsTraffic',(_e,x,opts)=>{
   try{
    const u=new URL(opts.url,location.href);
    if(u.origin===location.origin&&u.pathname.startsWith('/admin/crm_kanban360/')){
+    // Painéis opcionais da Central que o gerenciador não usa. Sem permissão, o CRM responde 403 a cada card aberto.
+    if(IGNORED_PATHS.test(u.pathname)){ignored.add(x);return;}
     const scope=/commitment|snooze|overdue/i.test(u.pathname)?'alerts':/load_more|load_stage|load_column/i.test(u.pathname)?'board':'native';
     const write=scope==='native'&&u.pathname.includes('/opportunity_center/')&&!/^GET$/i.test(opts.type||opts.method||'GET');
-    started.set(x,{at:performance.now(),scope,operation:write?currentExecution:null});
+    started.set(x,{at:performance.now(),scope,operation:write?currentExecution:null,url:u.pathname,method:opts.type||opts.method||'GET'});
     if(!/^GET$/i.test(opts.type||opts.method||'GET'))recentHistory.clear();
    }
   }catch{}
  }).on('ajaxComplete.sphubsTraffic',(_e,x)=>{
+  if(ignored.has(x)){ignored.delete(x);if(x.status===403)traffic.stats.ignoredDenied++;return;}
   if(!started.has(x))return;
-  const {at,scope,operation}=started.get(x),ms=performance.now()-at;started.delete(x);
+  const {at,scope,operation,url,method}=started.get(x),ms=performance.now()-at;started.delete(x);
   if(operation&&x.status===403)operation.denied=true;
   if(ms>=2000)traffic.caution(scope);
   if(x.status===429||x.status>=500||[401,403,419].includes(x.status)){
-   traffic.failure(x.status,x.getResponseHeader?.('Retry-After')||'',scope);
+   traffic.failure(x.status,x.getResponseHeader?.('Retry-After')||'',scope,url,method);
   }
  });
 }
@@ -587,7 +596,7 @@ const el=(tag,text,parent,cls)=>{const e=document.createElement(tag);if(text!==u
 let rescheduleActive=false;
 const root=el('div',undefined,document.body);root.id='sphubs-carteira-v02';root.style.cssText='position:fixed;right:12px;bottom:12px;z-index:2147483600;font:13px/1.4 Arial,sans-serif;color:#e5edf7';
 const sh=root.attachShadow({mode:'open'});el('style',`*{box-sizing:border-box}button,input,select,textarea{font:inherit;color:#e5edf7;background:#19283b;border:1px solid #52627b;border-radius:6px;padding:7px}button{cursor:pointer;background:#304760}button:hover{background:#405c78}button:disabled{opacity:.45;cursor:default}h3,h4,p{margin:0}label{display:block;font-size:12px;color:#bacce2}input,select,textarea{width:100%;min-width:0}input[type=checkbox]{width:auto}textarea{resize:vertical} [hidden]{display:none!important}.panel{background:#142132;border:1px solid #52627b;border-radius:10px;padding:12px;width:min(490px,calc(100vw - 24px));max-height:85vh;max-height:min(85dvh,calc(100dvh - 24px));display:flex;flex-direction:column;overflow:hidden;box-shadow:0 6px 25px #0007}.row{display:flex;gap:6px;align-items:center;flex-wrap:wrap}.row>*{flex:1;min-width:0}.muted{color:#b7c7db;font-size:12px}.section{border:1px solid #40516a;border-radius:7px;padding:9px;display:grid;gap:7px}table{width:100%;border-collapse:collapse;font-size:12px}td,th{padding:5px;text-align:left;border-bottom:1px solid #40516a;overflow-wrap:anywhere}th{position:sticky;top:0;background:#22354c}td button{padding:4px 6px} .warn{color:#fcd28a} .good{color:#a7e7b7}`,sh);
-const panel=el('section',undefined,sh,'panel'),head=el('div',undefined,panel,'row');el('h3','SPHubs · Carteira v0.8.2.9',head);head.style.flexShrink='0';const side=el('button','Mover',head);side.type='button';side.style.flex='0 0 auto';side.title='Mover painel para o outro lado';side.onclick=()=>{const left=root.style.left==='12px';root.style.left=left?'auto':'12px';root.style.right=left?'12px':'auto';};const toggle=el('button','Abrir',head);toggle.type='button';toggle.style.flex='0 0 auto';
+const panel=el('section',undefined,sh,'panel'),head=el('div',undefined,panel,'row');el('h3','SPHubs · Carteira v0.8.3.0',head);head.style.flexShrink='0';const side=el('button','Mover',head);side.type='button';side.style.flex='0 0 auto';side.title='Mover painel para o outro lado';side.onclick=()=>{const left=root.style.left==='12px';root.style.left=left?'auto':'12px';root.style.right=left?'12px':'auto';};const toggle=el('button','Abrir',head);toggle.type='button';toggle.style.flex='0 0 auto';
 healthBanner=el('div','',panel,'warn');panel.insertBefore(healthBanner,head.nextSibling);
 healthBanner.style.cssText='padding:6px 10px;background:#fff1cc;color:#603900;font-size:12px';
 showHealth(storageFault);
@@ -1404,7 +1413,7 @@ function exportReport(){
  }
  for(const l of recentRuns(p))include(l,l.source==='agenda'?'agenda':'san');
  include(currentSanLog(),'san');include(journal,'agenda');
- const data={format:'sphubs-diagnostico',version:'0.8.2.9',pipelineId:p,generatedAt:new Date().toISOString(),
+ const data={format:'sphubs-diagnostico',version:'0.8.3.0',pipelineId:p,generatedAt:new Date().toISOString(),
   traffic:traffic.snapshot(),health:{jquery:typeof window.jQuery==='function',webLocks:!!navigator.locks?.request,board:!!one('#crm360-kanban-board'),storageFault:!!storageFault},
   silentMode:{enabled:silentModule.enabled,manualCloseRequests:silentModule.clicks-silentModule.snoozes,manualSnoozeRequests:silentModule.snoozes,...silentModule.metrics}};
  if(pid===p&&rows.length){
@@ -1428,7 +1437,7 @@ function exportReport(){
  const captures=diagRecords.filter(c=>c.pipelineId===p);
  if(captures.length)data.captures=captures.map(c=>({...safeFields(c,'kind at drawerOpen ownerCategory'),controls:c.controls,menus:c.menus}));
  const url=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}));
- const a=el('a',undefined,document.body);a.href=url;a.download='SPHubs_DIAGNOSTICO_v0.8.2.9_funil_'+p+'.json';
+ const a=el('a',undefined,document.body);a.href=url;a.download='SPHubs_DIAGNOSTICO_v0.8.3.0_funil_'+p+'.json';
  a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
  say('Diagnóstico único do funil baixado. Não inclui nomes, mensagens ou IDs reais.');
 }
@@ -4189,7 +4198,7 @@ async function performRead(url,opts,scope){
  const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),opts.cache==='no-store'?8000:20000);
  try{
   const response=await fetch(url,{...opts,credentials:'same-origin',redirect:'error',signal:abort.signal,headers:{'X-Requested-With':'XMLHttpRequest'}});
-  if(response.ok===false)traffic.failure(response.status,response.headers?.get?.('Retry-After')||'',scope);
+  if(response.ok===false)traffic.failure(response.status,response.headers?.get?.('Retry-After')||'',scope,url,opts.method);
   if(response.status===403){
    if(scope==='proof'&&currentExecution)currentExecution.denied=true;
    throw Error('HTTP 403. Acesso recusado nesta consulta. Confira suas permissões no CRM.');

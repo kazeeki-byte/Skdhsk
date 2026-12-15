@@ -1,4 +1,4 @@
-# SPHubs 0.8.2.9 · Atendimento no card
+# SPHubs 0.8.3.0 · Atendimento no card
 
 ## Proteção do CRM
 
@@ -10,7 +10,7 @@ A barra **CRM** indica o estado e conta as consultas diretas do gerenciador nest
 
 **Corrigir minha tag** confere o estado do servidor antes de agir. Quando a tag já está salva, basta atualizar a visualização do card. Se a consulta falhar por tempo esgotado, erro de rede ou HTTP 500, 502 ou 504, o atalho consulta mais uma vez após 1,5 s. Se a segunda também falhar, a mensagem informa o motivo e que nada foi enviado. Aguarde alguns segundos e clique de novo. O atalho não repete a transferência do responsável.
 
-Um HTTP 403 sem Retry-After interrompe a consulta ou a operação recusada. Três respostas 403 em um minuto, somando todas as abas, pausam todas as rotinas por 60 segundos com o motivo "recusas HTTP 403 repetidas". Assim, uma recusa em massa não gera uma nova consulta a cada clique. Falhas de uma consulta de confirmação por tempo esgotado deixam o ritmo mais lento. A tentativa que ficou incerta continua exigindo conferência em Pendências, sem travar as demais por um minuto.
+Um HTTP 403 sem Retry-After interrompe a consulta ou a operação recusada. Três respostas 403 em um minuto, somando todas as abas, pausam todas as rotinas por 60 segundos com o motivo "recusas HTTP 403 repetidas". Assim, uma recusa em massa não gera uma nova consulta a cada clique. Recusas do painel de indicações da Central (`/admin/crm_kanban360/referrals/`), que o CRM nega a usuários sem essa permissão a cada card aberto, são ignoradas: não entram na contagem nem pausam rotinas. O diagnóstico conta essas recusas em `traffic.ignoredDenied` e lista os últimos 403 considerados em `traffic.deniedRecent`, com método, rotina e caminho sem números de card. Falhas de uma consulta de confirmação por tempo esgotado deixam o ritmo mais lento. A tentativa que ficou incerta continua exigindo conferência em Pendências, sem travar as demais por um minuto.
 
 Se a consulta de confirmação de responsável, tag ou retorno falhar por tempo esgotado, erro de rede ou HTTP 500, 502 ou 504, o gerenciador pode consultar o mesmo card mais uma vez. A nova consulta usa GET e mantém as verificações de identidade e conteúdo. A gravação nunca é repetida automaticamente. Se o resultado continuar incerto, confira o card e a aba **Pendências** antes de prosseguir.
 

@@ -227,6 +227,24 @@ async function run(browser){
   }
   await noWrite(p);
  });
+ await test('Recusas 403 do painel de indicações não pausam rotinas',async p=>{
+  await p.evaluate(()=>{
+   for(const id of ['2368','2370','2371','2372']){
+    const x={status:403};
+    jQuery(document).trigger('ajaxSend',[x,{url:'/admin/crm_kanban360/referrals/opportunity-rewards/'+id+'?csrf_token_name=abc',type:'GET'}]);
+    jQuery(document).trigger('ajaxComplete',[x]);
+   }
+   const y={status:403};
+   jQuery(document).trigger('ajaxSend',[y,{url:'/admin/crm_kanban360/opportunity_center/load/2370',type:'GET'}]);
+   jQuery(document).trigger('ajaxComplete',[y]);
+  });
+  const d=await downloadDiag(p);
+  assert.equal(d.traffic.ignoredDenied,4);
+  assert.equal(d.traffic.deniedBursts,0);
+  assert.equal(d.traffic.holds.length,0);
+  assert.deepEqual(d.traffic.deniedRecent.map(e=>[e.method,e.scope,e.path]),[['GET','native','/admin/crm_kanban360/opportunity_center/load/:id']]);
+  await noWrite(p);
+ });
  await test('Conferência pausada após a gravação preserva o card sem reabrir',async p=>{
   await p.evaluate(()=>{
    window.reloads=0;const original=Crm360Occ.reloadCenterShell;
