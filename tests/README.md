@@ -1,4 +1,4 @@
-# SPHubs 0.8.3.2 · Atendimento no card
+# SPHubs 0.8.4.0 · Atendimento no card
 
 ## Proteção do CRM
 
@@ -23,6 +23,12 @@ O diagnóstico mostra as pausas em `traffic.holds`, os erros recentes em `traffi
 Mantenha a aba aberta. Para continuar uma leitura interrompida após a espera, use **Meu dia → Google Drive → Retomar leitura**. Confira pendências de gravação antes de repetir qualquer ação. O modo silencioso prefere adiar por uma hora e protege contra avisos recriados pelo identificador ou, quando ausente, pelo texto na mesma aba por um minuto. Avisos indistinguíveis podem exigir intervenção manual.
 
 Use **Atualizar pagamentos** para consultar as listagens financeiras. A conferência de ganho continua verificando dados recentes. Na triagem de renovações, a ferramenta pode reutilizar por até cinco minutos a classificação do histórico quando a versão do card e a data de atualização conferem. A conferência ao abrir a sugestão consulta o CRM novamente.
+
+## Meus vencidos em lote
+
+Em **Reagendar lote → Meus vencidos**, o gerenciador lê os cards carregados no Kanban com sinal de vencido e lista os seus, do mais antigo para o mais recente, com os dias de atraso. O responsável vem da leitura automática, da consulta direta, do JSON do Google do atributo `data-owner-id` do card, quando o CRM o expõe, ou da tag **Caio** no card. O Kanban atual não traz o responsável no card, então a tag é o sinal usado na leitura passiva. **Consultar responsáveis dos vencidos** consulta por GET só os vencidos ainda sem responsável identificado.
+
+Os filtros **Mostrar** e **Atraso mínimo** mudam só a lista. **Marcar todos do filtro** e **Desmarcar do filtro** ajustam a seleção. **Levar ao lote** marca no Kanban até 20 dos selecionados. O restante continua selecionado para o próximo bloco. **Destacar meus vencidos no Kanban** esmaece os outros cards e contorna os seus, sem clicar nem consultar o CRM. A prévia do lote continua conferindo o responsável e o prazo no servidor antes de qualquer gravação.
 
 ## Carregamento da carteira
 

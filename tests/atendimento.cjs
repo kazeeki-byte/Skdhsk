@@ -547,11 +547,12 @@ async function run(browser){
   await ui.getByText('Reagendar lote',{exact:true}).click();
   await ui.getByText('Meus vencidos',{exact:true}).click();
   p.once('dialog',d=>d.accept());
-  await ui.getByText(/Selecionar meus vencidos \(23\)/).click();
-  await ui.getByText(/20 selecionados. Confira/).waitFor();
+  await ui.getByText(/23 seus vencidos/).waitFor();
+  await ui.getByText('Levar 20 ao lote (3 ficam para o próximo bloco)',{exact:true}).click();
+  await ui.getByText(/^20 vencidos seus marcados.*3 continuam selecionados/).waitFor();
   p.once('dialog',d=>d.accept());
-  await ui.getByText(/Selecionar próximo bloco/).click();
-  await ui.getByText(/3 selecionados. Confira/).waitFor();
+  await ui.getByText('Levar 3 ao lote',{exact:true}).click();
+  await ui.getByText(/^3 vencidos seus marcados/).waitFor();
   assert.equal(await p.evaluate(()=>reads.filter(([url])=>url.includes('/load/')).length),0);
   await noWrite(p);
  },'2');
@@ -573,14 +574,52 @@ async function run(browser){
   });
   await ui.getByText('Reagendar lote',{exact:true}).click();
   await ui.getByText('Consultar responsáveis dos vencidos').click();
-  await ui.getByText(/2 seus na leitura/).waitFor();
+  await ui.getByText(/2 seus vencidos/).waitFor();
   p.once('dialog',d=>d.accept());
-  await ui.getByText(/Selecionar meus vencidos/).click();
+  await ui.getByText('Levar 2 ao lote',{exact:true}).click();
   await ui.getByText('Conferir pelo servidor (sem gravar)').click();
   await ui.getByText(/1 liberados · 1 bloqueados/).waitFor();
   await ui.getByText(/Histórico sem confirmação/).waitFor();
   assert.equal(await ui.getByText('Reagendar 1 cards aprovados').isDisabled(),true);
   assert.equal(await p.evaluate(()=>calls.length===7&&calls.every(([,m])=>m==='GET')),true);
+  await noWrite(p);
+ },'2');
+ await test('Meus vencidos lê o responsável do card, filtra por atraso e destaca no Kanban sem consultar o CRM',async p=>{
+  await analyze(p,false);
+  const ui=panel(p);
+  await p.evaluate(()=>{
+   window.calls=[];window.fetch=async url=>{calls.push(url);throw Error('sem rede');};
+   const pad=n=>String(n).padStart(2,'0'),day=n=>{const d=new Date();d.setDate(d.getDate()-n);return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())+' 09:00:00';};
+   for(const [k,owner,late] of [['11','137',10],['22','137',2],['33','24',20]]){
+    const c=document.querySelector('.crm360-card[data-opportunity-id="'+k+'"]'),sig=c.querySelector('.crm360-card-task-signal');
+    sig.className='crm360-card-task-signal crm360-card-task-signal--overdue';sig.dataset.taskSignalStatus='overdue';
+    c.setAttribute('data-owner-id',owner);c.dataset.nextDueAt=day(late);
+   }
+   const c=document.querySelector('.crm360-card[data-opportunity-id="11"]').cloneNode(true);
+   c.dataset.opportunityId='44';c.querySelector('a').dataset.crm360OpenOpportunity='44';c.removeAttribute('data-owner-id');c.dataset.nextDueAt=day(4);
+   const tag=document.createElement('span');tag.className='crm360-card-tag';tag.title='Caio';tag.textContent='Caio';c.append(tag);
+   document.querySelector('.crm360-card[data-opportunity-id="11"]').parentElement.append(c);
+  });
+  await ui.getByText('Reagendar lote',{exact:true}).click();
+  await ui.getByText('Meus vencidos',{exact:true}).click();
+  await ui.getByText(/^3 seus vencidos · 4 vencidos no Kanban carregado · 1 de outros · 0 sem responsável identificado · 2 identificados pelo card · 1 pela tag Caio/).waitFor();
+  await ui.getByText(/Vencido há 4 dias .*Seu \(pela tag Caio\)/).waitFor();
+  await ui.getByText('Vencido há 10 dias',{exact:false}).waitFor();
+  await ui.getByLabel('Atraso mínimo').selectOption('7');
+  assert.equal(await ui.getByLabel('Selecionar vencido 22').count(),0);
+  await ui.getByText('Desmarcar do filtro',{exact:true}).click();
+  await ui.getByText('2 selecionados',{exact:true}).waitFor();
+  await ui.getByLabel('Atraso mínimo').selectOption('0');
+  await ui.getByLabel('Selecionar vencido 44').uncheck();
+  await ui.getByText(/Destacar meus vencidos no Kanban/).click();
+  assert.deepEqual(await p.evaluate(()=>['11','22','33'].map(k=>document.querySelector('.crm360-card[data-opportunity-id="'+k+'"]').getAttribute('data-sphubs-due-focus'))),['mine','picked','dim']);
+  p.once('dialog',d=>d.accept());
+  await ui.getByText('Levar 1 ao lote',{exact:true}).click();
+  await ui.getByText(/^1 vencidos seus marcados/).waitFor();
+  assert.deepEqual(await p.evaluate(()=>[...document.querySelectorAll('[data-sphubs-board-mark] input:checked')].map(x=>x.closest('.crm360-card').dataset.opportunityId)),['22']);
+  await ui.getByText(/Destacar meus vencidos no Kanban/).click();
+  assert.equal(await p.evaluate(()=>document.querySelectorAll('[data-sphubs-due-focus]').length),0);
+  assert.equal(await p.evaluate(()=>calls.length),0);
   await noWrite(p);
  },'2');
  await test('Leitura incremental usa versão estável somente depois do retorno e consulta versão alterada',async p=>{
