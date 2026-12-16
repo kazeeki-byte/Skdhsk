@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         SPHubs - Gerenciador de Carteira
 // @namespace    caio-sp-segmed
-// @version      0.8.4.0
+// @version      0.8.4.1
 // @description  Atendimento por card com retomada de marcados, preservação do retorno, rascunhos e conferência financeira
 // @match        https://app.crmsphubs.com.br/admin/*
 // @run-at       document-idle
@@ -12,6 +12,7 @@
 // ==/UserScript==
 (() => {
 'use strict';
+// 0.8.4.1: Conferência de Ganho e Pagamentos não descarta o contrato novo de uma renovação. O contrato vinculado ao card só é ignorado quando começou antes da criação do card e não é o novo contrato do painel de renovação.
 // 0.8.4.0: Meus vencidos com filtro por atraso, seleção em lote marcável, reconhecimento pela tag Caio, destaque no Kanban e consulta só dos responsáveis não identificados.
 // 0.8.3.2: Agendar e reagendar próximas atividades sem o limite de 30 dias; aceita qualquer data futura válida.
 // 0.8.3.1: Corrigir minha tag lê as tags do card em bootstrap.tags, formato atual da Central.
@@ -599,7 +600,7 @@ const el=(tag,text,parent,cls)=>{const e=document.createElement(tag);if(text!==u
 let rescheduleActive=false;
 const root=el('div',undefined,document.body);root.id='sphubs-carteira-v02';root.style.cssText='position:fixed;right:12px;bottom:12px;z-index:2147483600;font:13px/1.4 Arial,sans-serif;color:#e5edf7';
 const sh=root.attachShadow({mode:'open'});el('style',`*{box-sizing:border-box}button,input,select,textarea{font:inherit;color:#e5edf7;background:#19283b;border:1px solid #52627b;border-radius:6px;padding:7px}button{cursor:pointer;background:#304760}button:hover{background:#405c78}button:disabled{opacity:.45;cursor:default}h3,h4,p{margin:0}label{display:block;font-size:12px;color:#bacce2}input,select,textarea{width:100%;min-width:0}input[type=checkbox]{width:auto}textarea{resize:vertical} [hidden]{display:none!important}.panel{background:#142132;border:1px solid #52627b;border-radius:10px;padding:12px;width:min(490px,calc(100vw - 24px));max-height:85vh;max-height:min(85dvh,calc(100dvh - 24px));display:flex;flex-direction:column;overflow:hidden;box-shadow:0 6px 25px #0007}.row{display:flex;gap:6px;align-items:center;flex-wrap:wrap}.row>*{flex:1;min-width:0}.muted{color:#b7c7db;font-size:12px}.section{border:1px solid #40516a;border-radius:7px;padding:9px;display:grid;gap:7px}table{width:100%;border-collapse:collapse;font-size:12px}td,th{padding:5px;text-align:left;border-bottom:1px solid #40516a;overflow-wrap:anywhere}th{position:sticky;top:0;background:#22354c}td button{padding:4px 6px} .warn{color:#fcd28a} .good{color:#a7e7b7}`,sh);
-const panel=el('section',undefined,sh,'panel'),head=el('div',undefined,panel,'row');el('h3','SPHubs · Carteira v0.8.4.0',head);head.style.flexShrink='0';const side=el('button','Mover',head);side.type='button';side.style.flex='0 0 auto';side.title='Mover painel para o outro lado';side.onclick=()=>{const left=root.style.left==='12px';root.style.left=left?'auto':'12px';root.style.right=left?'12px':'auto';};const toggle=el('button','Abrir',head);toggle.type='button';toggle.style.flex='0 0 auto';
+const panel=el('section',undefined,sh,'panel'),head=el('div',undefined,panel,'row');el('h3','SPHubs · Carteira v0.8.4.1',head);head.style.flexShrink='0';const side=el('button','Mover',head);side.type='button';side.style.flex='0 0 auto';side.title='Mover painel para o outro lado';side.onclick=()=>{const left=root.style.left==='12px';root.style.left=left?'auto':'12px';root.style.right=left?'12px':'auto';};const toggle=el('button','Abrir',head);toggle.type='button';toggle.style.flex='0 0 auto';
 healthBanner=el('div','',panel,'warn');panel.insertBefore(healthBanner,head.nextSibling);
 healthBanner.style.cssText='padding:6px 10px;background:#fff1cc;color:#603900;font-size:12px';
 showHealth(storageFault);
@@ -1416,7 +1417,7 @@ function exportReport(){
  }
  for(const l of recentRuns(p))include(l,l.source==='agenda'?'agenda':'san');
  include(currentSanLog(),'san');include(journal,'agenda');
- const data={format:'sphubs-diagnostico',version:'0.8.4.0',pipelineId:p,generatedAt:new Date().toISOString(),
+ const data={format:'sphubs-diagnostico',version:'0.8.4.1',pipelineId:p,generatedAt:new Date().toISOString(),
   traffic:traffic.snapshot(),health:{jquery:typeof window.jQuery==='function',webLocks:!!navigator.locks?.request,board:!!one('#crm360-kanban-board'),storageFault:!!storageFault},
   silentMode:{enabled:silentModule.enabled,manualCloseRequests:silentModule.clicks-silentModule.snoozes,manualSnoozeRequests:silentModule.snoozes,...silentModule.metrics}};
  if(pid===p&&rows.length){
@@ -1440,7 +1441,7 @@ function exportReport(){
  const captures=diagRecords.filter(c=>c.pipelineId===p);
  if(captures.length)data.captures=captures.map(c=>({...safeFields(c,'kind at drawerOpen ownerCategory'),controls:c.controls,menus:c.menus}));
  const url=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}));
- const a=el('a',undefined,document.body);a.href=url;a.download='SPHubs_DIAGNOSTICO_v0.8.4.0_funil_'+p+'.json';
+ const a=el('a',undefined,document.body);a.href=url;a.download='SPHubs_DIAGNOSTICO_v0.8.4.1_funil_'+p+'.json';
  a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
  say('Diagnóstico único do funil baixado. Não inclui nomes, mensagens ou IDs reais.');
 }
@@ -4395,7 +4396,9 @@ async function payCardInfo(cid,stamp){
 
 
  if(o.renewal_contract_id&&!id(o.renewal_contract_id))throw Error('Contrato de renovação não identificado.');
- const v={client:id(o.client_id)&&String(o.client_id)!=='0'?id(o.client_id):'',name:norm(o.header_company_name||o.client_company||o.lead_company),created:/^\d{4}-\d{2}-\d{2}/.test(o.created_at||'')?o.created_at.slice(0,10):'',rc:id(o.renewal_contract_id)&&String(o.renewal_contract_id)!=='0'?id(o.renewal_contract_id):''};
+ // 0.8.4.1: o contrato novo da renovação (rnv_panel.new_contract_id) nunca é tratado como o contrato anterior.
+ const nc=id(j?.data?.bootstrap?.rnv_panel?.new_contract_id);
+ const v={client:id(o.client_id)&&String(o.client_id)!=='0'?id(o.client_id):'',name:norm(o.header_company_name||o.client_company||o.lead_company),created:/^\d{4}-\d{2}-\d{2}/.test(o.created_at||'')?o.created_at.slice(0,10):'',rc:id(o.renewal_contract_id)&&String(o.renewal_contract_id)!=='0'&&id(o.renewal_contract_id)!==nc?id(o.renewal_contract_id):''};
  if(!validDay(v.created)||v.created>followDate(0))v.created='';
  if(!fresh&&stamp){
   if(payClientCache.size>=120)payClientCache.delete(payClientCache.keys().next().value);
@@ -4504,7 +4507,8 @@ function saleAssessment(card,info,invAll,ctrAll){
  const floor=followDate(-PAY_BACK_DAYS);
  const first=followDate(-7,new Date(info.created+'T12:00:00')),since=first<floor?floor:first;
  const invoices=invAll.filter(v=>v.client===info.client);
- const contracts=ctrAll.filter(v=>v.client===info.client&&v.id!==info.rc);
+ // O contrato anterior da renovação começou antes do card. Contrato iniciado na criação do card ou depois é a venda nova.
+ const contracts=ctrAll.filter(v=>v.client===info.client&&!(v.id===info.rc&&v.start<info.created));
  const result=payClassify(card,since,invoices,contracts);
  const active=contracts.filter(v=>v.start>=since);
  const inv=invoices.filter(v=>v.date>=since&&!['cancelado','rascunho'].includes(v.status));

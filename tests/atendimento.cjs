@@ -1229,7 +1229,7 @@ async function run(browser){
     const cliente=url.endsWith('/42');
     const inv=['INV-5',client,'R$ 50,00',br,'','','','','','','Pago'];
     const contract=['59',client,cliente?'R$ 130,00':'R$ 120,00',br,'Assinado','','','',''];
-    const payload=url.includes('opportunity_center')?{data:{bootstrap:{opportunity:{client_id:42,id:22,created_at:today}}}}:
+    const payload=url.includes('opportunity_center')?{data:{bootstrap:{opportunity:{client_id:42,id:22,created_at:today,renewal_contract_id:59},rnv_panel:{contract_id:59,new_contract_id:0}}}}:
      url.includes('clients/table')?{recordsFiltered:0,data:[]}:{recordsFiltered:1,data:[url.includes('contracts/table')?contract:inv]};
     return new Response(JSON.stringify(payload));
    };
