@@ -1361,6 +1361,40 @@ async function run(browser){
   assert.equal(await p.innerText('.sr-count'),'1 card atendido hoje');
   assert.deepEqual(await p.evaluate(()=>[abertos,gravados.length,gravados[0].channel,JSON.parse(localStorage['sphubs-resultados-v070'])['1']['22'].result]),[['22'],1,'Proposta','assinatura']);
  });
+ await test('Cadência inicia sem gravar, registra a tentativa e agenda a próxima',async p=>{
+  await p.click('.sr-cad-toggle');
+  await p.selectOption('.sr-cad select[aria-label="Cadência"]','novo');
+  await p.selectOption('.sr-cad select[aria-label="Tentativa inicial"]','2');
+  await p.click('.sr-cad .sr-cad-go');
+  await status(p,'Cadência iniciada');await noWrite(p);
+  assert.match(await p.innerText('.sr-cad'),/tentativa 2 de 6/);
+  const next=await p.inputValue('.sr-cad input[aria-label="Data da próxima tentativa"]');
+  await p.click('.sr-cad .sr-cad-go');
+  assert.match(await p.innerText('.sr-preview'),/Retomada 2\/6 · Primeiro contato sem resposta · Ligar no período oposto/);
+  await noWrite(p);
+  await p.click('.sr-ok');await status(p,'registrado e conferido',25000);
+  const [n,channel,note,date,cad]=await p.evaluate(()=>[gravados.length,gravados[0].channel,gravados[0].note,gravados[0].date,JSON.parse(localStorage['sphubs-cadencia-v085'])['1']['22']]);
+  assert.equal(n,1);assert.equal(channel,'Ligação');assert.match(note,/^Retomada 2\/6 · /);
+  assert.equal(date,next);assert.equal(cad.n,2);assert.equal(cad.next,date);assert.equal(cad.st,'ativa');
+  await p.locator('.sr-cad').filter({hasText:'tentativa 3 de 6'}).waitFor();
+ });
+ await test('Cadência lista atrasadas e perdido a confirmar e sai ao responder sem gravar',async p=>{
+  const panel=p.locator('#sphubs-carteira-v02');
+  await panel.getByRole('button',{name:'Meu dia',exact:true}).click();
+  const box=panel.locator('.section').filter({hasText:'Cadência · retomadas'});
+  await box.filter({hasText:'Perdido a confirmar · 1'}).waitFor();
+  assert.match(await box.innerText(),/Atrasadas · 1[\s\S]*PROP 2\/5/);
+  await p.locator('.sr-cad').filter({hasText:'tentativas concluídas'}).waitFor();
+  assert.match(await p.innerText('.sr-cad'),/Perdido a confirmar desde/);
+  await p.click('.sr-cad-ans');await status(p,'Fora da cadência');
+  const cad=await p.evaluate(()=>JSON.parse(localStorage['sphubs-cadencia-v085'])['1']['22']);
+  assert.equal(cad.st,'respondeu');assert.equal(cad.resp,6);await noWrite(p);
+  await panel.getByRole('button',{name:'Cadência',exact:true}).click();
+  assert.match(await panel.locator('.section').filter({hasText:'Em qual tentativa responderam'}).innerText(),/Novo Lead\s+0\s+0\s+0\s+0\s+0\s+1/);
+ },'1',['22','11'],()=>{
+  const k=n=>{const d=new Date();d.setDate(d.getDate()-n);return d.toLocaleDateString('sv-SE');};
+  localStorage['sphubs-cadencia-v085']=JSON.stringify({'1':{'11':{c:'proposta',n:1,start:k(5),next:k(2),st:'ativa',hist:[]},'22':{c:'novo',n:6,start:k(20),next:k(3),st:'ativa',hist:[]}}});
+ });
  await test('Plano de outra aba ou novo registro impede confirmação desatualizada',async p=>{
   await p.click('[data-result=whatsapp]');
   await p.evaluate(()=>{

@@ -1,4 +1,4 @@
-# SPHubs 0.8.4.1 · Atendimento no card
+# SPHubs 0.8.5.0 · Atendimento no card
 
 ## Proteção do CRM
 
@@ -23,6 +23,17 @@ O diagnóstico mostra as pausas em `traffic.holds`, os erros recentes em `traffi
 Mantenha a aba aberta. Para continuar uma leitura interrompida após a espera, use **Meu dia → Google Drive → Retomar leitura**. Confira pendências de gravação antes de repetir qualquer ação. O modo silencioso prefere adiar por uma hora e protege contra avisos recriados pelo identificador ou, quando ausente, pelo texto na mesma aba por um minuto. Avisos indistinguíveis podem exigir intervenção manual.
 
 Use **Atualizar pagamentos** para consultar as listagens financeiras. A conferência de ganho continua verificando dados recentes. Na triagem de renovações, a ferramenta pode reutilizar por até cinco minutos a classificação do histórico quando a versão do card e a data de atualização conferem. A conferência ao abrir a sugestão consulta o CRM novamente.
+
+## Cadência de retomadas
+
+A faixa **Cadência** fica no topo do Resultado do card. O Gerenciador não monta nem envia mensagens: ele organiza as tentativas, agenda a próxima e mostra a carteira ativa.
+
+- **Iniciar cadência ▸** escolhe a cadência (Renovação sem resposta, Primeiro contato sem resposta ou Sumiu depois da proposta) e a tentativa inicial, que fica para hoje. Só grava na memória local. Se o histórico do card já tiver uma nota "Retomada N/M", a sugestão começa na tentativa seguinte.
+- **Feito, sem resposta · agendar** abre a mesma prévia dos atalhos de Resultado. Ao confirmar, registra a nota "Retomada N/M · cadência · objetivo" pelo caminho validado do atendimento, conclui o compromisso atual e agenda o próximo na data escolhida (dia útil, respeitando o limite diário). Se o card já foi atendido hoje, só muda o prazo do compromisso pendente.
+- **Adiar** muda o prazo do compromisso pendente pelo reagendamento nativo, sem novo atendimento. **Respondeu** e **Sair** só mudam a memória local. **Perdido…** continua abrindo o formulário do CRM; quando o CRM confirma a perda, a cadência fecha como perdido.
+- Depois da última tentativa, o card fica em **Perdido a confirmar** a partir da data da conferência final.
+- **Meu dia → Cadência · retomadas** lista atrasadas, de hoje e perdido a confirmar. **Abrir a próxima retomada** abre o primeiro card carregado. A aba **Cadência** mostra em que tentativa está cada card, em qual tentativa responderam e os dias editáveis de cada cadência.
+- Memória local `sphubs-cadencia-v085`: número do card, cadência, tentativa e datas. Encerradas saem depois de 90 dias. Os dias ajustados ficam em `sphubs-cadencia-ajustes-v085`.
 
 ## Meus vencidos em lote
 
