@@ -1,4 +1,4 @@
-# SPHubs 0.8.5.0 · Atendimento no card
+# SPHubs 0.8.5.1 · Atendimento no card
 
 ## Proteção do CRM
 
@@ -28,7 +28,8 @@ Use **Atualizar pagamentos** para consultar as listagens financeiras. A conferê
 
 A faixa **Cadência** fica no topo do Resultado do card. O Gerenciador não monta nem envia mensagens: ele organiza as tentativas, agenda a próxima e mostra a carteira ativa.
 
-- **Iniciar cadência ▸** escolhe a cadência (Renovação sem resposta, Primeiro contato sem resposta ou Sumiu depois da proposta) e a tentativa inicial, que fica para hoje. Só grava na memória local. Se o histórico do card já tiver uma nota "Retomada N/M", a sugestão começa na tentativa seguinte.
+- **Incluir na cadência ▸** serve também para atendimentos em andamento. Você escolhe a cadência, a última tentativa já feita e a data dela. A data vem preenchida com o registro do último compromisso (criação do compromisso pendente, contato que o gerou ou último contato do histórico) e pode ser trocada. O Gerenciador calcula a próxima fase. **Incluir e mover o próximo passo** abre a prévia e muda o prazo do compromisso pendente pelo reagendamento nativo, sem novo atendimento. **Só incluir** grava apenas na memória local. Se o histórico do card já tiver uma nota "Retomada N/M", a sugestão parte dela.
+- Enquanto a próxima fase está no futuro, a faixa mostra "Próxima fase agendada" e esconde o registro; **Antecipar ▸** reabre. Se o compromisso do CRM estiver em outra data, **Mover o compromisso** abre a prévia do reagendamento.
 - **Feito, sem resposta · agendar** abre a mesma prévia dos atalhos de Resultado. Ao confirmar, registra a nota "Retomada N/M · cadência · objetivo" pelo caminho validado do atendimento, conclui o compromisso atual e agenda o próximo na data escolhida (dia útil, respeitando o limite diário). Se o card já foi atendido hoje, só muda o prazo do compromisso pendente.
 - **Adiar** muda o prazo do compromisso pendente pelo reagendamento nativo, sem novo atendimento. **Respondeu** e **Sair** só mudam a memória local. **Perdido…** continua abrindo o formulário do CRM; quando o CRM confirma a perda, a cadência fecha como perdido.
 - Depois da última tentativa, o card fica em **Perdido a confirmar** a partir da data da conferência final.
