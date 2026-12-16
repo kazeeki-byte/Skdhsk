@@ -1,4 +1,16 @@
-# SPHubs 0.8.7.0 · Atendimento no card
+# SPHubs 0.8.8.0 · Atendimento no card
+
+## Painel em 5 áreas
+
+O painel tem 5 áreas por objetivo. Onde há mais de uma tela, as subáreas aparecem em pílulas logo abaixo, e cada área lembra a última subárea aberta.
+
+- **Meu dia**: contadores clicáveis (retomadas, a classificar e retornos, vencidos, pendências), **Próximo da fila (N)**, Cadência · retomadas e o restante do dia.
+- **Cadência**: carteira ativa, resultados e dias de cada cadência.
+- **Carteira**: Seleção, Agenda e Leitura. Revisão aparece só quando um card é aberto para revisão.
+- **Lote**: Reagendar lote e Saneamento.
+- **Ajustes**: Preferências, Pendências e Diagnóstico (com **Baixar diagnóstico único**). Um selo vermelho no botão Ajustes mostra quantas pendências de execução estão bloqueadas.
+
+Pausar e Parar só aparecem durante uma execução; o último resultado (por exemplo, a carteira carregada) fica em uma linha. Recolhido, o painel fica estreito e mostra as retomadas do dia e as pendências do funil aberto; um clique abre o Meu dia.
 
 ## Proteção do CRM
 
