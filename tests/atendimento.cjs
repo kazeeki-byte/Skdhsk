@@ -72,7 +72,7 @@ async function run(browser){
   assert.equal(obj.captures.length,1);
   await noWrite(p);
  },'2');
- for(const claim of [false,true,'desatualizado','rascunho','divergente','timeout','recuperado'])await test((claim?'Assumir e sincronizar '+claim+' · ':'')+'Tag sem resposta AJAX confirma IDs pelo servidor sem reabrir',async p=>{
+ for(const claim of [false,true,'desatualizado','rascunho','divergente','timeout','recuperado','kanban','agenda'])await test((claim?'Assumir e sincronizar '+claim+' · ':'')+'Tag sem resposta AJAX confirma IDs pelo servidor sem reabrir',async p=>{
   p.on('dialog',d=>d.accept());
   await p.evaluate(()=>{
    window.tagsSalvas=[];window.tagClicks=0;
@@ -123,7 +123,14 @@ async function run(browser){
     e.preventDefault();window.saves=(window.saves||0)+1;
     crm360CenterState.saving=true;
     setTimeout(()=>{
-     if(mode===true||mode==='recuperado')crm360CenterState.bootstrap.opportunity.owner_id=137;
+     if([true,'recuperado','kanban','agenda'].includes(mode))crm360CenterState.bootstrap.opportunity.owner_id=137;
+     // 0.8.5.2: o CRM redesenha o sinal da agenda no Kanban depois de trocar o responsável.
+     if(mode==='kanban'||mode==='agenda'){
+      const s=$('.crm360-card[data-opportunity-id="22"] .crm360-card-task-signal');
+      s.attr('class','crm360-card-task-signal').removeAttr('data-task-signal-status');
+      const to=mode==='kanban'?'none':'ok';
+      setTimeout(()=>s.attr('class','crm360-card-task-signal crm360-card-task-signal--'+to).attr('data-task-signal-status',to),1500);
+     }
      if(mode==='rascunho')$('#crm360-occ-body').val('Preservar');
      label.text('Responsável pela oportunidade: Caio Nunes Amelotti');
      crm360CenterState.saving=false;
@@ -165,6 +172,11 @@ async function run(browser){
     assert.equal(data.operations.length,1);
    }
    if(claim==='rascunho')assert.equal(await p.inputValue('#crm360-occ-body'),'Preservar');
+   return;
+  }
+  if(claim==='kanban'||claim==='agenda'){
+   await p.locator('.sphubs-claim-status').filter({hasText:claim==='kanban'?'Concluído: responsável e tag Caio conferidos':'A agenda mudou ao assumir'}).waitFor({timeout:20000});
+   assert.deepEqual(await p.evaluate(()=>[abertos,tagClicks,window.saves||0]),[['22'],1,1]);
    return;
   }
   await p.locator('.sphubs-claim-status').filter({hasText:'conferidos'}).waitFor({timeout:18000});

@@ -1,4 +1,4 @@
-# SPHubs 0.8.5.1 · Atendimento no card
+# SPHubs 0.8.5.2 · Atendimento no card
 
 ## Proteção do CRM
 
