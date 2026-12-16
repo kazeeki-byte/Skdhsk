@@ -12,7 +12,7 @@
 // ==/UserScript==
 (() => {
 'use strict';
-// 0.8.6.0: Card de renovação mostra se o contrato vinculado está assinado (verde) ou não (vermelho) e ganha "Copiar dados do atendimento": razão social, cidade/UF, data final, tipo, serviços, valor, pagamento, funcionários e contatos, mais CNPJ, WhatsApp, e-mail e responsável para o fechamento. Só leitura; nada fica salvo.
+// 0.8.6.0: Card de renovação mostra se o contrato vinculado está assinado (verde) ou não (vermelho) e ganha "Copiar dados do atendimento": razão social, cidade/UF, data final, tipo, serviços, valor, pagamento, funcionários e a linha "Contato com" em branco, mais CNPJ, WhatsApp, e-mail e responsável para o fechamento. Só leitura; nada fica salvo.
 // 0.8.5.2: Assumir card não para mais entre o responsável e a tag quando o CRM redesenha a agenda após a troca: relê o card por até 3 s e, se a agenda visível ainda mudar, aplica a tag e marca a agenda para conferência. O clique espera até 5 s pela trava e até 3 s pela Central ocupada antes de recusar.
 // 0.8.5.1: Incluir na cadência um atendimento em andamento: a data da última tentativa vem do registro do último compromisso (editável) e a próxima fase pode mover o compromisso pendente, sempre com prévia. A faixa mostra a próxima fase já agendada e só pede ação no dia.
 // 0.8.5.0: Cadência de retomadas: no card, a tentativa do dia, "Feito, sem resposta" registra a nota "Retomada N/M" e agenda a próxima pelo caminho validado do atendimento; Respondeu, Adiar, Sair e Perdido. Meu dia lista atrasadas, de hoje e perdido a confirmar; aba Cadência mostra a carteira ativa e os dias editáveis. Não monta nem envia mensagens.
