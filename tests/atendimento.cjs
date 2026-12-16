@@ -1458,10 +1458,44 @@ async function run(browser){
   const cad=await p.evaluate(()=>JSON.parse(localStorage['sphubs-cadencia-v085'])['1']['22']);
   assert.equal(cad.st,'respondeu');assert.equal(cad.resp,6);await noWrite(p);
   await panel.getByRole('button',{name:'Cadência',exact:true}).click();
-  assert.match(await panel.locator('.section').filter({hasText:'Em qual tentativa responderam'}).innerText(),/Novo Lead\s+0\s+0\s+0\s+0\s+0\s+1/);
+  const log=await p.evaluate(()=>Object.values(JSON.parse(localStorage['sphubs-cadencia-resultados-v087'])));
+  assert.equal(log.length,1);assert.equal(log[0].st,'respondeu');assert.equal(log[0].resp,6);assert.equal(log[0].total,6);
+  const res=await panel.locator('.cadStat').filter({hasText:'Novo Lead'}).innerText();
+  assert.match(res,/1 encerradas · 1 responderam \(100%\) · 0 perdidos/);
+  assert.match(res,/^6\s+14\s+WhatsApp\s+1\s+1\s+100%$/m);
+  assert.match(res,/Poucos dados ainda/);
  },'1',['22','11'],()=>{
   const k=n=>{const d=new Date();d.setDate(d.getDate()-n);return d.toLocaleDateString('sv-SE');};
   localStorage['sphubs-cadencia-v085']=JSON.stringify({'1':{'11':{c:'proposta',n:1,start:k(5),next:k(2),st:'ativa',hist:[]},'22':{c:'novo',n:6,start:k(20),next:k(3),st:'ativa',hist:[]}}});
+ });
+ await test('Proposta registrada em card na cadência encerra como respondeu',async p=>{
+  await p.locator('.sr-cad').filter({hasText:'tentativa 3 de 5'}).waitFor();
+  await p.selectOption('.sr-outcome','proposta');await p.click('.sr-ok');
+  await status(p,'Cadência encerrada: respondeu depois da tentativa 2',25000);
+  const [cad,log]=await p.evaluate(()=>[JSON.parse(localStorage['sphubs-cadencia-v085'])['1']['22'],Object.values(JSON.parse(localStorage['sphubs-cadencia-resultados-v087']))]);
+  assert.equal(cad.st,'respondeu');assert.equal(cad.resp,2);
+  assert.equal(log.length,1);assert.equal(log[0].auto,true);assert.equal(log[0].c,'proposta');
+ },'1',['22','11'],()=>{
+  const k=n=>{const d=new Date();d.setDate(d.getDate()-n);return d.toLocaleDateString('sv-SE');};
+  localStorage['sphubs-cadencia-v085']=JSON.stringify({'1':{'22':{c:'proposta',n:2,start:k(4),next:k(0),st:'ativa',hist:[]}}});
+ });
+ await test('Resultados mostram taxa por tentativa, perdidos e resumo no Meu dia',async p=>{
+  const panel=p.locator('#sphubs-carteira-v02');
+  await panel.getByRole('button',{name:'Meu dia',exact:true}).click();
+  assert.match(await panel.locator('.section').filter({hasText:'Cadência · retomadas'}).innerText(),/Últimos 30 dias · Novo Lead: 7 responderam \(mais na 2ª\), 5 perdidos/);
+  await panel.getByRole('button',{name:'Cadência',exact:true}).click();
+  const res=await panel.locator('.cadStat').filter({hasText:'Novo Lead'}).innerText();
+  assert.match(res,/12 encerradas · 7 responderam \(58%\) · 5 perdidos \(42%\)/);
+  assert.match(res,/^2\s+1\s+Ligação\s+4\s+10\s+40%$/m);
+  assert.match(res,/^5\s+10\s+WhatsApp\s+0\s+5\s+0%$/m);
+  assert.match(res,/maior parte respondeu depois da tentativa 2[\s\S]*Da tentativa 4 em diante ninguém respondeu \(5 cards chegaram nela\)/);
+  assert.equal(await panel.locator('.cadStat').filter({hasText:'Pós-proposta'}).count(),0);
+  await noWrite(p);
+ },'1',['22','11'],()=>{
+  const k=n=>{const d=new Date();d.setDate(d.getDate()-n);return d.toLocaleDateString('sv-SE');};
+  const v={};let i=100;const put=(st,resp)=>{const id=String(i++);v['1:'+id+':'+k(20)]={p:'1',id,c:'novo',st,n:st==='perdido'?6:resp,total:6,resp:st==='respondeu'?resp:null,start:k(20),fim:k(3),dias:[0,1,3,6,10,14]};};
+  for(const r of [1,1,2,2,2,2,3])put('respondeu',r);for(let j=0;j<5;j++)put('perdido');
+  localStorage['sphubs-cadencia-resultados-v087']=JSON.stringify(v);
  });
  await test('Plano de outra aba ou novo registro impede confirmação desatualizada',async p=>{
   await p.click('[data-result=whatsapp]');

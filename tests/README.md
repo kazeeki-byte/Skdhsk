@@ -1,4 +1,4 @@
-# SPHubs 0.8.6.1 · Atendimento no card
+# SPHubs 0.8.7.0 · Atendimento no card
 
 ## Proteção do CRM
 
@@ -35,6 +35,9 @@ A faixa **Cadência** fica no topo do Resultado do card. O Gerenciador não mont
 - **Adiar** muda o prazo do compromisso pendente pelo reagendamento nativo, sem novo atendimento. **Respondeu** e **Sair** só mudam a memória local. **Perdido…** continua abrindo o formulário do CRM; quando o CRM confirma a perda, a cadência fecha como perdido.
 - Depois da última tentativa, o card fica em **Perdido a confirmar** a partir da data da conferência final.
 - **Meu dia → Cadência · retomadas** lista atrasadas, de hoje e perdido a confirmar. **Abrir a próxima retomada** abre o primeiro card carregado. A aba **Cadência** mostra em que tentativa está cada card, em qual tentativa responderam e os dias editáveis de cada cadência.
+- **Resultados da cadência** (aba Cadência): por cadência, quantas encerraram, quantas responderam e quantas viraram perdido no período (30 dias, 90 dias ou 12 meses). A tabela mostra, por tentativa, quantos responderam depois dela, quantos chegaram a fazê-la e a taxa (responderam ÷ chegaram). Abaixo, uma leitura curta: em qual tentativa a maior parte respondeu e a partir de qual tentativa ninguém respondeu, para ajustar os dias. Com menos de 10 encerradas, avisa que há poucos dados. O **Meu dia** mostra uma linha com os últimos 30 dias.
+- Registrar **Proposta enviada**, **Em negociação**, **Cobrei assinatura** ou **Cobrei pagamento** num card em cadência encerra a cadência como respondeu, na tentativa em que estava.
+- Registro dos resultados em `sphubs-cadencia-resultados-v087`: só encerradas (respondeu ou perdido), por 400 dias, neste navegador. Na primeira abertura da 0.8.7.0 entram as encerradas que já estavam na memória da cadência.
 - Memória local `sphubs-cadencia-v085`: número do card, cadência, tentativa e datas. Encerradas saem depois de 90 dias. Os dias ajustados ficam em `sphubs-cadencia-ajustes-v085`.
 
 ## Meus vencidos em lote
