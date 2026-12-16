@@ -26,6 +26,32 @@ function montarCentral(){
   const next_activity=last&&{id:window.divergente?'999':'1'+id,owner_id:137,due_at:last.date+' '+last.time+':00'};
   return Response.json({data:{bootstrap:{current_staff_id:137,opportunity,next_activity,...extra}}});
  };
+ // 0.8.6.0: contrato do card de renovação (admin e visualização), só leitura. window.contratoTeste ajusta o cenário.
+ window.leiturasContrato=[];
+ const contratoHtml=(c,assinado)=>{
+  const linhas=[['CONTRATANTE.:',c.razao,'CNPJ.:','12.345.678/0001-90'],['NOME DA FANTASIA:','FANTASIA','Whatsapp.:','(31) 9 9130-5460'],['ENDEREÇO.:','RUA X, 1','E-MAIL.:','contato@exemplo.invalid'],['CIDADE.:','Contagem','CEP.:','32185-060'],['ESTADO.:','MG - BR','Telefone.:','(31) 9 9130-5460'],['NOME DO RESPONSÁVEL:','Juliana Exemplo','CPF:','000.000.000-00'],['CONTRATADA.:','SP SEGMED LTDA','CNPJ.:','05.292.871/0001-40'],['CIDADE.:','Teixeira de Freitas, Bahia, Brasil','CEP..:','45.990-280'],['E-MAIL.:','comercial@spsegmed.invalid','Telefone.:','(73) 3291-8535']];
+  const t2=[['Data de Início:','17/10/2025'],['Dados Finais:','17/10/2026'],['Tipo de contrato:','Elaboração do POP'],['Nº de Funcionário(s):','3']];
+  const t3=[['Valor do Contrato:','R$298,15'],['Pagamento:','A Vista PIX'],['Proveniente à:','POP´s<br>Boas práticas']];
+  const tb=rows=>'<table>'+rows.map(r=>'<tr>'+r.map(x=>'<td>'+x+'</td>').join('')+'</tr>').join('')+'</table>';
+  return '<div class="tc-content">'+tb(linhas)+tb(t2)+tb(t3)+'</div>';
+ };
+ const originalFetch0=window.fetch.bind(window);
+ window.fetch=async(url,opts)=>{
+  const u=String(url),c=window.contratoTeste||{};
+  if(/\/admin\/contracts\/contract\/\d+$/.test(u)){
+   leiturasContrato.push(u);
+   if((opts?.method||'GET')!=='GET')throw Error('Operação não permitida');
+   const n=u.split('/').pop();
+   const sig=c.assinado===false?'<a href="/admin/contracts/mark_as_signed/'+n+'">Marcar como assinado</a>':'<a href="/admin/contracts/clear_signature/'+n+'">Assinatura Clara</a>';
+   return new Response('<html><body><select name="client"><option value="'+(c.cliente||'42')+'" selected>Cliente</option></select>'+sig+'<a href="/contract/'+n+'/abc123">Visualizar contrato</a><div class="tc-content"><table><tr><td>CONTRATANTE.:</td><td>{client_company}</td></tr></table></div></body></html>',{headers:{'content-type':'text/html'}});
+  }
+  if(/\/contract\/\d+\/abc123$/.test(u)){leiturasContrato.push(u);return new Response('<html><body>'+contratoHtml({razao:'VIVACLIN EXEMPLO LTDA'})+'</body></html>',{headers:{'content-type':'text/html'}});}
+  if(opts?.cache!=='no-store'&&/\/opportunity_center\/load\/\d+$/.test(u)&&new URL(location.href).searchParams.get('pipeline_id')==='2'){
+   const id=u.split('/').pop();leiturasContrato.push(u);
+   return Response.json({data:{bootstrap:{opportunity:{id,pipeline_id:2,client_id:42,renewal_contract_id:c.contrato??59,header_company_name:'Empresa '+id},rnv_panel:{contract_id:c.contrato??59,client_id:42,new_contract_id:0,contacts:[{name:'Outro Contato',is_primary:false},{name:'Samuel Exemplo',is_primary:true}],card_block:{contract_id:c.contrato??59,end_date:'2026-10-17',expires_line:'vence em 305 dias',value_display:'R$ 298,15',type:'Elaboração do POP',contact_name:'Samuel Exemplo'}}}}});
+  }
+  return originalFetch0(url,opts);
+ };
  window.futuro=(dias=2)=>{
   const id=state.oppId,dt=new Date();dt.setDate(dt.getDate()+dias);
   const date=dt.toLocaleDateString('sv-SE');

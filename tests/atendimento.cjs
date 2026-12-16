@@ -30,6 +30,8 @@ async function run(browser){
    await panel.getByText('Atender marcados',{exact:true}).click();
    await p.locator('.sr-position').filter({hasText:'1 de '+ids.length}).waitFor();
    assert.deepEqual(await p.evaluate(()=>abertos),[ids[0]]);
+   // 0.8.6.0: no funil de renovações o card lê o contrato ao abrir. Esperar essa leitura terminar antes do cenário.
+   if(pipeline==='2')await p.locator('.sphubs-ctr-sig:not([data-kind=load])').waitFor({timeout:4000}).catch(()=>{});
    await fn(p);
    assert.deepEqual(errors,[]);assert.deepEqual(externas,[]);
    console.log(++count,name);
@@ -192,6 +194,8 @@ async function run(browser){
  });
  for(const mode of ['saved','saved_bootstrap','stale_bootstrap','denied','pending','retry','timeout','legit_pause'])await test('Tag avulsa protegida '+mode,async p=>{
   p.on('dialog',d=>d.accept());
+  // 0.8.6.0: o card de renovação lê o contrato ao abrir (3 consultas). Esperar terminar antes de contar as consultas da tag.
+  await p.locator('.sphubs-ctr-sig[data-kind=yes]').waitFor();
   await p.evaluate(mode=>{
    window.tagClicks=0;window.tagsSalvas=mode==='saved'?[11]:[];
    if(mode==='saved_bootstrap'){window.tagsFormato='bootstrap';window.tagsSalvas=[11];}
@@ -213,7 +217,7 @@ async function run(browser){
    timeout:'sem resposta do servidor após 2 tentativas (tempo esgotado). Nada foi enviado',legit_pause:'Proteção ativa · Conferência · HTTP 503'}[mode];
   await p.locator('.sphubs-claim-status').filter({hasText:expected}).waitFor({timeout:8000});
   const d=await downloadDiag(p);
-  assert.equal(d.traffic.reads,{retry:2,timeout:2,legit_pause:0}[mode]??1);
+  assert.equal(d.traffic.reads,3+({retry:2,timeout:2,legit_pause:0}[mode]??1));
   assert.equal(d.traffic.proofRetries,['retry','timeout'].includes(mode)?1:0);
   assert.equal(d.traffic.holds.length,['pending','legit_pause'].includes(mode)?1:0);
   assert.equal(await p.evaluate(()=>tagClicks),0);
@@ -866,7 +870,8 @@ async function run(browser){
    const data=JSON.parse(require('node:fs').readFileSync(await (await wait).path(),'utf8'));
    assert.equal(data.cards.length,638);
    assert.equal(new Set(data.cards.map(c=>c.key)).size,638);
-   assert.equal(await p.evaluate(()=>calls.length),639);
+   // 639 da leitura + 1 do contrato do card aberto no meio da leitura (0.8.6.0).
+   assert.equal(await p.evaluate(()=>calls.length),640);
   }
   assert.deepEqual(await p.evaluate(()=>[abertos.length,gravados.length]),[2,0]);
  },'2');
@@ -1440,6 +1445,28 @@ async function run(browser){
   });
   await p.click('.sr-go');await status(p,'mudou');await noWrite(p);
   assert.equal(await p.innerText('.sr-count'),'1 card atendido hoje');
+ });
+ await test('Card de renovação mostra a assinatura do contrato e copia só os dados do atendimento',async p=>{
+  const sig=p.locator('.sphubs-ctr-sig');
+  await sig.filter({hasText:'Contrato assinado'}).waitFor();
+  assert.equal(await sig.getAttribute('data-kind'),'yes');
+  await p.click('.sphubs-ctr-copy');
+  await p.locator('.sphubs-ctr-copy').filter({hasText:'Copiado!'}).waitFor();
+  const [texto]=await p.evaluate(()=>copias);
+  assert.match(texto,/^Renovação · contrato #59 · assinado\n/);
+  for(const linha of ['Razão social: VIVACLIN EXEMPLO LTDA','Cidade/UF: Contagem/MG','Data final: 17/10/2026 (vence em 305 dias)','Tipo de contrato: Elaboração do POP','Serviços: POP´s / Boas práticas','Valor: R$298,15','Pagamento: A Vista PIX','Nº de funcionários: 3','Contato com: \n','CNPJ: 12.345.678/0001-90','WhatsApp: (31) 9 9130-5460','E-mail: contato@exemplo.invalid','Responsável no contrato: Juliana Exemplo'])assert.ok(texto.includes(linha),linha);
+  assert.doesNotMatch(texto,/Samuel|Outro Contato|SEGMED|05\.292\.871|Teixeira|CPF|000\.000|FANTASIA|RUA X|32185|17\/10\/2025|Telefone/);
+  assert.ok((await p.evaluate(()=>leiturasContrato)).every(u=>!/mark_as_signed|clear_signature/.test(u)));
+  await noWrite(p);
+ },'2');
+ await test('Contrato não assinado aparece em vermelho no card de renovação',async p=>{
+  await p.locator('.sphubs-ctr-sig').filter({hasText:'Contrato não assinado'}).waitFor();
+  assert.equal(await p.locator('.sphubs-ctr-sig').getAttribute('data-kind'),'no');
+  await noWrite(p);
+ },'2',undefined,()=>{window.contratoTeste={assinado:false};});
+ await test('Funil de vendas não mostra o contrato da renovação',async p=>{
+  assert.equal(await p.locator('[data-sphubs-contract]').count(),0);
+  assert.deepEqual(await p.evaluate(()=>leiturasContrato),[]);
  });
  await test('Atalho simples não monta os formulários avançados e cabe no card estreito',async p=>{
   await p.evaluate(()=>document.querySelector('#crm360-opp-center-overlay').style.width='350px');

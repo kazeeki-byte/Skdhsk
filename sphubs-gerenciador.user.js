@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         SPHubs - Gerenciador de Carteira
 // @namespace    caio-sp-segmed
-// @version      0.8.5.2
+// @version      0.8.6.0
 // @description  Atendimento por card com cadência de retomadas, retomada de marcados, preservação do retorno, rascunhos e conferência financeira
 // @match        https://app.crmsphubs.com.br/admin/*
 // @run-at       document-idle
@@ -12,6 +12,7 @@
 // ==/UserScript==
 (() => {
 'use strict';
+// 0.8.6.0: Card de renovação mostra se o contrato vinculado está assinado (verde) ou não (vermelho) e ganha "Copiar dados do atendimento": razão social, cidade/UF, data final, tipo, serviços, valor, pagamento, funcionários e a linha "Contato com" em branco, mais CNPJ, WhatsApp, e-mail e responsável para o fechamento. Só leitura; nada fica salvo.
 // 0.8.5.2: Assumir card não para mais entre o responsável e a tag quando o CRM redesenha a agenda após a troca: relê o card por até 3 s e, se a agenda visível ainda mudar, aplica a tag e marca a agenda para conferência. O clique espera até 5 s pela trava e até 3 s pela Central ocupada antes de recusar.
 // 0.8.5.1: Incluir na cadência um atendimento em andamento: a data da última tentativa vem do registro do último compromisso (editável) e a próxima fase pode mover o compromisso pendente, sempre com prévia. A faixa mostra a próxima fase já agendada e só pede ação no dia.
 // 0.8.5.0: Cadência de retomadas: no card, a tentativa do dia, "Feito, sem resposta" registra a nota "Retomada N/M" e agenda a próxima pelo caminho validado do atendimento; Respondeu, Adiar, Sair e Perdido. Meu dia lista atrasadas, de hoje e perdido a confirmar; aba Cadência mostra a carteira ativa e os dias editáveis. Não monta nem envia mensagens.
@@ -603,7 +604,7 @@ const el=(tag,text,parent,cls)=>{const e=document.createElement(tag);if(text!==u
 let rescheduleActive=false;
 const root=el('div',undefined,document.body);root.id='sphubs-carteira-v02';root.style.cssText='position:fixed;right:12px;bottom:12px;z-index:2147483600;font:13px/1.4 Arial,sans-serif;color:#e5edf7';
 const sh=root.attachShadow({mode:'open'});el('style',`*{box-sizing:border-box}button,input,select,textarea{font:inherit;color:#e5edf7;background:#19283b;border:1px solid #52627b;border-radius:6px;padding:7px}button{cursor:pointer;background:#304760}button:hover{background:#405c78}button:disabled{opacity:.45;cursor:default}h3,h4,p{margin:0}label{display:block;font-size:12px;color:#bacce2}input,select,textarea{width:100%;min-width:0}input[type=checkbox]{width:auto}textarea{resize:vertical} [hidden]{display:none!important}.panel{background:#142132;border:1px solid #52627b;border-radius:10px;padding:12px;width:min(490px,calc(100vw - 24px));max-height:85vh;max-height:min(85dvh,calc(100dvh - 24px));display:flex;flex-direction:column;overflow:hidden;box-shadow:0 6px 25px #0007}.row{display:flex;gap:6px;align-items:center;flex-wrap:wrap}.row>*{flex:1;min-width:0}.muted{color:#b7c7db;font-size:12px}.section{border:1px solid #40516a;border-radius:7px;padding:9px;display:grid;gap:7px}table{width:100%;border-collapse:collapse;font-size:12px}td,th{padding:5px;text-align:left;border-bottom:1px solid #40516a;overflow-wrap:anywhere}th{position:sticky;top:0;background:#22354c}td button{padding:4px 6px} .warn{color:#fcd28a} .good{color:#a7e7b7}`,sh);
-const panel=el('section',undefined,sh,'panel'),head=el('div',undefined,panel,'row');el('h3','SPHubs · Carteira v0.8.5.2',head);head.style.flexShrink='0';const side=el('button','Mover',head);side.type='button';side.style.flex='0 0 auto';side.title='Mover painel para o outro lado';side.onclick=()=>{const left=root.style.left==='12px';root.style.left=left?'auto':'12px';root.style.right=left?'12px':'auto';};const toggle=el('button','Abrir',head);toggle.type='button';toggle.style.flex='0 0 auto';
+const panel=el('section',undefined,sh,'panel'),head=el('div',undefined,panel,'row');el('h3','SPHubs · Carteira v0.8.6.0',head);head.style.flexShrink='0';const side=el('button','Mover',head);side.type='button';side.style.flex='0 0 auto';side.title='Mover painel para o outro lado';side.onclick=()=>{const left=root.style.left==='12px';root.style.left=left?'auto':'12px';root.style.right=left?'12px':'auto';};const toggle=el('button','Abrir',head);toggle.type='button';toggle.style.flex='0 0 auto';
 healthBanner=el('div','',panel,'warn');panel.insertBefore(healthBanner,head.nextSibling);
 healthBanner.style.cssText='padding:6px 10px;background:#fff1cc;color:#603900;font-size:12px';
 showHealth(storageFault);
@@ -1420,7 +1421,7 @@ function exportReport(){
  }
  for(const l of recentRuns(p))include(l,l.source==='agenda'?'agenda':'san');
  include(currentSanLog(),'san');include(journal,'agenda');
- const data={format:'sphubs-diagnostico',version:'0.8.5.2',pipelineId:p,generatedAt:new Date().toISOString(),
+ const data={format:'sphubs-diagnostico',version:'0.8.6.0',pipelineId:p,generatedAt:new Date().toISOString(),
   traffic:traffic.snapshot(),health:{jquery:typeof window.jQuery==='function',webLocks:!!navigator.locks?.request,board:!!one('#crm360-kanban-board'),storageFault:!!storageFault},
   silentMode:{enabled:silentModule.enabled,manualCloseRequests:silentModule.clicks-silentModule.snoozes,manualSnoozeRequests:silentModule.snoozes,...silentModule.metrics}};
  if(pid===p&&rows.length){
@@ -1444,7 +1445,7 @@ function exportReport(){
  const captures=diagRecords.filter(c=>c.pipelineId===p);
  if(captures.length)data.captures=captures.map(c=>({...safeFields(c,'kind at drawerOpen ownerCategory'),controls:c.controls,menus:c.menus}));
  const url=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}));
- const a=el('a',undefined,document.body);a.href=url;a.download='SPHubs_DIAGNOSTICO_v0.8.5.2_funil_'+p+'.json';
+ const a=el('a',undefined,document.body);a.href=url;a.download='SPHubs_DIAGNOSTICO_v0.8.6.0_funil_'+p+'.json';
  a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
  say('Diagnóstico único do funil baixado. Não inclui nomes, mensagens ou IDs reais.');
 }
@@ -2133,6 +2134,182 @@ function companyShortcutSync(ctx,host){
  }
  if(a.href!==url)a.href=url;
 }
+// 0.8.6.0: Contrato no card de renovação. Ao abrir um card do funil de renovações, lê o contrato vinculado (página do contrato no
+// admin para a assinatura e a visualização do contrato para os dados já preenchidos) e mostra só assinado/não assinado.
+// "Copiar dados do atendimento" leva para a área de transferência apenas os campos usados no atendimento e no fechamento.
+// Nada é gravado no CRM nem no navegador: os dados ficam só na memória desta aba por até 5 minutos.
+const CTR_TTL=300000,ctrInfo=new Map();
+const ctrVal=s=>{const v=norm(s);return !v||/^\{[a-z0-9_]+\}$/i.test(v)||/^[-—–]$/.test(v)?'':v;};
+function ctrLines(cell){
+ if(!cell)return [];
+ const c=cell.cloneNode(true);
+ for(const e of c.querySelectorAll('br,p,div,li,tr'))e.after(c.ownerDocument.createTextNode('\n'));
+ return c.textContent.split('\n').map(ctrVal).filter(Boolean);
+}
+function ctrKey(label){
+ const f=fold(label).replace(/[^a-z0-9]+/g,' ').trim();
+ if(!f)return '';
+ if(f==='contratante')return 'razao';
+ if(f==='contratada')return 'contratada';
+ if(f==='cnpj')return 'cnpj';
+ if(f==='whatsapp')return 'whats';
+ if(f==='e mail'||f==='email')return 'email';
+ if(f==='cidade')return 'cidade';
+ if(f==='estado'||f==='uf')return 'uf';
+ if(f==='telefone')return 'tel';
+ if(/^nome do responsavel/.test(f))return 'resp';
+ if(/^(dados finais|data final|data de termino|data fim)$/.test(f))return 'fim';
+ if(/^tipo de contrato/.test(f))return 'tipo';
+ if(/funcionario/.test(f))return 'func';
+ if(/^valor do contrato/.test(f))return 'valor';
+ if(f==='pagamento'||/^forma de pagamento/.test(f))return 'pag';
+ if(/^proveniente/.test(f))return 'servicos';
+ return 'outro';
+}
+const CTR_PARTY=new Set(['razao','cnpj','whats','email','cidade','uf','tel','resp']);
+// Lê o cabeçalho em pares rótulo/valor. Os dados da CONTRATADA (SP Segmed) são ignorados.
+function ctrParse(root){
+ const out={};if(!root)return out;
+ let party='a';
+ const rows=[...root.querySelectorAll('tr')];
+ rows.forEach((tr,ri)=>{
+  const cells=[...tr.cells];
+  for(let i=0;i<cells.length;i+=2){
+   const k=ctrKey(cells[i].textContent);
+   if(!k||k==='outro')continue;
+   if(k==='contratada'){party='b';continue;}
+   if(k==='razao')party='a';
+   if(CTR_PARTY.has(k)&&party!=='a')continue;
+   if(out[k]!=null)continue;
+   let lines=ctrLines(cells[i+1]);
+   // "Proveniente à:" às vezes vem vazio e a lista de serviços fica na linha seguinte.
+   if(k==='servicos'&&!lines.length){const nx=rows[ri+1];if(nx&&nx.cells.length===1&&['','outro'].includes(ctrKey(nx.cells[0].textContent)))lines=ctrLines(nx.cells[0]);}
+   out[k]=k==='servicos'?lines.join(' / ').slice(0,600):lines.join(' ');
+  }
+ });
+ return out;
+}
+async function ctrPage(url,scope='finance'){
+ return traffic.read(async()=>{
+  const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),20000);
+  try{
+   const res=await fetch(url,{credentials:'same-origin',redirect:'error',signal:abort.signal});
+   if(res.ok===false)traffic.failure(res.status,res.headers?.get?.('Retry-After')||'',scope,url,'GET');
+   if(res.status===403)throw Error('HTTP 403. Acesso recusado ao contrato.');
+   if([401,419].includes(res.status)||res.redirected)throw Error('Sessão expirada. Entre de novo e atualize a página.');
+   if(!res.ok)throw Error('Falha de leitura do contrato. Código '+res.status+'.');
+   return new DOMParser().parseFromString(await res.text(),'text/html');
+  }catch(e){
+   if(e.name==='AbortError')throw Error('O CRM demorou para responder. Tente de novo.');
+   if(e.name==='TypeError')throw Error('Falha de rede ou sessão expirada. Tente de novo.');
+   throw e;
+  }finally{clearTimeout(timer);}
+ },scope);
+}
+async function ctrLoad(k){
+ const j=await readFinancialJSON('/admin/crm_kanban360/opportunity_center/load/'+k,{},'finance');
+ const b=j?.data?.bootstrap,o=b?.opportunity,r=b?.rnv_panel||{};
+ if(!o||[o.id,o.opportunity_id,j?.data?.opportunity_id].some(v=>v!=null&&String(v)!==String(k))||o.pipeline_id!=null&&String(o.pipeline_id)!=='2')throw Error('Identificação do card divergente.');
+ const nc=id(r.new_contract_id);
+ const ids=[...new Set([o.renewal_contract_id,r.contract_id,r.card_block?.contract_id].map(id).filter(x=>x&&x!=='0'&&x!==nc))];
+ if(!ids.length)throw Error('Card sem contrato vinculado.');
+ if(ids.length>1)throw Error('Contratos divergentes no card: #'+ids.join(', #')+'.');
+ const cid=ids[0],client=id(r.client_id)||id(o.client_id);
+ const adm=await ctrPage('/admin/contracts/contract/'+cid);
+ const sel=adm.querySelector('select[name=client], select#clientid');
+ const chosen=sel?[...sel.selectedOptions].map(x=>x.value).filter(x=>x&&x!=='0'):[];
+ if(client&&client!=='0'&&chosen.length&&!chosen.includes(client))throw Error('O contrato #'+cid+' é de outro cliente. Confira o card.');
+ const signed=adm.querySelector('a[href*="/contracts/clear_signature/"],a[href*="/contracts/unmark_as_signed/"]')?true:
+  adm.querySelector('a[href*="/contracts/mark_as_signed/"]')?false:
+  [...adm.querySelectorAll('.alert')].some(a=>/este documento est[aá] assinado|contract is signed/i.test(a.textContent))?true:null;
+ // A visualização do contrato traz os campos já preenchidos; no admin o texto pode estar com {campos}.
+ let view=null;
+ for(const a of adm.querySelectorAll('a[href]')){
+  try{const u=new URL(a.getAttribute('href'),location.href);if(u.origin===location.origin&&new RegExp('^/contract/'+cid+'/[A-Za-z0-9]+/?$').test(u.pathname)){view=u.href;break;}}catch{}
+ }
+ let f={};
+ if(view)f=ctrParse((await ctrPage(view)).querySelector('.tc-content'));
+ if(!f.razao){const g=ctrParse(adm.querySelector('.tc-content'));for(const [x,v] of Object.entries(g))if(v&&!f[x])f[x]=v;}
+ const cb=r.card_block||{};
+ return {cid,signed,f,name:norm(o.header_company_name||o.client_company||o.lead_company),
+  end:/^\d{4}-\d{2}-\d{2}$/.test(cb.end_date||'')?cb.end_date:'',expires:norm(cb.expires_line),value:norm(cb.value_display),type:norm(cb.type),
+};
+}
+function ctrText(x){
+ const f=x.f,L=[],add=(k,v)=>{v=norm(v);if(v)L.push(k+': '+v);};
+ L.push('Renovação · contrato #'+x.cid+' · '+(x.signed===true?'assinado':x.signed===false?'NÃO assinado':'assinatura não identificada'));
+ add('Razão social',f.razao||x.name);
+ const uf=norm(f.uf).replace(/\s*-\s*BR$/i,'');
+ add('Cidade/UF',[f.cidade,uf].filter(Boolean).join('/'));
+ const endCard=x.end?saleBR(x.end):'';
+ let fim=f.fim||endCard;
+ if(fim){
+  if(endCard&&fim===endCard&&x.expires)fim+=' ('+x.expires+')';
+  else if(endCard&&fim!==endCard)fim+=' (no card: '+endCard+(x.expires?', '+x.expires:'')+')';
+ }
+ add('Data final',fim);
+ add('Tipo de contrato',f.tipo||x.type);
+ add('Serviços',f.servicos);
+ add('Valor',f.valor||x.value);
+ add('Pagamento',f.pag);
+ add('Nº de funcionários',f.func);
+ // O contato é confirmado por você antes de colar: a linha vai em branco para preencher.
+ L.push('Contato com: ');
+ L.push('','Fechamento (tarefa do CRM e nota fiscal)');
+ const n0=L.length;
+ add('CNPJ',f.cnpj);
+ add('WhatsApp',f.whats);
+ if(f.tel&&f.tel.replace(/\D/g,'')!==String(f.whats||'').replace(/\D/g,''))add('Telefone',f.tel);
+ add('E-mail',f.email);
+ add('Responsável no contrato',f.resp);
+ if(L.length===n0)L.push('(sem dados no contrato)');
+ return L.join('\n');
+}
+function ctrStart(k){
+ const e={at:Date.now(),state:'loading'};ctrInfo.set(k,e);
+ if(ctrInfo.size>30)ctrInfo.delete(ctrInfo.keys().next().value);
+ e.promise=ctrLoad(k).then(v=>{e.state='ok';e.value=v;e.at=Date.now();},err=>{e.state='error';e.error=err?.message||'Falha ao ler o contrato.';e.at=Date.now();})
+  .finally(()=>{try{quickSync();}catch{}});
+ return e;
+}
+function ctrSync(ctx,host){
+ let box=host.querySelector(':scope > [data-sphubs-contract]');
+ if(ctx.p!=='2'){box?.remove();return;}
+ const k=ctx.r.id;let e=ctrInfo.get(k);
+ const paused=scanning||busy;
+ if(!paused&&(!e||e.state==='ok'&&Date.now()-e.at>CTR_TTL))e=ctrStart(k);
+ if(!box){
+  box=document.createElement('span');box.dataset.sphubsContract='';box.className='sphubs-ctr';
+  const sig=document.createElement('span');sig.className='sphubs-ctr-sig';sig.setAttribute('role','status');box.append(sig);
+  const b=document.createElement('button');b.type='button';b.className='sphubs-ctr-copy';b.textContent='Copiar dados do atendimento';box.append(b);
+  for(const event of ['pointerdown','mousedown','dblclick'])box.addEventListener(event,ev=>ev.stopPropagation());
+  b.addEventListener('click',async ev=>{
+   ev.preventDefault();ev.stopPropagation();
+   const card=box.closest(quickSelector)?.dataset.card;if(!card)return;
+   let x=ctrInfo.get(card);
+   if(!x||x.state==='error'||x.state==='ok'&&Date.now()-x.at>CTR_TTL){if(scanning||busy){say('Aguarde a operação em andamento.');return;}x=ctrStart(card);}
+   if(x.state==='loading'){b.textContent='Lendo contrato…';await x.promise;}
+   if(!b.isConnected)return;
+   if(x.state!=='ok'){b.textContent='Copiar dados do atendimento';b.title=x.error;try{quickSync();}catch{}return;}
+   const live=quickContext();if(!live||live.r.id!==card){b.textContent='Card mudou';return;}
+   const ok=await copyPhoneText(ctrText(x.value),()=>b.isConnected);
+   if(!b.isConnected)return;
+   b.textContent=ok?'Copiado!':'Falhou ao copiar';
+   setTimeout(()=>{if(b.isConnected)b.textContent='Copiar dados do atendimento';},2500);
+  });
+  const after=host.querySelector('[data-sphubs-company-link]')||host.querySelector('.sphubs-claim-status');
+  if(after)after.after(box);else host.append(box);
+ }
+ const sig=box.querySelector('.sphubs-ctr-sig');
+ let kind='load',text='Contrato…',title='Lendo o contrato vinculado';
+ if(!e){kind='load';text='Contrato · aguardando';title='A leitura começa quando a operação em andamento terminar.';}
+ else if(e.state==='ok'){const v=e.value;kind=v.signed===true?'yes':v.signed===false?'no':'unk';text=v.signed===true?'✔ Contrato assinado':v.signed===false?'✖ Contrato não assinado':'? Assinatura não identificada';title='Contrato #'+v.cid+(v.end?' · fim '+saleBR(v.end):'');}
+ else if(e.state==='error'){kind='unk';text='? Contrato não lido';title=e.error+' Clique em Copiar para tentar de novo.';}
+ if(sig.dataset.kind!==kind)sig.dataset.kind=kind;
+ if(sig.textContent!==text)sig.textContent=text;
+ if(sig.title!==title)sig.title=title;
+}
+const ctrStyle=document.createElement('style');ctrStyle.textContent='.sphubs-ctr{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap}.sphubs-ctr-sig{display:inline-flex;align-items:center;padding:4px 8px;border-radius:5px;font:700 11.5px/1.3 Arial,sans-serif;border:1px solid #c8d5df;background:#eef2f6;color:#52677a;white-space:nowrap}.sphubs-ctr-sig[data-kind=yes]{background:#e3f5ea;border-color:#7cc39a;color:#17743e}.sphubs-ctr-sig[data-kind=no]{background:#fde8e8;border-color:#e59a9a;color:#a42626}.sphubs-ctr-copy{padding:5px 9px!important;border:1px solid #a8c0d5!important;border-radius:5px;background:#fff!important;color:#245579!important;font:600 12px/1.3 Arial,sans-serif!important;cursor:pointer;white-space:nowrap}.sphubs-ctr-copy:hover{background:#eef5fc!important}';document.head.append(ctrStyle);
 function quickActionsHost(host){
  let actions=one(':scope > .sphubs-quick-actions',host);
  if(!actions){actions=document.createElement('div');actions.className='sphubs-quick-actions';host.append(actions);}
@@ -2163,6 +2340,7 @@ function quickSync(){
  const f=one('#crm360-occ-edit-form',d),req=f&&quickFreshRequests.get(f);if(!disabled&&req?.id===r.id&&req.p===p&&!quickEditedForms.has(f)){label='Conferir e assumir';hint='Somente sem edições pendentes: reabre e compara os campos antes de gravar.';}
  if(b.textContent!==label)b.textContent=label;if(b.disabled!==disabled)b.disabled=disabled;if(info.textContent!==hint)info.textContent=hint;const kind=quickFeedback?.id===r.id&&quickFeedback.p===p?quickFeedback.kind:'';if(info.dataset.kind!==kind)info.dataset.kind=kind;
  companyShortcutSync(ctx,host);
+ try{ctrSync(ctx,host);}catch(e){console.warn('SPHubs contrato',e);}
  const actions=quickActionsHost(host);
  resultSync(ctx,host);if(actions.hidden===quickMoreOpen)actions.hidden=!quickMoreOpen;
  if(quickMoreOpen){followSync(ctx,actions);rescheduleSync(ctx,actions);}
