@@ -13,6 +13,7 @@
 (() => {
 'use strict';
 // 0.8.7.0: Resultados da cadência. Cada cadência encerrada (respondeu ou perdido) entra num registro local que dura 400 dias, com a tentativa em que o cliente respondeu e os dias usados. Proposta, negociação, assinatura ou pagamento registrados num card em cadência encerram como respondeu. A aba Cadência mostra, por cadência, taxa de resposta, em qual tentativa responderam, quanto cada tentativa converte entre os que chegaram nela e quantos viraram perdido; o Meu dia ganha uma linha de resumo dos últimos 30 dias.
+// 0.8.6.1: HTTP 419 (token de segurança do CRM vencido) e 401 (sessão encerrada) não pausam mais com contador, porque esperar não resolve. O painel pede para recarregar a página (F5) e as rotinas ficam bloqueadas só nas abas abertas antes do erro; uma aba recarregada volta a funcionar. Pausas antigas gravadas por 419/401 são apagadas ao iniciar.
 // 0.8.6.0: Card de renovação mostra se o contrato vinculado está assinado (verde) ou não (vermelho) e ganha "Copiar dados do atendimento": razão social, cidade/UF, data final, tipo, serviços, valor, pagamento, funcionários e a linha "Contato com" em branco, mais CNPJ, WhatsApp, e-mail e responsável para o fechamento. Só leitura; nada fica salvo.
 // 0.8.5.2: Assumir card não para mais entre o responsável e a tag quando o CRM redesenha a agenda após a troca: relê o card por até 3 s e, se a agenda visível ainda mudar, aplica a tag e marca a agenda para conferência. O clique espera até 5 s pela trava e até 3 s pela Central ocupada antes de recusar.
 // 0.8.5.1: Incluir na cadência um atendimento em andamento: a data da última tentativa vem do registro do último compromisso (editável) e a próxima fase pode mover o compromisso pendente, sempre com prévia. A faixa mostra a próxima fase já agendada e só pede ação no dia.
@@ -190,10 +191,19 @@ const traffic=(()=>{
   if([3,4,5,6,403,500,502,504].includes(get(key('proof','cause'))))for(const f of ['until','cause','slow'])put(key('proof',f),0);
   put('829-cleanup',Date.now());
  }
+ // 0.8.6.1: 419 (token vencido) e 401 (sessão encerrada) só se resolvem recarregando a página. Sem contador:
+ // bloqueia as abas abertas antes do erro, em todas as abas do perfil; uma aba carregada depois dele segue normal.
+ const loadedAt=Date.now();
+ const SESSION=[401,419];
+ const expired=()=>get('reload')>=loadedAt;
+ const reloadText=()=>'Sessão do CRM expirou (HTTP '+(get('reload-status')||419)+'). Recarregue a página (F5) para continuar. Nenhuma ação foi repetida.';
+ // Pausas com contador gravadas por versões anteriores para 401/419 não servem para nada: apagar.
+ if(SESSION.includes(get(key('all','cause'))))for(const f of ['until','cause','slow'])put(key('all',f),0);
  const DENIED_LIMIT=3;
- const paused=(s='all')=>until('all')>Date.now()||until(s)>Date.now();
+ const paused=(s='all')=>expired()||until('all')>Date.now()||until(s)>Date.now();
  const slow=(s='all')=>get('slow')>Date.now()||get(key(s,'slow'))>Date.now();
  const guard=(s='all')=>{
+  if(expired())throw Error(reloadText());
   const blocked=paused()?'all':s;
   if(paused(s))throw Error('Proteção ativa · '+names[blocked]+' · '+describe(get(key(blocked,'cause')))+'. Aguarde o contador.');
  };
@@ -201,6 +211,7 @@ const traffic=(()=>{
  function failure(status=4,retry='',scope='native',url='',method='GET'){
   stats.failures++;
   const now=Date.now();
+  if(SESSION.includes(status)){put('reload',now);put('reload-status',status);put(key(scope,'failure'),now);put(key(scope,'last'),status);return;}
   if(status===403){deniedLog.push({at:new Date(now).toISOString(),method:String(method||'GET').toUpperCase(),scope,path:safePath(url)});if(deniedLog.length>10)deniedLog.shift();}
   // Uma recusa isolada afeta só a operação. Várias em um minuto, em qualquer aba, pausam todas as rotinas.
   let denied=false;
@@ -210,7 +221,7 @@ const traffic=(()=>{
    const n=fresh?1:get('403-count')+1;put('403-count',n);
    if(n>=DENIED_LIMIT){denied=true;put('403-count',0);put('403-since',0);stats.deniedBursts++;}
   }
-  const global=[429,401,419].includes(status)||!!retry||denied;
+  const global=status===429||!!retry||denied;
   const s=global?'all':scope,k=field=>key(s,field);
   const again=now-get(k('failure'))<60000;
   put(k('failure'),now);put(k('last'),status);
@@ -230,7 +241,7 @@ const traffic=(()=>{
    scope:s,reason:describe(get(key(s,'cause'))),waitSeconds:Math.ceil((until(s)-now)/1000)
   }));
   const recentErrors=scopes.filter(s=>get(key(s,'failure'))>now-60000).map(s=>({scope:s,reason:describe(get(key(s,'last')))}));
-  return {...stats,deniedRecent:deniedLog.slice(),state:paused()?'Instabilidade':holds.length||scopes.some(s=>slow(s))?'Atenção':'Normal',
+  return {...stats,deniedRecent:deniedLog.slice(),reload:expired()?get('reload-status')||419:0,state:expired()?'Recarregue a página':paused()?'Instabilidade':holds.length||scopes.some(s=>slow(s))?'Atenção':'Normal',
    waitSeconds:Math.max(0,...holds.map(h=>h.waitSeconds)),holds,recentErrors};
  }
  async function read(fn,scope){
@@ -275,7 +286,7 @@ const traffic=(()=>{
   if(now-get('alert')<(slow('alerts')?1500:350))return false;
   put('alert',now);recent.set(key,now+60000);handled.set(d,key);stats.alertClicks++;return true;
  }
- return {names,guard,slow,paused,read,alertError,allow,caution,failure,snapshot,stats,safePath};
+ return {names,reloadText,guard,slow,paused,read,alertError,allow,caution,failure,snapshot,stats,safePath};
 })();
 // Escuta passiva. Nunca cancela cliques manuais nem repete gravações do CRM.
 if(typeof window.jQuery==='function'){
@@ -2197,7 +2208,8 @@ async function ctrPage(url,scope='finance'){
    const res=await fetch(url,{credentials:'same-origin',redirect:'error',signal:abort.signal});
    if(res.ok===false)traffic.failure(res.status,res.headers?.get?.('Retry-After')||'',scope,url,'GET');
    if(res.status===403)throw Error('HTTP 403. Acesso recusado ao contrato.');
-   if([401,419].includes(res.status)||res.redirected)throw Error('Sessão expirada. Entre de novo e atualize a página.');
+   if([401,419].includes(res.status))throw Error(traffic.reloadText());
+   if(res.redirected)throw Error('Sessão expirada. Entre de novo e recarregue a página (F5).');
    if(!res.ok)throw Error('Falha de leitura do contrato. Código '+res.status+'.');
    return new DOMParser().parseFromString(await res.text(),'text/html');
   }catch(e){
@@ -4826,7 +4838,8 @@ async function performRead(url,opts,scope){
    if(scope==='proof'&&currentExecution)currentExecution.denied=true;
    throw Error('HTTP 403. Acesso recusado nesta consulta. Confira suas permissões no CRM.');
   }
-  if([401,419].includes(response.status)||response.redirected)throw Error('Sessão expirada. Entre de novo e atualize a página.');
+  if([401,419].includes(response.status))throw Error(traffic.reloadText());
+  if(response.redirected)throw Error('Sessão expirada. Entre de novo e recarregue a página (F5).');
   if(!response.ok)throw Object.assign(Error('Falha de leitura no CRM. Código '+response.status+'.'),{transient:[500,502,504].includes(response.status)});
   const data=await response.json();
   if(!data||data.error||data.success===false){traffic.failure(6,'',scope);throw Error('Leitura recusada. Confira sua sessão e recarregue a página.');}
@@ -5996,6 +6009,13 @@ const netBanner=el('div','',panel,'muted');netBanner.style.flexShrink='0';panel.
 function renderTraffic(){
  const n=traffic.snapshot();
  const details=n.holds.map(h=>traffic.names[h.scope]+' em pausa · '+h.reason+' · '+h.waitSeconds+' s');
+ if(n.reload){
+  const text='CRM · Sessão expirou (HTTP '+n.reload+') · Recarregue a página (F5) para continuar';
+  netBanner.hidden=false;netBanner.className='warn';
+  if(netBanner.textContent!==text)netBanner.textContent=text;
+  return;
+ }
+ if(netBanner.className!=='muted')netBanner.className='muted';
  const label='CRM · '+n.state+' · '+n.reads+' consultas · '+n.historyHits+' históricos reutilizados'+(details.length?' · '+details.join(' | '):'');
  if(!traffic.paused()){
   const stale=t=>{

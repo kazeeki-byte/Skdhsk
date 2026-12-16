@@ -1079,6 +1079,32 @@ async function run(browser){
   await signal();assert.deepEqual((await downloadDiag(p)).traffic.holds.map(x=>[x.scope,x.reason]),[['native','HTTP 502']]);
   await noWrite(p);
  });
+ await test('Sessão expirada HTTP 419 pede recarga sem contador',async p=>{
+  await analyze(p,false);
+  await p.evaluate(()=>{
+   const x={status:419};
+   jQuery(document).trigger('ajaxSend',[x,{url:'/admin/crm_kanban360/opportunity_center/save',type:'POST'}]);
+   jQuery(document).trigger('ajaxComplete',[x]);
+   window.calls=0;const old=window.fetch;window.fetch=(...a)=>{calls++;return old(...a);};
+  });
+  const ui=panel(p);
+  await ui.getByText('CRM · Sessão expirou (HTTP 419) · Recarregue a página (F5) para continuar').waitFor();
+  await ui.getByText('Analisar renovações').click();
+  await ui.getByText(/Sessão do CRM expirou \(HTTP 419\)\. Recarregue a página \(F5\)/).first().waitFor();
+  assert.equal(await ui.getByText(/Aguarde o contador/).count(),0);
+  // Esperar não libera: só recarregar a página.
+  await p.evaluate(()=>{const now=Date.now;Date.now=()=>now()+600000;});
+  const d=await downloadDiag(p);
+  assert.equal(d.traffic.state,'Recarregue a página');
+  assert.equal(d.traffic.reload,419);
+  assert.equal(d.traffic.holds.length,0);
+  assert.equal(await p.evaluate(()=>calls),0);
+ },'2');
+ await test('Pausa antiga por HTTP 419 é apagada ao iniciar',async p=>{
+  const d=await downloadDiag(p);
+  assert.equal(d.traffic.holds.length,0);
+  assert.equal(d.traffic.state,'Normal');
+ },'1',['22','11'],()=>{localStorage.setItem('sphubs-net-cause','419');localStorage.setItem('sphubs-net-until',String(Date.now()+60000));localStorage.setItem('sphubs-net-reload','1');});
  await test('Proteção HTTP 429 mantém progresso e respeita Retry-After',async p=>{
   await analyze(p,false);
   assert.equal(await p.evaluate(()=>reads.length),0);
