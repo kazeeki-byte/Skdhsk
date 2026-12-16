@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         SPHubs - Gerenciador de Carteira
 // @namespace    caio-sp-segmed
-// @version      0.8.6.0
+// @version      0.8.7.0
 // @description  Atendimento por card com cadência de retomadas, retomada de marcados, preservação do retorno, rascunhos e conferência financeira
 // @match        https://app.crmsphubs.com.br/admin/*
 // @run-at       document-idle
@@ -12,6 +12,7 @@
 // ==/UserScript==
 (() => {
 'use strict';
+// 0.8.7.0: Resultados da cadência. Cada cadência encerrada (respondeu ou perdido) entra num registro local que dura 400 dias, com a tentativa em que o cliente respondeu e os dias usados. Proposta, negociação, assinatura ou pagamento registrados num card em cadência encerram como respondeu. A aba Cadência mostra, por cadência, taxa de resposta, em qual tentativa responderam, quanto cada tentativa converte entre os que chegaram nela e quantos viraram perdido; o Meu dia ganha uma linha de resumo dos últimos 30 dias.
 // 0.8.6.0: Card de renovação mostra se o contrato vinculado está assinado (verde) ou não (vermelho) e ganha "Copiar dados do atendimento": razão social, cidade/UF, data final, tipo, serviços, valor, pagamento, funcionários e a linha "Contato com" em branco, mais CNPJ, WhatsApp, e-mail e responsável para o fechamento. Só leitura; nada fica salvo.
 // 0.8.5.2: Assumir card não para mais entre o responsável e a tag quando o CRM redesenha a agenda após a troca: relê o card por até 3 s e, se a agenda visível ainda mudar, aplica a tag e marca a agenda para conferência. O clique espera até 5 s pela trava e até 3 s pela Central ocupada antes de recusar.
 // 0.8.5.1: Incluir na cadência um atendimento em andamento: a data da última tentativa vem do registro do último compromisso (editável) e a próxima fase pode mover o compromisso pendente, sempre com prévia. A faixa mostra a próxima fase já agendada e só pede ação no dia.
@@ -604,7 +605,7 @@ const el=(tag,text,parent,cls)=>{const e=document.createElement(tag);if(text!==u
 let rescheduleActive=false;
 const root=el('div',undefined,document.body);root.id='sphubs-carteira-v02';root.style.cssText='position:fixed;right:12px;bottom:12px;z-index:2147483600;font:13px/1.4 Arial,sans-serif;color:#e5edf7';
 const sh=root.attachShadow({mode:'open'});el('style',`*{box-sizing:border-box}button,input,select,textarea{font:inherit;color:#e5edf7;background:#19283b;border:1px solid #52627b;border-radius:6px;padding:7px}button{cursor:pointer;background:#304760}button:hover{background:#405c78}button:disabled{opacity:.45;cursor:default}h3,h4,p{margin:0}label{display:block;font-size:12px;color:#bacce2}input,select,textarea{width:100%;min-width:0}input[type=checkbox]{width:auto}textarea{resize:vertical} [hidden]{display:none!important}.panel{background:#142132;border:1px solid #52627b;border-radius:10px;padding:12px;width:min(490px,calc(100vw - 24px));max-height:85vh;max-height:min(85dvh,calc(100dvh - 24px));display:flex;flex-direction:column;overflow:hidden;box-shadow:0 6px 25px #0007}.row{display:flex;gap:6px;align-items:center;flex-wrap:wrap}.row>*{flex:1;min-width:0}.muted{color:#b7c7db;font-size:12px}.section{border:1px solid #40516a;border-radius:7px;padding:9px;display:grid;gap:7px}table{width:100%;border-collapse:collapse;font-size:12px}td,th{padding:5px;text-align:left;border-bottom:1px solid #40516a;overflow-wrap:anywhere}th{position:sticky;top:0;background:#22354c}td button{padding:4px 6px} .warn{color:#fcd28a} .good{color:#a7e7b7}`,sh);
-const panel=el('section',undefined,sh,'panel'),head=el('div',undefined,panel,'row');el('h3','SPHubs · Carteira v0.8.6.0',head);head.style.flexShrink='0';const side=el('button','Mover',head);side.type='button';side.style.flex='0 0 auto';side.title='Mover painel para o outro lado';side.onclick=()=>{const left=root.style.left==='12px';root.style.left=left?'auto':'12px';root.style.right=left?'12px':'auto';};const toggle=el('button','Abrir',head);toggle.type='button';toggle.style.flex='0 0 auto';
+const panel=el('section',undefined,sh,'panel'),head=el('div',undefined,panel,'row');el('h3','SPHubs · Carteira v0.8.7.0',head);head.style.flexShrink='0';const side=el('button','Mover',head);side.type='button';side.style.flex='0 0 auto';side.title='Mover painel para o outro lado';side.onclick=()=>{const left=root.style.left==='12px';root.style.left=left?'auto':'12px';root.style.right=left?'12px':'auto';};const toggle=el('button','Abrir',head);toggle.type='button';toggle.style.flex='0 0 auto';
 healthBanner=el('div','',panel,'warn');panel.insertBefore(healthBanner,head.nextSibling);
 healthBanner.style.cssText='padding:6px 10px;background:#fff1cc;color:#603900;font-size:12px';
 showHealth(storageFault);
@@ -1421,7 +1422,7 @@ function exportReport(){
  }
  for(const l of recentRuns(p))include(l,l.source==='agenda'?'agenda':'san');
  include(currentSanLog(),'san');include(journal,'agenda');
- const data={format:'sphubs-diagnostico',version:'0.8.6.0',pipelineId:p,generatedAt:new Date().toISOString(),
+ const data={format:'sphubs-diagnostico',version:'0.8.7.0',pipelineId:p,generatedAt:new Date().toISOString(),
   traffic:traffic.snapshot(),health:{jquery:typeof window.jQuery==='function',webLocks:!!navigator.locks?.request,board:!!one('#crm360-kanban-board'),storageFault:!!storageFault},
   silentMode:{enabled:silentModule.enabled,manualCloseRequests:silentModule.clicks-silentModule.snoozes,manualSnoozeRequests:silentModule.snoozes,...silentModule.metrics}};
  if(pid===p&&rows.length){
@@ -1445,7 +1446,7 @@ function exportReport(){
  const captures=diagRecords.filter(c=>c.pipelineId===p);
  if(captures.length)data.captures=captures.map(c=>({...safeFields(c,'kind at drawerOpen ownerCategory'),controls:c.controls,menus:c.menus}));
  const url=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}));
- const a=el('a',undefined,document.body);a.href=url;a.download='SPHubs_DIAGNOSTICO_v0.8.6.0_funil_'+p+'.json';
+ const a=el('a',undefined,document.body);a.href=url;a.download='SPHubs_DIAGNOSTICO_v0.8.7.0_funil_'+p+'.json';
  a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
  say('Diagnóstico único do funil baixado. Não inclui nomes, mensagens ou IDs reais.');
 }
@@ -4224,7 +4225,7 @@ async function resultConfirm(ctx,prev){
     mutationContext(ctx.d,r,prev.stage,{pipeline:p});
     resultSet(p,r.id,prev.kind);
    });
-   resultMsg={p,id:r.id,kind:'ok',text:'Classificação local atualizada · '+RESULT_LABEL[prev.kind]+'.'};return true;
+   resultMsg={p,id:r.id,kind:'ok',text:'Classificação local atualizada · '+RESULT_LABEL[prev.kind]+'.'+cadAutoAnswer(p,r.id,prev.kind)};return true;
   }
   else if(prev.mode==='native'){await openLoss(r,p,prev.stage);}
   else if(prev.mode==='reschedule'){rescheduleFeedback=null;const outcome=await rescheduleRun(r,p,fresh.task,fresh.date,fresh.time,prev.stage);const ok=outcome?.confirmed&&outcome.historyVerified;let cadOk=true;if(ok){if(prev.kind==='cadencia')cadOk=cadAdvance(p,r.id,fresh.cad,fresh.date);else if(prev.kind==='cad_adiar')cadOk=cadDefer(p,r.id,fresh.date);else if(prev.kind==='cad_incluir'){const c=fresh.cad;cadOk=!cadGet(p,r.id)||cadGet(p,r.id).st!=='ativa';if(cadOk){cadPut(p,r.id,{c:c.c,n:c.n,start:c.start,next:fresh.date,st:'ativa',fim:'',resp:null,hist:c.last?[c.last]:[],set:followDate(0)});cadDraft=null;}}else resultSet(p,r.id,'retomar',fresh.date);}resultMsg={p,id:r.id,kind:ok&&cadOk?'ok':'error',text:ok?(prev.kind==='cad_incluir'?'Incluído na cadência. Próxima fase em ':prev.kind==='cad_adiar'?'Tentativa adiada para ':prev.kind==='cadencia'?'Tentativa '+fresh.cad.n+' contada. Próxima em ':'Retomar em ')+dm(fresh.date)+': prazo conferido.'+(cadOk?'':' A cadência local não foi atualizada; confira o card.'):(rescheduleFeedback?.id===r.id?rescheduleFeedback.text:'Reagendamento não feito.')};}
@@ -4232,7 +4233,7 @@ async function resultConfirm(ctx,prev){
    followFeedback=null;
    const ok=await followRegister(r,p,fresh.date,fresh.time,fresh.note,true,fresh.plan,fresh.channel,true,fresh);
    if(ok==='cancelled'){resultMsg={p,id:r.id,text:'Cancelado. Compromisso preservado.'};return false;}
-   resultMsg={p,id:r.id,kind:ok?'ok':'error',text:ok?RESULT_LABEL[prev.kind]+' registrado e conferido.'+(fresh.keep?' Retorno mantido em ':' Retorno em ')+dm(fresh.date)+'.':(followFeedback?.id===r.id?followFeedback.text:'Registro não confirmado. Confira o card antes de repetir.')};
+   resultMsg={p,id:r.id,kind:ok?'ok':'error',text:ok?RESULT_LABEL[prev.kind]+' registrado e conferido.'+(fresh.keep?' Retorno mantido em ':' Retorno em ')+dm(fresh.date)+'.'+(ok===true?cadAutoAnswer(p,r.id,prev.kind):''):(followFeedback?.id===r.id?followFeedback.text:'Registro não confirmado. Confira o card antes de repetir.')};
    return ok===true;
   }
  }finally{resultRunning=false;quickSync();}
@@ -4401,7 +4402,50 @@ function cadStart(p,k,c,step){
  const today=followDate(0),start=rbAddDays(today,-P.passos[step-1][0]);
  cadPut(p,k,{c,n:step-1,start,next:today,st:'ativa',fim:'',resp:null,hist:[],set:today});
 }
-function cadEnd(p,k,st){const s=cadGet(p,k);if(!s||s.st!=='ativa')return false;cadPut(p,k,{...s,st,fim:followDate(0),resp:st==='respondeu'?s.n:s.resp});return true;}
+function cadEnd(p,k,st){const s=cadGet(p,k);if(!s||s.st!=='ativa')return false;const x={...s,st,fim:followDate(0),resp:st==='respondeu'?s.n:s.resp};cadPut(p,k,x);if(st!=='removida')cadLogPut(p,k,x);return true;}
+// 0.8.7.0: registro dos resultados da cadência (só encerradas: respondeu ou perdido). Fica 400 dias, separado da carteira ativa.
+const CAD_LOG_KEY='sphubs-cadencia-resultados-v087',CAD_LOG_DAYS=400;
+function cadLogAll(){
+ const v=read(localStorage,CAD_LOG_KEY),out={},old=followDate(-CAD_LOG_DAYS);if(!v||typeof v!=='object')return out;
+ for(const [key,e] of Object.entries(v)){
+  if(!e||!DEFAULTS[e.p]||!/^\d+$/.test(e.id||'')||!CAD_BASE[e.c]||!['respondeu','perdido'].includes(e.st)||!validDay(e.fim||'')||e.fim<old||!validDay(e.start||''))continue;
+  if(!Number.isInteger(e.n)||!Number.isInteger(e.total)||e.total<1||e.n<0||e.n>e.total)continue;
+  out[key]={p:e.p,id:e.id,c:e.c,st:e.st,n:e.n,total:e.total,resp:e.st==='respondeu'&&Number.isInteger(e.resp)?e.resp:null,start:e.start,fim:e.fim,dias:Array.isArray(e.dias)?e.dias.filter(Number.isInteger).slice(0,12):[],auto:e.auto===true};
+ }
+ return out;
+}
+function cadLogEntry(p,k,s,auto=false){const P=cadCfg()[s.c];return {p,id:k,c:s.c,st:s.st,n:s.n,total:P.passos.length,resp:s.st==='respondeu'?s.n:null,start:s.start,fim:s.fim||followDate(0),dias:P.passos.map(x=>x[0]),auto};}
+function cadLogPut(p,k,s,auto=false){
+ try{const v=cadLogAll();v[p+':'+k+':'+s.start]=cadLogEntry(p,k,s,auto);const list=Object.entries(v).sort((a,b)=>b[1].fim.localeCompare(a[1].fim)).slice(0,3000);persistChecked(localStorage,CAD_LOG_KEY,Object.fromEntries(list));}catch{}
+}
+// Uma vez: leva para o registro as encerradas que já estavam na carteira (versões 0.8.5.x).
+function cadLogSeed(){
+ try{const v=cadLogAll();let add=0;for(const [p,m] of Object.entries(cadAll()))for(const [k,s] of Object.entries(m)){if(!['respondeu','perdido'].includes(s.st)||!s.fim)continue;const key=p+':'+k+':'+s.start;if(v[key])continue;v[key]={...cadLogEntry(p,k,s),resp:s.st==='respondeu'?(Number.isInteger(s.resp)?s.resp:s.n):null};add++;}if(add)persistChecked(localStorage,CAD_LOG_KEY,v);}catch{}
+}
+// Resultado de atendimento que mostra resposta do cliente encerra a cadência como respondeu.
+const CAD_ANSWER_KINDS=['proposta','negociacao','assinatura','pagamento'];
+function cadAutoAnswer(p,k,kind){
+ if(!CAD_ANSWER_KINDS.includes(kind))return '';
+ try{const s=cadGet(p,k);if(!s||s.st!=='ativa')return '';const x={...s,st:'respondeu',fim:followDate(0),resp:s.n};cadPut(p,k,x);cadLogPut(p,k,x,true);return ' Cadência encerrada: respondeu depois da tentativa '+s.n+'.';}catch{return '';}
+}
+// Números da cadência c no período (dias). Taxa da tentativa i = responderam depois dela ÷ chegaram a fazê-la.
+function cadStats(p,c,days){
+ const from=followDate(-days),list=Object.values(cadLogAll()).filter(e=>e.p===p&&e.c===c&&e.fim>=from);
+ const P=cadCfg()[c],total=P.passos.length,ans=list.filter(e=>e.st==='respondeu'),lost=list.filter(e=>e.st==='perdido');
+ const at=Array.from({length:total},(_,i)=>ans.filter(e=>Math.max(1,Math.min(total,e.resp||0))===i+1).length);
+ const reached=Array.from({length:total},(_,i)=>list.filter(e=>(e.st==='perdido'?e.total:Math.max(1,e.resp||0))>=i+1).length);
+ const dur=ans.map(e=>Math.round((new Date(e.fim+'T12:00:00')-new Date(e.start+'T12:00:00'))/864e5)).filter(x=>x>=0).sort((a,b)=>a-b);
+ const before=ans.filter(e=>!e.resp).length;
+ return {list,ans:ans.length,lost:lost.length,at,reached,before,mid:dur.length?dur[Math.floor((dur.length-1)/2)]:null,P,total};
+}
+function cadStatsHint(st){
+ if(st.list.length<10)return 'Poucos dados ainda ('+st.list.length+' encerrada'+(st.list.length===1?'':'s')+'). Com 10 ou mais a leitura fica confiável.';
+ const out=[];
+ if(st.ans){const best=st.at.indexOf(Math.max(...st.at));out.push('A maior parte respondeu depois da tentativa '+(best+1)+' (dia '+st.P.passos[best][0]+').');}
+ let z=st.total;while(z>1&&st.at[z-1]===0)z--;
+ if(z<st.total&&st.reached[z]>=5)out.push(z+1<st.total?'Da tentativa '+(z+1)+' em diante ninguém respondeu ('+st.reached[z]+' cards chegaram nela): dá para encurtar a cadência ou trocar o canal dessas tentativas.':'A tentativa '+(z+1)+' não trouxe resposta em '+st.reached[z]+' cards: dá para encurtar ou trocar o canal.');
+ return out.join(' ')||'Respostas espalhadas entre as tentativas; mantenha os dias por enquanto.';
+}
 function cadAdvance(p,k,cad,date){
  const s=cadGet(p,k);if(!s||s.st!=='ativa'||s.c!==cad.c||s.n!==cad.n-1)return false;
  return cadPut(p,k,{...s,n:cad.n,next:date,hist:[...s.hist,followDate(0)].slice(-12)});
@@ -4569,6 +4613,7 @@ function cadDayRender(){
   u.sum=el('p','',u.box,'muted');const row=el('div',undefined,u.box,'row');
   btn(row,'Abrir a próxima retomada',()=>{const p=activePipeline(),live=liveMarkMap(),k=cadDueIds(p).find(k=>live.has(k)&&!cardBlocked(p,k));if(!k)throw Error('Nenhuma retomada pendente carregada no Kanban. Use Carregar carteira completa.');sanOpenReport({id:k},p);});
   btn(row,'Ver carteira da cadência',()=>showTab('cad'));
+  u.res=el('p','',u.box,'muted');
   u.late=el('div',undefined,u.box,'sanList');u.today=el('div',undefined,u.box,'sanList');u.lost=el('div',undefined,u.box,'sanList');
   const hero=v.querySelector('.sanHero');if(hero)hero.after(u.box);else v.prepend(u.box);
   cadDayUI=u;
@@ -4577,12 +4622,15 @@ function cadDayRender(){
  const by=k=>items.filter(x=>x.state.kind===k).sort((a,b)=>a.s.next.localeCompare(b.s.next));
  const late=by('late'),today=by('today'),lost=by('lost');
  u.sum.textContent=DEFAULTS[p]?`${late.length+today.length} retomadas para hoje (${late.length} atrasadas) · ${lost.length} perdido a confirmar · ${items.length} cards em cadência neste funil`:'Abra o Kanban de um funil.';
+ {const parts=[];if(DEFAULTS[p])for(const [c,P] of Object.entries(cadCfg())){const st=cadStats(p,c,30);if(!st.ans&&!st.lost)continue;const best=st.ans?st.at.indexOf(Math.max(...st.at))+1:0;parts.push(P.rot+': '+st.ans+' responderam'+(best?' (mais na '+best+'ª)':'')+', '+st.lost+' perdidos');}
+  u.res.textContent=parts.length?'Últimos 30 dias · '+parts.join(' · '):'';u.res.hidden=!parts.length;}
  const fill=(box,list,title,line)=>{box.replaceChildren();if(!list.length)return;el('strong',title+' · '+list.length,box);for(const x of list.slice(0,40)){const c=el('div',undefined,box,'sanItem');el('strong',x.P.curto+' '+Math.min(x.s.n+1,x.P.passos.length)+'/'+x.P.passos.length+' · '+x.name+' #'+x.id,c);el('p',line(x)+(x.loaded?'':' · fora do Kanban carregado'),c,'muted');btn(c,'Abrir card #'+x.id,()=>sanOpenReport({id:x.id},p));}if(list.length>40)el('p','+ '+(list.length-40)+' cards',box,'muted');};
  const obj=x=>x.P.passos[Math.min(x.s.n,x.P.passos.length-1)];
  fill(u.late,late,'Atrasadas',x=>'Era para '+dm(x.s.next)+' · '+obj(x)[3]+' · '+obj(x)[2]);
  fill(u.today,today,'Para hoje',x=>obj(x)[3]+' · '+obj(x)[2]);
  fill(u.lost,lost,'Perdido a confirmar',x=>'Encerramento sem resposta · conferência em '+dm(x.s.next)+' · use Perdido… no card');
 }
+let cadStatsDays=90;
 function cadTabRender(){
  const v=views.cad;if(!v)return;v.replaceChildren();const p=activePipeline(),cfg=cadCfg(),items=cadItems(p);
  const hero=el('div',undefined,v,'sanHero');el('h4','Cadência · carteira ativa',hero);
@@ -4594,11 +4642,24 @@ function cadTabRender(){
  const max=Math.max(...Object.values(cfg).map(P=>P.passos.length));
  tbl(now,['Cadência',...Array.from({length:max},(_,i)=>String(i+1)),'⚑'],Object.entries(cfg).map(([c,P])=>{const l=act.filter(x=>x.s.c===c);return [P.rot,...Array.from({length:max},(_,i)=>i<P.passos.length?l.filter(x=>x.s.n===i).length:'—'),l.filter(x=>x.s.n>=P.passos.length).length];}));
  el('p','Coluna = próxima tentativa a fazer. ⚑ = todas feitas, aguardando a conferência final ou o perdido.',now,'muted');
- const resp=el('div',undefined,v,'section');el('h4','Em qual tentativa responderam (últimos 90 dias)',resp);
- const answered=items.filter(x=>x.s.st==='respondeu');
- tbl(resp,['Cadência',...Array.from({length:max},(_,i)=>String(i+1))],Object.entries(cfg).map(([c,P])=>[P.rot,...Array.from({length:max},(_,i)=>i<P.passos.length?answered.filter(x=>x.s.c===c&&(x.s.resp||0)===i+1).length:'—')]));
- const ended=items.filter(x=>x.s.st==='perdido').length;
- el('p',answered.length+' responderam · '+ended+' perdidos. Use para ajustar os dias depois de algumas semanas.',resp,'muted');
+ const resp=el('div',undefined,v,'section');el('h4','Resultados da cadência',resp);
+ const per=el('div',undefined,resp,'row');
+ for(const [d,t] of [[30,'30 dias'],[90,'90 dias'],[365,'12 meses']]){const b=btn(per,t,()=>{cadStatsDays=d;cadTabRender();});b.setAttribute('aria-pressed',String(cadStatsDays===d));if(cadStatsDays===d)b.style.fontWeight='700';}
+ el('p','Cadências encerradas nos últimos '+(cadStatsDays===365?'12 meses':cadStatsDays+' dias')+' neste navegador. Respondeu conta quando você usa Respondeu ou registra proposta, negociação, assinatura ou pagamento num card em cadência; perdido, quando o CRM confirma a perda pelo Perdido….',resp,'muted');
+ const pct=(a,b)=>b?Math.round(100*a/b)+'%':'—';
+ const stats=Object.entries(cfg).map(([c,P])=>[c,P,cadStats(p,c,cadStatsDays)]).filter(x=>x[2].ans+x[2].lost);
+ if(!stats.length)el('p','Nenhuma cadência encerrada no período. Os números aparecem quando os cards saem da cadência por resposta ou perdido.',resp,'cadStatSum');
+ for(const [c,P,st] of stats){
+  const box=el('div',undefined,resp,'cadStat');
+  el('strong',P.rot+' · '+P.nome,box);
+  const n=st.ans+st.lost;
+  el('p',n+' encerradas · '+st.ans+' responderam ('+pct(st.ans,n)+') · '+st.lost+' perdidos ('+pct(st.lost,n)+')'+(st.mid!==null?' · resposta em '+st.mid+' dias (mediana)':''),box,'cadStatSum');
+  const max=Math.max(1,...st.at);
+  tbl(box,['Tentativa','Dia','Canal','Responderam','Chegaram','Taxa'],P.passos.map((x,i)=>[String(i+1),String(x[0]),x[2],st.at[i],st.reached[i],pct(st.at[i],st.reached[i])]));
+  const rows=box.querySelectorAll('tbody tr');rows.forEach((tr,i)=>{const td=tr.children[3],bar=el('span','',null,'cadBar');bar.style.width=Math.round(44*st.at[i]/max)+'px';td.prepend(bar);});
+  if(st.before)el('p',st.before+' responderam antes da 1ª tentativa registrada; entram na tentativa 1.',box,'muted');
+  el('p',cadStatsHint(st),box,'cadStatHint');
+ }
  const adj=el('details',undefined,v,'section');el('summary','Ajustes da cadência (dias)',adj);
  el('p','Dia de cada tentativa contado a partir do início. Fins de semana passam para segunda. O horário segue o limite diário do Reagendar lote.',adj,'muted');
  const inputs={};
@@ -4612,6 +4673,8 @@ function cadTabRender(){
  btn(row,'Salvar dias',()=>{const out={};for(const [c,l] of Object.entries(inputs)){const n=l.map(e=>+e.value);const dias=n.slice(0,-1),fim=n.at(-1);if(!dias.every((d,i)=>Number.isInteger(d)&&d>=0&&d<=120&&(i===0||d>dias[i-1]))||!Number.isInteger(fim)||fim<=dias.at(-1)||fim>150)throw Error(CAD_BASE[c].nome+': os dias precisam ser crescentes, e o perdido depois da última tentativa.');out[c]={dias,perdido:fim};}persistChecked(localStorage,CAD_CFG_KEY,out);say('Dias da cadência salvos. Valem para as próximas datas.');cadTabRender();});
  btn(row,'Voltar ao padrão',()=>{localStorage.removeItem(CAD_CFG_KEY);say('Dias da cadência no padrão.');cadTabRender();});
 }
+cadLogSeed();
+el('style',`.cadStat{display:grid;gap:4px;margin:8px 0 12px;padding:8px;border:1px solid rgba(127,150,175,.45);border-radius:8px}.cadStatSum{margin:0;font-weight:700}.cadStatHint{margin:0;font-weight:700;color:#b26a00}.cadBar{display:inline-block;height:8px;margin-right:6px;border-radius:2px;background:#2f9e8f;vertical-align:middle}`,sh);
 const cadStyle=document.createElement('style');cadStyle.textContent=`
 .sphubs-result>.sr-cad{flex:0 0 100%;display:grid;gap:5px;padding:6px 8px;border:1px solid #b4d7d3;border-radius:6px;background:#f1faf9;box-sizing:border-box}
 .sphubs-result .sr-cad-head{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px}
