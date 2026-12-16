@@ -47,8 +47,13 @@ async function run(browser){
  async function downloadDiag(p){
   const root=p.locator('#sphubs-carteira-v02');
   if(await root.getByText('Abrir',{exact:true}).isVisible())await root.getByText('Abrir',{exact:true}).click();
+  // 0.8.8.0: o diagnóstico único fica em Ajustes → Diagnóstico.
+  const antes=await p.evaluate(()=>{const s=document.querySelector('#sphubs-carteira-v02').shadowRoot;return [s.querySelector('nav button[aria-selected=true]')?.textContent,s.querySelector('.subnav:not([hidden]) button[aria-selected=true]')?.textContent];});
+  await root.getByText('Ajustes',{exact:true}).click();await root.getByText('Diagnóstico',{exact:true}).click();
   const [file]=await Promise.all([p.waitForEvent('download'),root.getByText('Baixar diagnóstico único',{exact:true}).click()]);
   const raw=require('node:fs').readFileSync(await file.path(),'utf8');
+  // Volta para a área em que o teste estava.
+  if(antes[0]&&antes[0]!=='Ajustes'){await root.locator('nav button',{hasText:antes[0]}).first().click();if(antes[1])await root.locator('.subnav button',{hasText:antes[1]}).first().click();}
   assert.doesNotMatch(raw,/EXEMPLO_PRIVADO|999998871|987651231|TOKEN_PRIVADO|activityId|opportunityId|holdRun|@/);
   return JSON.parse(raw);
  }
@@ -61,6 +66,7 @@ async function run(browser){
    localStorage['sphubs-card-holds-v063']=JSON.stringify({entries:[{source:'san',pipeline,blocked:true,token:'TOKEN_PRIVADO',item:{id,status:'uncertain',note:secret}}]});
   });
   const root=p.locator('#sphubs-carteira-v02');
+  await root.getByText('Ajustes',{exact:true}).click();
   await root.getByText('Diagnóstico',{exact:true}).click();
   await root.getByText('Ativar captura técnica',{exact:true}).click();
   await root.getByText('Registrar tela atual (sem alterar)',{exact:true}).click();
@@ -287,6 +293,7 @@ async function run(browser){
   await p.evaluate(()=>window.divergente=false);
   const panel=p.locator('#sphubs-carteira-v02');
   if(await panel.getByText('Abrir',{exact:true}).isVisible())await panel.getByText('Abrir',{exact:true}).click();
+  await panel.getByText('Ajustes',{exact:true}).click();
   await panel.getByText('Pendências',{exact:true}).click();
   await panel.getByText('Conferir retorno no servidor',{exact:true}).click();
   await panel.getByText('Nenhuma pendência de execução.',{exact:true}).waitFor();
@@ -560,6 +567,7 @@ async function run(browser){
    reads.length=0;return {v:1,p:'2',at:45001,mode:'sync',cards};
   });
   await ui.getByLabel('Importar retorno da planilha').setInputFiles({name:'teste.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(data))});
+  await ui.getByText('Lote',{exact:true}).click();
   await ui.getByText('Reagendar lote',{exact:true}).click();
   await ui.getByText('Meus vencidos',{exact:true}).click();
   p.once('dialog',d=>d.accept());
@@ -588,6 +596,7 @@ async function run(browser){
     return new Response(JSON.stringify({data}));
    };
   });
+  await ui.getByText('Lote',{exact:true}).click();
   await ui.getByText('Reagendar lote',{exact:true}).click();
   await ui.getByText('Consultar responsáveis dos vencidos').click();
   await ui.getByText(/2 seus vencidos/).waitFor();
@@ -616,6 +625,7 @@ async function run(browser){
    const tag=document.createElement('span');tag.className='crm360-card-tag';tag.title='Caio';tag.textContent='Caio';c.append(tag);
    document.querySelector('.crm360-card[data-opportunity-id="11"]').parentElement.append(c);
   });
+  await ui.getByText('Lote',{exact:true}).click();
   await ui.getByText('Reagendar lote',{exact:true}).click();
   await ui.getByText('Meus vencidos',{exact:true}).click();
   await ui.getByText(/^3 seus vencidos · 4 vencidos no Kanban carregado · 1 de outros · 0 sem responsável identificado · 2 identificados pelo card · 1 pela tag Caio/).waitFor();
