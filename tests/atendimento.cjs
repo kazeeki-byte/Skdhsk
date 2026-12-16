@@ -124,7 +124,7 @@ async function run(browser){
     crm360CenterState.saving=true;
     setTimeout(()=>{
      if([true,'recuperado','kanban','agenda'].includes(mode))crm360CenterState.bootstrap.opportunity.owner_id=137;
-     // 0.8.5.1: o CRM redesenha o sinal da agenda no Kanban depois de trocar o responsável.
+     // 0.8.5.2: o CRM redesenha o sinal da agenda no Kanban depois de trocar o responsável.
      if(mode==='kanban'||mode==='agenda'){
       const s=$('.crm360-card[data-opportunity-id="22"] .crm360-card-task-signal');
       s.attr('class','crm360-card-task-signal').removeAttr('data-task-signal-status');
@@ -1373,12 +1373,14 @@ async function run(browser){
   assert.equal(await p.innerText('.sr-count'),'1 card atendido hoje');
   assert.deepEqual(await p.evaluate(()=>[abertos,gravados.length,gravados[0].channel,JSON.parse(localStorage['sphubs-resultados-v070'])['1']['22'].result]),[['22'],1,'Proposta','assinatura']);
  });
- await test('Cadência inicia sem gravar, registra a tentativa e agenda a próxima',async p=>{
+ await test('Cadência inclui sem gravar, registra a tentativa e agenda a próxima',async p=>{
   await p.click('.sr-cad-toggle');
   await p.selectOption('.sr-cad select[aria-label="Cadência"]','novo');
-  await p.selectOption('.sr-cad select[aria-label="Tentativa inicial"]','2');
-  await p.click('.sr-cad .sr-cad-go');
-  await status(p,'Cadência iniciada');await noWrite(p);
+  await p.selectOption('.sr-cad select[aria-label="Última tentativa feita"]','1');
+  await p.fill('.sr-cad input[aria-label="Data da última tentativa"]',await p.evaluate(()=>{const d=new Date();d.setDate(d.getDate()-7);return d.toLocaleDateString('sv-SE');}));
+  assert.match(await p.innerText('.sr-cad'),/Próxima fase: tentativa 2 · Ligar no período oposto[\s\S]*atrasada desde/);
+  await p.click('.sr-cad .sr-cad-local');
+  await status(p,'Incluído na cadência');await noWrite(p);
   assert.match(await p.innerText('.sr-cad'),/tentativa 2 de 6/);
   const next=await p.inputValue('.sr-cad input[aria-label="Data da próxima tentativa"]');
   await p.click('.sr-cad .sr-cad-go');
@@ -1389,6 +1391,29 @@ async function run(browser){
   assert.equal(n,1);assert.equal(channel,'Ligação');assert.match(note,/^Retomada 2\/6 · /);
   assert.equal(date,next);assert.equal(cad.n,2);assert.equal(cad.next,date);assert.equal(cad.st,'ativa');
   await p.locator('.sr-cad').filter({hasText:'tentativa 3 de 6'}).waitFor();
+  assert.match(await p.innerText('.sr-cad'),/Próxima fase agendada: tentativa 3 em/);
+  assert.equal(await p.locator('.sr-cad input[aria-label="Data da próxima tentativa"]').count(),0);
+  await p.click('.sr-cad-toggle');assert.equal(await p.locator('.sr-cad input[aria-label="Data da próxima tentativa"]').count(),1);
+ });
+ await test('Incluir na cadência usa a data do último compromisso e só move o prazo após a prévia',async p=>{
+  const [ontem,hoje]=await p.evaluate(()=>{const k=n=>{const d=new Date();d.setDate(d.getDate()-n);return d.toLocaleDateString('sv-SE');};
+   window.futuro(5);window.crm360CenterState.bootstrap.next_activity={id:'122',created_at:k(1)+' 10:00:00'};return [k(1),k(0)];});
+  await p.locator('.sr-wait').waitFor();
+  await p.click('.sr-cad-toggle');
+  await p.selectOption('.sr-cad select[aria-label="Cadência"]','novo');
+  await p.selectOption('.sr-cad select[aria-label="Última tentativa feita"]','1');
+  assert.equal(await p.inputValue('.sr-cad input[aria-label="Data da última tentativa"]'),ontem);
+  assert.match(await p.innerText('.sr-cad'),/tirada do registro do compromisso pendente/);
+  await p.fill('.sr-cad input[aria-label="Data da última tentativa"]',hoje);
+  const fix=p.locator('.sr-cad .sr-cad-go');assert.match(await fix.innerText(),/Incluir e mover o próximo passo para/);
+  await fix.click();
+  assert.match(await p.innerText('.sr-preview'),/Muda o compromisso pendente de [\s\S]*Inclui na cadência Primeiro contato sem resposta com a tentativa 1 feita em/);
+  await p.click('.sr-cancel');
+  assert.deepEqual(await p.evaluate(()=>[gravados,localStorage['sphubs-cadencia-v085']||null]),[[],null]);
+  await p.click('.sr-cad .sr-cad-local');await status(p,'Incluído na cadência');
+  assert.match(await p.innerText('.sr-cad'),/Próxima fase agendada: tentativa 2 em[\s\S]*o compromisso no CRM está em/);
+  await p.click('.sr-cad-move');assert.match(await p.innerText('.sr-preview'),/Muda o compromisso pendente de [\s\S]*A tentativa da cadência passa para essa data/);
+  await p.click('.sr-cancel');await noWrite(p);
  });
  await test('Cadência lista atrasadas e perdido a confirmar e sai ao responder sem gravar',async p=>{
   const panel=p.locator('#sphubs-carteira-v02');
