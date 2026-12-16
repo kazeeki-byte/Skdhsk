@@ -2231,11 +2231,9 @@ async function ctrLoad(k){
  if(view)f=ctrParse((await ctrPage(view)).querySelector('.tc-content'));
  if(!f.razao){const g=ctrParse(adm.querySelector('.tc-content'));for(const [x,v] of Object.entries(g))if(v&&!f[x])f[x]=v;}
  const cb=r.card_block||{};
- const contacts=(Array.isArray(r.contacts)?r.contacts:[]).map(c=>({name:norm(c?.name||[c?.firstname,c?.lastname].filter(Boolean).join(' ')),main:!!c?.is_primary&&c.is_primary!=='0'})).filter(c=>c.name);
- contacts.sort((a,b)=>b.main-a.main);
  return {cid,signed,f,name:norm(o.header_company_name||o.client_company||o.lead_company),
   end:/^\d{4}-\d{2}-\d{2}$/.test(cb.end_date||'')?cb.end_date:'',expires:norm(cb.expires_line),value:norm(cb.value_display),type:norm(cb.type),
-  contacts,cardContact:ctrVal(cb.contact_name)};
+};
 }
 function ctrText(x){
  const f=x.f,L=[],add=(k,v)=>{v=norm(v);if(v)L.push(k+': '+v);};
@@ -2255,8 +2253,8 @@ function ctrText(x){
  add('Valor',f.valor||x.value);
  add('Pagamento',f.pag);
  add('Nº de funcionários',f.func);
- const names=x.contacts.length?x.contacts.map(c=>c.name+(c.main&&x.contacts.length>1?' (principal)':'')).join(', '):x.cardContact;
- add('Contato com',names||'não cadastrado');
+ // O contato é confirmado por você antes de colar: a linha vai em branco para preencher.
+ L.push('Contato com: ');
  L.push('','Fechamento (tarefa do CRM e nota fiscal)');
  const n0=L.length;
  add('CNPJ',f.cnpj);

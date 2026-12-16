@@ -1454,8 +1454,8 @@ async function run(browser){
   await p.locator('.sphubs-ctr-copy').filter({hasText:'Copiado!'}).waitFor();
   const [texto]=await p.evaluate(()=>copias);
   assert.match(texto,/^Renovação · contrato #59 · assinado\n/);
-  for(const linha of ['Razão social: VIVACLIN EXEMPLO LTDA','Cidade/UF: Contagem/MG','Data final: 17/10/2026 (vence em 305 dias)','Tipo de contrato: Elaboração do POP','Serviços: POP´s / Boas práticas','Valor: R$298,15','Pagamento: A Vista PIX','Nº de funcionários: 3','Contato com: Samuel Exemplo (principal), Outro Contato','CNPJ: 12.345.678/0001-90','WhatsApp: (31) 9 9130-5460','E-mail: contato@exemplo.invalid','Responsável no contrato: Juliana Exemplo'])assert.ok(texto.includes(linha),linha);
-  assert.doesNotMatch(texto,/SEGMED|05\.292\.871|Teixeira|CPF|000\.000|FANTASIA|RUA X|32185|17\/10\/2025|Telefone/);
+  for(const linha of ['Razão social: VIVACLIN EXEMPLO LTDA','Cidade/UF: Contagem/MG','Data final: 17/10/2026 (vence em 305 dias)','Tipo de contrato: Elaboração do POP','Serviços: POP´s / Boas práticas','Valor: R$298,15','Pagamento: A Vista PIX','Nº de funcionários: 3','Contato com: \n','CNPJ: 12.345.678/0001-90','WhatsApp: (31) 9 9130-5460','E-mail: contato@exemplo.invalid','Responsável no contrato: Juliana Exemplo'])assert.ok(texto.includes(linha),linha);
+  assert.doesNotMatch(texto,/Samuel|Outro Contato|SEGMED|05\.292\.871|Teixeira|CPF|000\.000|FANTASIA|RUA X|32185|17\/10\/2025|Telefone/);
   assert.ok((await p.evaluate(()=>leiturasContrato)).every(u=>!/mark_as_signed|clear_signature/.test(u)));
   await noWrite(p);
  },'2');
