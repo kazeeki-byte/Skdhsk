@@ -1474,12 +1474,27 @@ async function run(browser){
   await p.fill('.sr-cad input[aria-label="Data da última tentativa"]',hoje);
   const fix=p.locator('.sr-cad .sr-cad-go');assert.match(await fix.innerText(),/Incluir e agendar para/);
   await fix.click();
-  assert.match(await p.innerText('.sr-preview'),/Muda o compromisso pendente de [\s\S]*Inclui na cadência Primeiro contato sem resposta com a tentativa 1 feita em[\s\S]*Observação no CRM: “Retomada 1\/6 · Primeiro contato sem resposta · incluído na cadência[\s\S]*Próxima: tentativa 2\/6 · Ligação · Ligar no período oposto\.”/);
+  // 0.8.11.2: com um compromisso, incluir conclui o atual e registra o novo com a nota da cadência.
+  const pv=await p.innerText('.sr-preview');
+  assert.match(pv,/Nota · “Retomada 1\/6 · Primeiro contato sem resposta · incluído na cadência[\s\S]*Próxima: tentativa 2\/6 · Ligação · Ligar no período oposto\.” Novo compromisso da tentativa 2 em [\s\S]*Substitui o compromisso FUTURO de/);
   await p.click('.sr-cancel');
   assert.deepEqual(await p.evaluate(()=>[gravados,localStorage['sphubs-cadencia-v085']||null]),[[],null]);
   await p.click('.sr-cad .sr-cad-local');await status(p,'Incluído na cadência');
   assert.match(await p.innerText('.sr-cad'),/Próxima fase agendada: tentativa 2 em[\s\S]*o compromisso no CRM está em/);
   await p.click('.sr-cad-move');assert.match(await p.innerText('.sr-preview'),/Muda o compromisso pendente de [\s\S]*A tentativa da cadência passa para essa data/);
+  await p.click('.sr-cancel');await noWrite(p);
+ });
+ // 0.8.11.2: a Central simulada não grava substituição de compromisso; o teste confere a prévia e que nada é gravado antes dela.
+ await test('Incluir na cadência com compromisso conclui o atual e registra o novo',async p=>{
+  await p.evaluate(()=>window.futuro(5));
+  await p.locator('.sr-wait').waitFor();
+  await p.click('.sr-cad-toggle');
+  await p.selectOption('.sr-cad select[aria-label="Cadência"]','novo');
+  await p.selectOption('.sr-cad select[aria-label="Última tentativa feita"]','1');
+  await p.click('.sr-cad .sr-cad-go');
+  const pv=await p.innerText('.sr-preview');
+  assert.match(pv,/Nota · “Retomada 1\/6 · [\s\S]*Novo compromisso da tentativa 2 em [\s\S]*Substitui o compromisso FUTURO de/);
+  assert.doesNotMatch(pv,/Muda o compromisso pendente/);
   await p.click('.sr-cancel');await noWrite(p);
  });
  // 0.8.11.0: sem data no histórico, a última tentativa vem com hoje. Card sem compromisso: o mesmo botão cria o compromisso.
