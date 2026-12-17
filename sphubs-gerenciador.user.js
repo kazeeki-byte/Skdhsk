@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         SPHubs - Gerenciador de Carteira
 // @namespace    caio-sp-segmed
-// @version      0.8.9.0
+// @version      0.8.10.0
 // @description  Atendimento por card com cadência de retomadas, retomada de marcados, preservação do retorno, rascunhos e conferência financeira
 // @match        https://app.crmsphubs.com.br/admin/*
 // @run-at       document-idle
@@ -12,6 +12,7 @@
 // ==/UserScript==
 (() => {
 'use strict';
+// 0.8.10.0: Meus sem compromisso → agenda (Carteira e Agenda): junta seus cards sem compromisso do Kanban carregado na fila de compromissos, até 50. Os reconhecidos só pela tag Caio passam antes pela Leitura, que abre o card sem gravar. Prévia, conferência e aprovação continuam iguais.
 // 0.8.9.0: Faixa compacta no card. A cadência ocupa 3 linhas (sigla e tentativa, bolinhas das tentativas, o que fazer hoje, Feito sem resposta → data, Respondeu). Resultado e Perdido… ficam numa linha. Adiar, Sair da cadência, Preparar venda, Mensagens e Conferir Ganho vão para o menu ⋯. Nenhuma regra de gravação mudou.
 // 0.8.8.0: Interface mais simples. As 11 abas viram 5 áreas por objetivo (Meu dia, Cadência, Carteira, Lote, Ajustes), com subáreas só onde há mais de uma tela. Meu dia ganha contadores clicáveis (retomadas, a classificar, vencidos, pendências) e o Próximo da fila mostra quantos faltam. Pendências aparecem como selo em Ajustes. Pausar/Parar só durante uma execução. Recolhido, o painel fica estreito e mostra as retomadas do dia. Diagnóstico único foi para Ajustes → Diagnóstico. Nenhuma regra de gravação mudou.
 // 0.8.7.0: Resultados da cadência. Cada cadência encerrada (respondeu ou perdido) entra num registro local que dura 400 dias, com a tentativa em que o cliente respondeu e os dias usados. Proposta, negociação, assinatura ou pagamento registrados num card em cadência encerram como respondeu. A aba Cadência mostra, por cadência, taxa de resposta, em qual tentativa responderam, quanto cada tentativa converte entre os que chegaram nela e quantos viraram perdido; o Meu dia ganha uma linha de resumo dos últimos 30 dias.
@@ -618,7 +619,7 @@ const el=(tag,text,parent,cls)=>{const e=document.createElement(tag);if(text!==u
 let rescheduleActive=false;
 const root=el('div',undefined,document.body);root.id='sphubs-carteira-v02';root.style.cssText='position:fixed;right:12px;bottom:12px;z-index:2147483600;font:13px/1.4 Arial,sans-serif;color:#e5edf7';
 const sh=root.attachShadow({mode:'open'});el('style',`*{box-sizing:border-box}button,input,select,textarea{font:inherit;color:#e5edf7;background:#19283b;border:1px solid #52627b;border-radius:6px;padding:7px}button{cursor:pointer;background:#304760}button:hover{background:#405c78}button:disabled{opacity:.45;cursor:default}h3,h4,p{margin:0}label{display:block;font-size:12px;color:#bacce2}input,select,textarea{width:100%;min-width:0}input[type=checkbox]{width:auto}textarea{resize:vertical} [hidden]{display:none!important}.panel{background:#142132;border:1px solid #52627b;border-radius:10px;padding:12px;width:min(490px,calc(100vw - 24px));max-height:85vh;max-height:min(85dvh,calc(100dvh - 24px));display:flex;flex-direction:column;overflow:hidden;box-shadow:0 6px 25px #0007}.row{display:flex;gap:6px;align-items:center;flex-wrap:wrap}.row>*{flex:1;min-width:0}.muted{color:#b7c7db;font-size:12px}.section{border:1px solid #40516a;border-radius:7px;padding:9px;display:grid;gap:7px}table{width:100%;border-collapse:collapse;font-size:12px}td,th{padding:5px;text-align:left;border-bottom:1px solid #40516a;overflow-wrap:anywhere}th{position:sticky;top:0;background:#22354c}td button{padding:4px 6px} .warn{color:#fcd28a} .good{color:#a7e7b7}`,sh);
-const panel=el('section',undefined,sh,'panel'),head=el('div',undefined,panel,'row');el('h3','SPHubs v0.8.9.0',head);head.style.flexShrink='0';const side=el('button','Mover',head);side.type='button';side.style.flex='0 0 auto';side.title='Mover painel para o outro lado';side.onclick=()=>{const left=root.style.left==='12px';root.style.left=left?'auto':'12px';root.style.right=left?'12px':'auto';};const toggle=el('button','Abrir',head);toggle.type='button';toggle.style.flex='0 0 auto';
+const panel=el('section',undefined,sh,'panel'),head=el('div',undefined,panel,'row');el('h3','SPHubs v0.8.10.0',head);head.style.flexShrink='0';const side=el('button','Mover',head);side.type='button';side.style.flex='0 0 auto';side.title='Mover painel para o outro lado';side.onclick=()=>{const left=root.style.left==='12px';root.style.left=left?'auto':'12px';root.style.right=left?'12px':'auto';};const toggle=el('button','Abrir',head);toggle.type='button';toggle.style.flex='0 0 auto';
 healthBanner=el('div','',panel,'warn');panel.insertBefore(healthBanner,head.nextSibling);
 healthBanner.style.cssText='padding:6px 10px;background:#fff1cc;color:#603900;font-size:12px';
 showHealth(storageFault);
@@ -1435,7 +1436,7 @@ function exportReport(){
  }
  for(const l of recentRuns(p))include(l,l.source==='agenda'?'agenda':'san');
  include(currentSanLog(),'san');include(journal,'agenda');
- const data={format:'sphubs-diagnostico',version:'0.8.9.0',pipelineId:p,generatedAt:new Date().toISOString(),
+ const data={format:'sphubs-diagnostico',version:'0.8.10.0',pipelineId:p,generatedAt:new Date().toISOString(),
   traffic:traffic.snapshot(),health:{jquery:typeof window.jQuery==='function',webLocks:!!navigator.locks?.request,board:!!one('#crm360-kanban-board'),storageFault:!!storageFault},
   silentMode:{enabled:silentModule.enabled,manualCloseRequests:silentModule.clicks-silentModule.snoozes,manualSnoozeRequests:silentModule.snoozes,...silentModule.metrics}};
  if(pid===p&&rows.length){
@@ -1459,7 +1460,7 @@ function exportReport(){
  const captures=diagRecords.filter(c=>c.pipelineId===p);
  if(captures.length)data.captures=captures.map(c=>({...safeFields(c,'kind at drawerOpen ownerCategory'),controls:c.controls,menus:c.menus}));
  const url=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}));
- const a=el('a',undefined,document.body);a.href=url;a.download='SPHubs_DIAGNOSTICO_v0.8.9.0_funil_'+p+'.json';
+ const a=el('a',undefined,document.body);a.href=url;a.download='SPHubs_DIAGNOSTICO_v0.8.10.0_funil_'+p+'.json';
  a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
  say('Diagnóstico único do funil baixado. Não inclui nomes, mensagens ou IDs reais.');
 }
@@ -1509,7 +1510,7 @@ wallet.append(list);list.style.maxHeight='360px';
 const next=btn(wallet,'Continuar para agendamento',()=>{if(!selection.size)throw Error('Marque as oportunidades que deseja acompanhar.');showTab('agenda');});next.classList.add('primary');
 el('p','Caixas indisponíveis: agenda válida, outro responsável ou leitura ainda necessária. Use Leitura para identificar os responsáveis.',wallet,'muted');
 el('h4','2. Configure os agendamentos',agenda);
-const back=btn(agenda,'Voltar à seleção',()=>showTab('wallet'));
+const back=btn(agenda,'Voltar à seleção',()=>showTab('wallet'));btn(agenda,'Meus sem compromisso',myNoAppointment).title='Junta seus cards sem compromisso do Kanban carregado na fila (até 50)';
 agenda.append(planBox);planBox.open=true;planBox.querySelector('summary').hidden=true;
 // Preview appears before the authorization / execution controls.
 planBox.insertBefore(plList,execBox);plList.style.maxHeight='280px';
@@ -3139,6 +3140,35 @@ function rbRenderResults(){
  const labels={done:'Reagendado e conferido',already_done:'Já estava no novo prazo (nada enviado)',uncertain:'Conferir no CRM (não repita)',writing:'Gravação incerta (não repita)',pending:'Não iniciado',skipped:'Pulado (nada enviado)',manual_review:'Conferido manualmente'};
  for(const i of log.items){const card=el('div',undefined,u.result,'sanItem');const st=i.steps?.[0]||{};el('strong',(sanReportName(i,log.pipeline)||'Nome não carregado')+' #'+i.id,card);el('p',(labels[i.status]||i.status)+' · '+(st.due||'?')+' → '+(st.desiredDue||'?'),card,['done','already_done'].includes(i.status)?'good':'muted');if(i.error)el('p',i.error,card,'warn');if(['uncertain','writing','pending','skipped'].includes(i.status))btn(card,'Abrir card #'+i.id,()=>sanOpenReport(i,log.pipeline));}
 }
+// 0.8.10.0: Meus sem compromisso → agenda. Reconhece os seus cards sem compromisso como o Meus vencidos
+// (leitura, consulta, data-owner-id ou tag Caio). Os reconhecidos só pela tag ou pela consulta passam antes pela
+// Leitura (abre o card, não grava) para a fila de compromissos ter responsável e etapa confirmados no card.
+// Depois disso nada muda: observação, prévia, conferência no card aberto e aprovação única antes de gravar.
+function noneItems(p){const live=liveMarkMap();return rows.filter(r=>r.state==='none'&&live.has(r.id)).map(r=>({r,o:dueOwner(p,r.id,live.get(r.id)),blocked:!!cardBlocked(p,r.id)}));}
+async function myNoAppointment(){
+ ensureBoardIdle();scan();if(!DEFAULTS[pid])throw Error('Abra o Kanban Comercial ou Renovações.');
+ if(priorPending())throw Error('Existe execução anterior pendente. Resolva-a antes de montar outro lote.');
+ const p=pid;let items=noneItems(p);
+ const toRead=items.filter(x=>!x.blocked&&x.o.owner==='mine'&&!planEligible(x.r)).map(x=>x.r.id);
+ if(toRead.length){
+  if(!navigator.locks?.request)throw Error('Bloqueio entre abas indisponível.');
+  showTab('scan');
+  await executionLock(async lock=>{if(!lock)throw Error('Outra aba está executando uma operação.');ensureBoardIdle();if(activePipeline()!==p)throw Error('Funil mudou.');await batchRead(new Set(toRead));});
+  if(activePipeline()!==p)throw Error('Funil mudou durante a leitura.');
+  scan();items=noneItems(p);
+ }
+ const ready=items.filter(x=>!x.blocked&&planEligible(x.r)).map(x=>x.r.id);
+ const unread=items.filter(x=>!x.blocked&&x.o.owner==='mine'&&!planEligible(x.r)).length;
+ const unknown=items.filter(x=>!x.blocked&&!x.o.owner).length,blocked=items.filter(x=>x.blocked).length;
+ const tail=(unread?' · '+unread+' seus ainda sem leitura (leitura parada ou cancelada)':'')+(blocked?' · '+blocked+' com pendência de execução':'')+(unknown?' · '+unknown+' sem compromisso com responsável não identificado (Leitura → Vencidos e sem compromisso inclui esses)':'');
+ if(!ready.length){showTab('agenda');say('Nenhum card seu sem compromisso pronto para a agenda'+(items.length?'':' entre os cards carregados')+tail+'.');return;}
+ const other=[...selection].filter(k=>!ready.includes(k));
+ if(other.length)throw Error('A fila de compromissos já tem '+other.length+' card(s) de outra seleção. Use Limpar seleção antes.');
+ const max=EXEC_LIMITS[EXEC_LIMITS.length-1],take=ready.slice(0,max);
+ execLimit.value=String(EXEC_LIMITS.find(n=>n>=take.length));
+ selection.clear();for(const k of take)selection.add(k);invalidatePlan();render();showTab('agenda');
+ say(take.length+' seus sem compromisso na fila de compromissos'+(ready.length>take.length?' · '+(ready.length-take.length)+' ficam para o próximo bloco':'')+tail+'. Preencha a observação e gere a prévia; nada foi gravado.');
+}
 // Meus vencidos: leitura passiva do Kanban (sinal vencido + prazo do card). O responsável vem da leitura
 // automática, da consulta direta, do JSON do Google, do atributo data-owner-id (se o CRM o expuser) ou da tag Caio no card.
 // A prévia do lote sempre reconfere o responsável no servidor antes de qualquer gravação.
@@ -3487,7 +3517,7 @@ async function rbExecute(){
  const hero=el('div',undefined,v,'sanHero');el('h4','Reagendamento em lote',hero);u.count=el('p','0 marcados no Kanban',hero,'sanCount');el('p','Muda só o prazo da atividade pendente. Não cria atendimento novo.',hero,'muted');
  const nav2=el('div',undefined,v,'row');btn(nav2,'Voltar ao Kanban',()=>showTab('wallet'));
  const dueBox=el('div',undefined,v,'section');
- btn(nav2,'Meus vencidos',myOverdue);btn(wallet,'Meus vencidos → lote',myOverdue);
+ btn(nav2,'Meus vencidos',myOverdue);btn(wallet,'Meus vencidos → lote',myOverdue);btn(wallet,'Meus sem compromisso → agenda',myNoAppointment);
  el('h4','Vencidos no Kanban carregado',dueBox);
  u.dueInfo=el('p','Clique em Meus vencidos para ler o Kanban carregado. Vencidos de outros responsáveis não entram no lote.',dueBox,'muted');
  u.dueTools=el('div',undefined,dueBox);u.dueTools.hidden=true;

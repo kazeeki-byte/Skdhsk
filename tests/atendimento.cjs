@@ -650,6 +650,28 @@ async function run(browser){
   assert.equal(await p.evaluate(()=>calls.length),0);
   await noWrite(p);
  },'2');
+ // 0.8.10.0: Meus sem compromisso → agenda. Tag Caio pré-seleciona; a Leitura (abre o card, sem gravar) confirma antes de entrar na fila.
+ for(const aceita of [true,false])await test('Meus sem compromisso '+(aceita?'lê os da tag Caio e leva à fila de compromissos':'sem leitura não entra na fila'),async p=>{
+  await p.click('.crm360-occ-close');
+  await p.evaluate(()=>{
+   for(const k of ['11','22']){const tag=document.createElement('span');tag.className='crm360-card-tag';tag.title='Caio';tag.textContent='Caio';document.querySelector('.crm360-card[data-opportunity-id="'+k+'"]').append(tag);}
+   document.querySelector('.crm360-card[data-opportunity-id="33"]').setAttribute('data-owner-id','24');
+   abertos.length=0;
+  });
+  const ui=panel(p);
+  p.once('dialog',d=>aceita?d.accept():d.dismiss());
+  await ui.getByText('Meus sem compromisso → agenda',{exact:true}).click();
+  if(aceita){
+   await ui.getByText(/^2 seus sem compromisso na fila de compromissos\. Preencha a observação/).waitFor({timeout:15000});
+   assert.deepEqual((await p.evaluate(()=>abertos)).sort(),['11','22']);
+   assert.equal(await ui.getByLabel('Limite do lote de compromissos').inputValue(),'3');
+   assert.equal(await ui.getByText('2. Configure os agendamentos',{exact:true}).isVisible(),true);
+  }else{
+   await ui.getByText(/^Nenhum card seu sem compromisso pronto para a agenda · 2 seus ainda sem leitura/).waitFor();
+   assert.deepEqual(await p.evaluate(()=>abertos),[]);
+  }
+  assert.deepEqual(await p.evaluate(()=>gravados),[]);
+ },'1',['22','11','33']);
  await test('Leitura incremental usa versão estável somente depois do retorno e consulta versão alterada',async p=>{
   await p.evaluate(()=>{const card=document.querySelector('[data-opportunity-id="22"]');card.dataset.lockVersion='4';card.dataset.updatedAt='2026-01-01 15:00:00';});
   await analyze(p);

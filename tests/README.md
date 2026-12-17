@@ -1,4 +1,4 @@
-# SPHubs 0.8.9.0 · Atendimento no card
+# SPHubs 0.8.10.0 · Atendimento no card
 
 ## Faixa compacta no card
 
@@ -61,6 +61,10 @@ A faixa **Cadência** fica no topo do Resultado do card. O Gerenciador não mont
 Em **Reagendar lote → Meus vencidos**, o gerenciador lê os cards carregados no Kanban com sinal de vencido e lista os seus, do mais antigo para o mais recente, com os dias de atraso. O responsável vem da leitura automática, da consulta direta, do JSON do Google do atributo `data-owner-id` do card, quando o CRM o expõe, ou da tag **Caio** no card. O Kanban atual não traz o responsável no card, então a tag é o sinal usado na leitura passiva. **Consultar responsáveis dos vencidos** consulta por GET só os vencidos ainda sem responsável identificado.
 
 Os filtros **Mostrar** e **Atraso mínimo** mudam só a lista. **Marcar todos do filtro** e **Desmarcar do filtro** ajustam a seleção. **Levar ao lote** marca no Kanban até 20 dos selecionados. O restante continua selecionado para o próximo bloco. **Destacar meus vencidos no Kanban** esmaece os outros cards e contorna os seus, sem clicar nem consultar o CRM. A prévia do lote continua conferindo o responsável e o prazo no servidor antes de qualquer gravação.
+
+## Meus sem compromisso na agenda
+
+**Carteira → Meus sem compromisso → agenda** (ou **Meus sem compromisso** na Agenda) lê o Kanban carregado e junta na fila de compromissos os seus cards sem compromisso, até 50 por vez. O responsável é reconhecido como em Meus vencidos: leitura automática, consulta direta, `data-owner-id` ou tag **Caio**. Os reconhecidos só pela tag ou pela consulta passam antes pela **Leitura**, que abre cada card sem gravar e confirma responsável e etapa. Se a leitura for cancelada, eles ficam de fora e a mensagem diz quantos. Cards com responsável não identificado não entram; **Leitura → Vencidos e sem compromisso** identifica esses. Se a fila já tiver outra seleção, use **Limpar seleção** antes. Depois disso o fluxo é o mesmo: observação, prévia, **Conferir atividades do lote** e aprovação única.
 
 ## Carregamento da carteira
 
