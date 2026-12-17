@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         SPHubs - Gerenciador de Carteira
 // @namespace    caio-sp-segmed
-// @version      0.8.10.0
+// @version      0.8.11.0
 // @description  Atendimento por card com cadência de retomadas, retomada de marcados, preservação do retorno, rascunhos e conferência financeira
 // @match        https://app.crmsphubs.com.br/admin/*
 // @run-at       document-idle
@@ -12,6 +12,7 @@
 // ==/UserScript==
 (() => {
 'use strict';
+// 0.8.11.0: Agendar e reagendar num botão só: incluir, adiar, mover e retomar leem o card e decidem (sem compromisso → cria com nota; uma atividade → reagenda; várias → reagenda a próxima ação do cabeçalho). Na inclusão, a data da última tentativa vem com hoje quando o histórico não traz outra. Notas e reagendamentos da cadência levam a etapa atual e a próxima ("Próxima: tentativa N/M · canal · objetivo").
 // 0.8.10.0: Meus sem compromisso → agenda (Carteira e Agenda): junta seus cards sem compromisso do Kanban carregado na fila de compromissos, até 50. Os reconhecidos só pela tag Caio passam antes pela Leitura, que abre o card sem gravar. Prévia, conferência e aprovação continuam iguais.
 // 0.8.9.0: Faixa compacta no card. A cadência ocupa 3 linhas (sigla e tentativa, bolinhas das tentativas, o que fazer hoje, Feito sem resposta → data, Respondeu). Resultado e Perdido… ficam numa linha. Adiar, Sair da cadência, Preparar venda, Mensagens e Conferir Ganho vão para o menu ⋯. Nenhuma regra de gravação mudou.
 // 0.8.8.0: Interface mais simples. As 11 abas viram 5 áreas por objetivo (Meu dia, Cadência, Carteira, Lote, Ajustes), com subáreas só onde há mais de uma tela. Meu dia ganha contadores clicáveis (retomadas, a classificar, vencidos, pendências) e o Próximo da fila mostra quantos faltam. Pendências aparecem como selo em Ajustes. Pausar/Parar só durante uma execução. Recolhido, o painel fica estreito e mostra as retomadas do dia. Diagnóstico único foi para Ajustes → Diagnóstico. Nenhuma regra de gravação mudou.
@@ -619,7 +620,7 @@ const el=(tag,text,parent,cls)=>{const e=document.createElement(tag);if(text!==u
 let rescheduleActive=false;
 const root=el('div',undefined,document.body);root.id='sphubs-carteira-v02';root.style.cssText='position:fixed;right:12px;bottom:12px;z-index:2147483600;font:13px/1.4 Arial,sans-serif;color:#e5edf7';
 const sh=root.attachShadow({mode:'open'});el('style',`*{box-sizing:border-box}button,input,select,textarea{font:inherit;color:#e5edf7;background:#19283b;border:1px solid #52627b;border-radius:6px;padding:7px}button{cursor:pointer;background:#304760}button:hover{background:#405c78}button:disabled{opacity:.45;cursor:default}h3,h4,p{margin:0}label{display:block;font-size:12px;color:#bacce2}input,select,textarea{width:100%;min-width:0}input[type=checkbox]{width:auto}textarea{resize:vertical} [hidden]{display:none!important}.panel{background:#142132;border:1px solid #52627b;border-radius:10px;padding:12px;width:min(490px,calc(100vw - 24px));max-height:85vh;max-height:min(85dvh,calc(100dvh - 24px));display:flex;flex-direction:column;overflow:hidden;box-shadow:0 6px 25px #0007}.row{display:flex;gap:6px;align-items:center;flex-wrap:wrap}.row>*{flex:1;min-width:0}.muted{color:#b7c7db;font-size:12px}.section{border:1px solid #40516a;border-radius:7px;padding:9px;display:grid;gap:7px}table{width:100%;border-collapse:collapse;font-size:12px}td,th{padding:5px;text-align:left;border-bottom:1px solid #40516a;overflow-wrap:anywhere}th{position:sticky;top:0;background:#22354c}td button{padding:4px 6px} .warn{color:#fcd28a} .good{color:#a7e7b7}`,sh);
-const panel=el('section',undefined,sh,'panel'),head=el('div',undefined,panel,'row');el('h3','SPHubs v0.8.10.0',head);head.style.flexShrink='0';const side=el('button','Mover',head);side.type='button';side.style.flex='0 0 auto';side.title='Mover painel para o outro lado';side.onclick=()=>{const left=root.style.left==='12px';root.style.left=left?'auto':'12px';root.style.right=left?'12px':'auto';};const toggle=el('button','Abrir',head);toggle.type='button';toggle.style.flex='0 0 auto';
+const panel=el('section',undefined,sh,'panel'),head=el('div',undefined,panel,'row');el('h3','SPHubs v0.8.11.0',head);head.style.flexShrink='0';const side=el('button','Mover',head);side.type='button';side.style.flex='0 0 auto';side.title='Mover painel para o outro lado';side.onclick=()=>{const left=root.style.left==='12px';root.style.left=left?'auto':'12px';root.style.right=left?'12px':'auto';};const toggle=el('button','Abrir',head);toggle.type='button';toggle.style.flex='0 0 auto';
 healthBanner=el('div','',panel,'warn');panel.insertBefore(healthBanner,head.nextSibling);
 healthBanner.style.cssText='padding:6px 10px;background:#fff1cc;color:#603900;font-size:12px';
 showHealth(storageFault);
@@ -1436,7 +1437,7 @@ function exportReport(){
  }
  for(const l of recentRuns(p))include(l,l.source==='agenda'?'agenda':'san');
  include(currentSanLog(),'san');include(journal,'agenda');
- const data={format:'sphubs-diagnostico',version:'0.8.10.0',pipelineId:p,generatedAt:new Date().toISOString(),
+ const data={format:'sphubs-diagnostico',version:'0.8.11.0',pipelineId:p,generatedAt:new Date().toISOString(),
   traffic:traffic.snapshot(),health:{jquery:typeof window.jQuery==='function',webLocks:!!navigator.locks?.request,board:!!one('#crm360-kanban-board'),storageFault:!!storageFault},
   silentMode:{enabled:silentModule.enabled,manualCloseRequests:silentModule.clicks-silentModule.snoozes,manualSnoozeRequests:silentModule.snoozes,...silentModule.metrics}};
  if(pid===p&&rows.length){
@@ -1460,7 +1461,7 @@ function exportReport(){
  const captures=diagRecords.filter(c=>c.pipelineId===p);
  if(captures.length)data.captures=captures.map(c=>({...safeFields(c,'kind at drawerOpen ownerCategory'),controls:c.controls,menus:c.menus}));
  const url=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}));
- const a=el('a',undefined,document.body);a.href=url;a.download='SPHubs_DIAGNOSTICO_v0.8.10.0_funil_'+p+'.json';
+ const a=el('a',undefined,document.body);a.href=url;a.download='SPHubs_DIAGNOSTICO_v0.8.11.0_funil_'+p+'.json';
  a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
  say('Diagnóstico único do funil baixado. Não inclui nomes, mensagens ou IDs reais.');
 }
@@ -2769,7 +2770,17 @@ let rescheduleDraft=null,rescheduleFeedback=null,rescheduleCollapsed=false;
 function recordQuickAttempt(p,k,kind,message){try{const prev=read(sessionStorage,QUICK_ATTEMPT_KEY);const entries=Array.isArray(prev.entries)?prev.entries:[];entries.push({pipeline:p,id:k,kind,at:new Date().toISOString(),status:'not_started',category:issueCode(message)});sessionStorage.setItem(QUICK_ATTEMPT_KEY,JSON.stringify({entries:entries.slice(-40)}));}catch{}}
 function rescheduleTitle(s){return fold(s).replace(/^atividade (vencida|agendada):\s*/,'');}
 function rescheduleMatch(before,after,desired){return !!before&&!!after&&before.key===after.key&&after.due===desired&&rescheduleTitle(before.title)===rescheduleTitle(after.title)&&before.link===after.link;}
-function rescheduleTarget(d,r){const tasks=pendingTasks(d,r);if(tasks.length!==1)throw Error('Reagendamento rápido exige uma única atividade pendente identificada. Use o controle nativo nos demais casos.');const a=tasks[0];if(currentSlot(d)!==a.due)throw Error('Próxima atividade não coincide com o histórico.');const rows=activityRows(d,r).filter(v=>v.key===a.key&&v.open&&v.mine);if(rows.length!==1)throw Error('Atividade não identificada.');const li=rows[0].li;const buttons=all('button.crm360-occ-act-postpone[data-activity-id]',li).filter(b=>id(b.getAttribute('data-activity-id'))===a.key);return {task:a,button:buttons.length===1?buttons[0]:null,li};}
+// 0.8.11.0: agendar/reagendar num botão só. scheduleTarget lê o card e decide: sem compromisso → novo (registro com compromisso);
+// uma atividade pendente → reagenda; várias → reagenda só a próxima ação do cabeçalho, se ela for única e identificada.
+function headerTask(d,tasks){const slot=currentSlot(d),hits=slot?tasks.filter(t=>t.due===slot):[];return hits.length===1?hits[0]:null;}
+function scheduleTarget(d,r){
+ const tasks=pendingTasks(d,r);
+ if(!tasks.length){if(liveState(r)==='none'&&currentNone(d))return {mode:'new'};throw Error('Compromisso do card não confirmado. Aguarde o card carregar e tente de novo.');}
+ if(tasks.length===1)return {mode:'reschedule',task:tasks[0],others:0};
+ const a=headerTask(d,tasks);if(!a)throw Error('Há '+tasks.length+' atividades pendentes e a próxima ação do card não está identificada. Conclua no CRM as que sobraram e tente de novo.');
+ return {mode:'reschedule',task:a,others:tasks.length-1};
+}
+function rescheduleTarget(d,r,many=false){const tasks=pendingTasks(d,r);const a=tasks.length===1?tasks[0]:many&&tasks.length>1?headerTask(d,tasks):null;if(!a)throw Error(tasks.length?'Há '+tasks.length+' atividades pendentes e a próxima ação do card não está identificada. Conclua no CRM as que sobraram e tente de novo.':'Card sem compromisso pendente para reagendar.');if(currentSlot(d)!==a.due)throw Error('Próxima atividade não coincide com o histórico.');const rows=activityRows(d,r).filter(v=>v.key===a.key&&v.open&&v.mine);if(rows.length!==1)throw Error('Atividade não identificada.');const li=rows[0].li;const buttons=all('button.crm360-occ-act-postpone[data-activity-id]',li).filter(b=>id(b.getAttribute('data-activity-id'))===a.key);return {task:a,button:buttons.length===1?buttons[0]:null,li};}
 // The native pencil is visibility:hidden until the row actions are revealed.
 // Discover by exact identity, never by visibility alone. Keep visibility/hit-test at click time.
 
@@ -2984,14 +2995,14 @@ async function rescheduleServerRefresh(n,r,stage,approved,desired,trace,deadline
  }catch{return {result:'reload_unverified'};}
  finally{try{if(xhr&&xhr.readyState!==4&&typeof xhr.abort==='function')xhr.abort();}catch{}try{n.jq(document).off(ns,listener);}catch{}window.removeEventListener('popstate',onNavigate,true);g?.stop();}
 }
-async function rescheduleRun(r,p,approved,date,time,expectedStage=stageOf(verifyDrawer(r))){
+async function rescheduleRun(r,p,approved,date,time,expectedStage=stageOf(verifyDrawer(r)),opts={}){const many=opts.many===true,memo=typeof opts.note==="string"?opts.note.trim().slice(0,500):"";
  if(scanning||busy||activePipeline()!==p||!navigator.locks?.request)throw Error('Aguarde a operação atual ou verifique a trava entre abas.');assertCardFree(p,r.id);const desired=date+' '+time;if(!followValid(date,time)||approved.due===desired)throw Error('Escolha outro prazo futuro válido.');if(!confirm('Reagendar somente a atividade #'+approved.key+' do card #'+r.id+'?\nAnterior: '+approved.due+'\nNovo: '+desired+'\nNão cria outro atendimento.'))return;
- return await executionLock(async lock=>{if(!lock)throw Error('Outra aba está executando.');if(scanning||busy||activePipeline()!==p)throw Error('Estado mudou.');assertCardFree(p,r.id);checkAlert();let d=verifyDrawer(r),target=rescheduleTarget(d,r);if(stageOf(d)!==expectedStage||!taskSame(approved,target.task)||rescheduleModal())throw Error('Atividade ou modal mudou.');const stage=stageOf(d),form=one('#crm360-occ-edit-form',d),sig=quickFormSignature(form),interactionForm=one('#crm360-occ-interaction-form',d),interactionSig=quickFormSignature(interactionForm);if(!sig)throw Error('Formulário não identificado.');if(pid!==p||!rows.some(v=>v.id===r.id))scan();if(pid!==p||!rows.some(v=>v.id===r.id))throw Error('Card não carregado.');
+ return await executionLock(async lock=>{if(!lock)throw Error('Outra aba está executando.');if(scanning||busy||activePipeline()!==p)throw Error('Estado mudou.');assertCardFree(p,r.id);checkAlert();let d=verifyDrawer(r),target=rescheduleTarget(d,r,many);if(stageOf(d)!==expectedStage||!taskSame(approved,target.task)||rescheduleModal())throw Error('Atividade ou modal mudou.');const stage=stageOf(d),form=one('#crm360-occ-edit-form',d),sig=quickFormSignature(form),interactionForm=one('#crm360-occ-interaction-form',d),interactionSig=quickFormSignature(interactionForm);if(!sig)throw Error('Formulário não identificado.');if(pid!==p||!rows.some(v=>v.id===r.id))scan();if(pid!==p||!rows.some(v=>v.id===r.id))throw Error('Card não carregado.');
  const prior=lastScan,started=Date.now(),deadline=started+40000;let item=null,step=null,trace=null,clicked=false,n=null,modalGuard=null,modalCtx={};scanning=true;followRunning=true;followGlobalStop.hidden=false;stopScan=false;pauseScan=false;pausedAt=0;pausedTotal=0;scanStarted=started;popupAllowed=autoPopup.checked;popupLimit=+popupCap.value;popupClosed=0;lastScan={requested:1,read:0,manualPauses:0,manualResumes:0};scanContext='Reagendamento · #'+r.id;rescheduleActive=true;
- try{if(!body.hidden)toggle.click();quickSync();await scanGate(deadline);d=verifyDrawer(r);target=rescheduleTarget(d,r);if(!taskSame(approved,target.task)||stageOf(d)!==stage||one('#crm360-occ-edit-form',d)!==form||quickFormSignature(form)!==sig||rescheduleModal())throw Error('Estado mudou antes de abrir o modal.');n=rescheduleNative(d,r);if(!rescheduleFormClean(n,d))throw Error('Formulário nativo não está comprovadamente limpo. Preserve as alterações.');if(!rescheduleHeaderMatches(d,approved.key))throw Error('Próxima ação não corresponde à atividade alvo.');assertScan();const opened=performance.now();modalGuard=rescheduleInteractionGuard();rescheduleOpenModalDirect(n,approved.key,modalCtx);
- const modal=await until(()=>{const m=rescheduleModal();return m===modalCtx.modal&&(m.classList.contains('in')||m.classList.contains('show'))?m:null;},'modal Reagendar',250,deadline);const dt=one('#crm360-postpone-date',modal),tm=one('#crm360-postpone-time',modal),note=one('#crm360-postpone-note',modal),save=one('#crm360-postpone-confirm',modal);if(![dt,tm,note,save].every(sanWritable)||norm(note.value))throw Error('Modal não identificado ou observação já preenchida.');const modalMs=Math.round(performance.now()-opened);setField(dt,date);setField(tm,time);await scanGate(deadline);
+ try{if(!body.hidden)toggle.click();quickSync();await scanGate(deadline);d=verifyDrawer(r);target=rescheduleTarget(d,r,many);if(!taskSame(approved,target.task)||stageOf(d)!==stage||one('#crm360-occ-edit-form',d)!==form||quickFormSignature(form)!==sig||rescheduleModal())throw Error('Estado mudou antes de abrir o modal.');n=rescheduleNative(d,r);if(!rescheduleFormClean(n,d))throw Error('Formulário nativo não está comprovadamente limpo. Preserve as alterações.');if(!rescheduleHeaderMatches(d,approved.key))throw Error('Próxima ação não corresponde à atividade alvo.');assertScan();const opened=performance.now();modalGuard=rescheduleInteractionGuard();rescheduleOpenModalDirect(n,approved.key,modalCtx);
+ const modal=await until(()=>{const m=rescheduleModal();return m===modalCtx.modal&&(m.classList.contains('in')||m.classList.contains('show'))?m:null;},'modal Reagendar',250,deadline);const dt=one('#crm360-postpone-date',modal),tm=one('#crm360-postpone-time',modal),note=one('#crm360-postpone-note',modal),save=one('#crm360-postpone-confirm',modal);if(![dt,tm,note,save].every(sanWritable)||norm(note.value))throw Error('Modal não identificado ou observação já preenchida.');const modalMs=Math.round(performance.now()-opened);setField(dt,date);setField(tm,time);if(memo)setField(note,memo);await scanGate(deadline);
  // Do not use pendingTasks here: the intended native modal is open. Validate exact original line directly.
- const same=activityRows(verifyDrawer(r),r).filter(v=>v.key===approved.key&&v.open&&v.mine&&v.due===approved.due&&v.text===approved.text);if(modalGuard.interrupted||!rescheduleFormClean(rescheduleNative(d,r),d)||String(n.s.pendingActivityId)!==approved.key||n.s.pendingActivityAction!=='postpone'||!rescheduleHeaderMatches(d,approved.key)||same.length!==1||verifyDrawer(r)!==d||ownerOf(d)!=='mine'||!isOpenOpportunity(d)||stageOf(d)!==stage||!noDraft(d)||quickFormSignature(form)!==sig||rescheduleModal()!==modal||one('#crm360-postpone-date',modal)!==dt||one('#crm360-postpone-time',modal)!==tm||one('#crm360-postpone-note',modal)!==note||one('#crm360-postpone-confirm',modal)!==save||dt.value!==date||tm.value!==time||norm(note.value)||!rescheduleHit(save)||!followValid(date,time))throw Error('Alvo, formulário ou prazo mudou; nada enviado pelo gerenciador.');
+ const same=activityRows(verifyDrawer(r),r).filter(v=>v.key===approved.key&&v.open&&v.mine&&v.due===approved.due&&v.text===approved.text);if(modalGuard.interrupted||!rescheduleFormClean(rescheduleNative(d,r),d)||String(n.s.pendingActivityId)!==approved.key||n.s.pendingActivityAction!=='postpone'||!rescheduleHeaderMatches(d,approved.key)||same.length!==1||verifyDrawer(r)!==d||ownerOf(d)!=='mine'||!isOpenOpportunity(d)||stageOf(d)!==stage||!noDraft(d)||quickFormSignature(form)!==sig||rescheduleModal()!==modal||one('#crm360-postpone-date',modal)!==dt||one('#crm360-postpone-time',modal)!==tm||one('#crm360-postpone-note',modal)!==note||one('#crm360-postpone-confirm',modal)!==save||dt.value!==date||tm.value!==time||norm(note.value)!==norm(memo)||!rescheduleHit(save)||!followValid(date,time))throw Error('Alvo, formulário ou prazo mudou; nada enviado pelo gerenciador.');
  step={kind:'reschedule',activityId:approved.key,due:approved.due,desiredDue:desired,modalMs};replaceSanLog({pipeline:p,mode:'quick_reschedule',startedAt:new Date(started).toISOString(),items:[{id:r.id,name:r.name,status:'pending',total:1,completed:0,steps:[step]}]});item=sanLog.items[0];sanInvalidateAgenda(r);try{trace=startNativeTrace(r,{oldKey:approved.key,newKey:approved.key,date,time,stage});trace.mark('reschedule_click');}catch{}item.status='writing';sanPersist();assertScan();mutationContext(d,r,stage,{modal,pipeline:p});assertIntent(r);requireTask(d,r,approved.key);
  if(modalGuard.interrupted||!rescheduleFormClean(rescheduleNative(d,r),d)||String(n.s.pendingActivityId)!==approved.key||n.s.pendingActivityAction!=='postpone'||!rescheduleHit(save)||rescheduleModal()!==modal)throw Error('Estado mudou antes do envio. Nenhum POST autorizado.');const sentAt=performance.now();clicked=true;save.click();await until(()=>!rescheduleModal()&&!hasOtherModal(),'fechar modal de reagendamento',300,Math.min(deadline,Date.now()+12000));step.clickToModalClosedMs=Math.round(performance.now()-sentAt);modalGuard.stop();modalGuard=null;
  // First seek exact updated activity + correlated response + native events in the original drawer.
@@ -4179,6 +4190,8 @@ function resultSave(v,deferHidden=false){
 }
 // Salva o resultado junto com o atendimento conferido, ainda sob a trava entre abas.
 function resultTouch(p,k,outcome=null){
+ // 0.8.11.0: incluir/adiar na cadência criando compromisso não é tentativa nem resultado; a cadência local é gravada por quem chamou.
+ if(outcome&&(outcome.kind==='cad_incluir'||outcome.kind==='cad_adiar'))outcome={...outcome,kind:null,cad:null};
  const v=resultAll(),day=followDate(0),result=outcome?.kind||null;
  (v[p]||(v[p]={}))[k]={day,attended:true,result,slot:outcome?.date?outcome.date+' '+outcome.time:'',misses:result==='sem_resposta'?Math.min(3,(v[p]?.[k]?.misses||0)+1):0,until:result==='retomar'?outcome.date:'',set:result?day:''};
  const saved=resultSave(v,true);
@@ -4240,8 +4253,8 @@ function buildPreview(ctx,kind,date,swap){
   return {p,id:r.id,kind,mode:'native',stage:stageOf(d),ok:true,text:'Abre o formulário de perda do próprio CRM. Você escolhe o motivo e confirma lá. O resultado só é marcado quando o CRM mostrar o card como perdido.'+nativeDateWarning()};}
  let cad=null;
  if(kind==='cadencia'){const c=cadPlan(p,r.id,date);if(!c.ok)return {p,id:r.id,kind,ok:false,text:c.text};cad=c.cad;date=c.date;}
- if(kind==='cad_adiar'){const c=cadGet(p,r.id);if(!c||c.st!=='ativa')return {p,id:r.id,kind,ok:false,text:'Card fora de cadência.'};if(!validDay(date)||rbWeekend(date))return {p,id:r.id,kind,ok:false,text:'Escolha um dia útil.'};}
- if(kind==='cad_incluir'){const c=cadDraft;if(!c||c.p!==p||c.id!==r.id||c.next!==date)return {p,id:r.id,kind,ok:false,text:'Confira a cadência e a data.'};if(cadGet(p,r.id)?.st==='ativa')return {p,id:r.id,kind,ok:false,text:'Card já está em cadência.'};cad={c:c.c,n:c.n,start:c.start,last:c.last,total:cadCfg()[c.c].passos.length};}
+ if(kind==='cad_adiar'){const c=cadGet(p,r.id);if(!c||c.st!=='ativa')return {p,id:r.id,kind,ok:false,text:'Card fora de cadência.'};if(!validDay(date)||rbWeekend(date))return {p,id:r.id,kind,ok:false,text:'Escolha um dia útil.'};const P=cadCfg()[c.c];cad={c:c.c,n:c.n,total:P.passos.length,ch:'note',note:'Cadência · '+P.nome+' · tentativa '+Math.min(c.n+1,P.passos.length)+'/'+P.passos.length+' adiada. '+cadNextLine(c.c,c.n)};}
+ if(kind==='cad_incluir'){const c=cadDraft;if(!c||c.p!==p||c.id!==r.id||c.next!==date)return {p,id:r.id,kind,ok:false,text:'Confira a cadência e a data.'};if(cadGet(p,r.id)?.st==='ativa')return {p,id:r.id,kind,ok:false,text:'Card já está em cadência.'};const P=cadCfg()[c.c];cad={c:c.c,n:c.n,start:c.start,last:c.last,total:P.passos.length,ch:'note',note:(c.n?'Retomada '+c.n+'/'+P.passos.length+' · '+P.nome+' · incluído na cadência (tentativa '+c.n+' feita em '+dm(c.last)+'). ':'Cadência · '+P.nome+' · incluído na cadência. ')+cadNextLine(c.c,c.n)};}
  if(kind==='cadencia'&&rbWeekend(date))return {p,id:r.id,kind,ok:false,text:'Escolha um dia útil.'};
  const preset=Object.hasOwn(CARD_RESULTS,kind)?CARD_RESULTS[kind]:null;
  if((preset||kind==='aguardando')&&attended){
@@ -4249,12 +4262,15 @@ function buildPreview(ctx,kind,date,swap){
   if(ownerOf(d)!=='mine'||!stage||!isOpenOpportunity(d)||!noDraft(d)||hasOtherModal())return {p,id:r.id,kind,ok:false,text:'Confira o responsável, o estado do card e os rascunhos no CRM.'};
   return {p,id:r.id,kind,mode:'label',stage,ok:true,text:'#'+r.id+' já foi atendido hoje. Marcar “'+RESULT_LABEL[kind]+'” só no gerenciador, sem novo registro ou alteração do prazo no CRM.'};
  }
- if((kind==='retomar'||kind==='cadencia')&&attended||kind==='cad_adiar'||kind==='cad_incluir'){let a=null;try{a=rescheduleTarget(d,r).task;}catch(e){return {p,id:r.id,kind,ok:false,text:e.message};}const time=a.due.slice(11);if(!followValid(date,time))return {p,id:r.id,kind,ok:false,text:'Escolha uma data futura.'};if(a.due===date+' '+time)return {p,id:r.id,kind,ok:false,text:'O compromisso já está nesse prazo.'};
+ let fresh=false;
+ if((kind==='retomar'||kind==='cadencia')&&attended||kind==='cad_adiar'||kind==='cad_incluir'){let t=null;try{t=scheduleTarget(d,r);}catch(e){return {p,id:r.id,kind,ok:false,text:e.message};}fresh=t.mode==='new';}
+ if(!fresh&&((kind==='retomar'||kind==='cadencia')&&attended||kind==='cad_adiar'||kind==='cad_incluir')){let a=null,others=0;try{const t=scheduleTarget(d,r);a=t.task;others=t.others;}catch(e){return {p,id:r.id,kind,ok:false,text:e.message};}const time=a.due.slice(11);if(!followValid(date,time))return {p,id:r.id,kind,ok:false,text:'Escolha uma data futura.'};if(a.due===date+' '+time)return {p,id:r.id,kind,ok:false,text:'O compromisso já está nesse prazo.'};
   const why=kind==='cad_incluir'?', sem novo atendimento. Inclui na cadência '+cadCfg()[cad.c].nome+(cad.n?' com a tentativa '+cad.n+' feita em '+dm(cad.last):'')+'; a tentativa '+(cad.n+1)+' fica nessa data.':kind==='cad_adiar'?', sem novo atendimento. A tentativa da cadência passa para essa data.':kind==='cadencia'?', sem novo atendimento (o de hoje já foi registrado). Conta como a tentativa '+cad.n+' de '+cad.total+' só no Gerenciador.':', sem novo atendimento (o de hoje já foi registrado).';
-  return {p,id:r.id,kind,stage:stageOf(d),mode:'reschedule',ok:true,date,time,task:a,cad,text:'Muda o compromisso pendente de '+dm(a.due.slice(0,10))+' para '+dm(date)+' às '+time+why};}
- if(!preset&&!['retomar','aguardando','cadencia'].includes(kind))return {p,id:r.id,kind,ok:false,text:'Resultado inválido.'};
+  const memo=cad?.note||'';
+  return {p,id:r.id,kind,stage:stageOf(d),mode:'reschedule',ok:true,date,time,task:a,cad,memo,many:others>0,text:'Muda o compromisso pendente de '+dm(a.due.slice(0,10))+' para '+dm(date)+' às '+time+why+(others?' As outras '+others+' atividades pendentes ficam como estão.':'')+(memo?' Observação no CRM: “'+memo+'”':'')};}
+ if(!preset&&!['retomar','aguardando','cadencia','cad_adiar','cad_incluir'].includes(kind))return {p,id:r.id,kind,ok:false,text:'Resultado inválido.'};
  const channel=cad?.ch||preset?.channel||'whatsapp',days=kind==='sem_resposta'?(rec?.misses>=2?3:1):5;
- const hasFuture=liveState(r)==='ok',keep=hasFuture&&!swap&&kind!=='retomar'&&kind!=='cadencia';
+ const hasFuture=liveState(r)==='ok',keep=hasFuture&&!swap&&!['retomar','cadencia','cad_adiar','cad_incluir'].includes(kind);
  const slot=currentSlot(d),requested=date||quickDay(days);
  const choice=keep?{date:slot.slice(0,10),time:slot.slice(11)}:quickSlot(ctx,requested,kind==='retomar');
  if(!choice)return {p,id:r.id,kind,ok:false,text:'Sem horário disponível no prazo escolhido. Revise o limite diário ou escolha outra data.'};
@@ -4267,7 +4283,7 @@ function buildPreview(ctx,kind,date,swap){
   text:'#'+r.id+' · '+QUICK_CHANNELS[channel].label+' · “'+note+'” Mantém o retorno de '+dm(dt)+' às '+time+' (#'+old.key+'). Registra só o contato.'};
  const detail=old?(hasFuture?' Substitui o compromisso FUTURO de ':' Após conferência, conclui o compromisso de ')+old.due+' (#'+old.key+').':'';
  if(hasFuture&&old.due===dt+' '+time)return {p,id:r.id,kind,mode:'register',ok:false,requested,hasFuture,swap,text:'O retorno já está neste horário. Mantenha a atividade ou escolha outro prazo.'};
- return {p,id:r.id,kind,mode:'register',ok:true,date:dt,time,note,plan,channel,keep:false,swap,requested,hasFuture,stage:stageOf(d),cad,text:'#'+r.id+' · '+QUICK_CHANNELS[channel].label+' · “'+note+'” '+(cad?(cad.n<cad.total?'Próxima tentativa em ':'Conferência final em '):'Retorno em ')+dm(dt)+' às '+time+'.'+detail};
+ return {p,id:r.id,kind,mode:'register',ok:true,date:dt,time,note,plan,channel,keep:false,swap,requested,hasFuture,stage:stageOf(d),cad,text:'#'+r.id+' · '+QUICK_CHANNELS[channel].label+' · “'+note+'” '+(kind==='cad_incluir'||kind==='cad_adiar'?'Card sem compromisso: cria o compromisso da tentativa '+Math.min(cad.n+1,cad.total)+' em ':cad?(cad.n<cad.total?'Próxima tentativa em ':'Conferência final em '):'Retorno em ')+dm(dt)+' às '+time+'.'+detail};
 }
 async function resultConfirm(ctx,prev){
  const {r,p}=ctx;if(cardMoving||resultRunning||scanning||busy||followRunning||quickRunning)throw Error('Aguarde a operação atual.');assertCardFree(p,r.id);
@@ -4287,11 +4303,17 @@ async function resultConfirm(ctx,prev){
    resultMsg={p,id:r.id,kind:'ok',text:'Classificação local atualizada · '+RESULT_LABEL[prev.kind]+'.'+cadAutoAnswer(p,r.id,prev.kind)};return true;
   }
   else if(prev.mode==='native'){await openLoss(r,p,prev.stage);}
-  else if(prev.mode==='reschedule'){rescheduleFeedback=null;const outcome=await rescheduleRun(r,p,fresh.task,fresh.date,fresh.time,prev.stage);const ok=outcome?.confirmed&&outcome.historyVerified;let cadOk=true;if(ok){if(prev.kind==='cadencia')cadOk=cadAdvance(p,r.id,fresh.cad,fresh.date);else if(prev.kind==='cad_adiar')cadOk=cadDefer(p,r.id,fresh.date);else if(prev.kind==='cad_incluir'){const c=fresh.cad;cadOk=!cadGet(p,r.id)||cadGet(p,r.id).st!=='ativa';if(cadOk){cadPut(p,r.id,{c:c.c,n:c.n,start:c.start,next:fresh.date,st:'ativa',fim:'',resp:null,hist:c.last?[c.last]:[],set:followDate(0)});cadDraft=null;}}else resultSet(p,r.id,'retomar',fresh.date);}resultMsg={p,id:r.id,kind:ok&&cadOk?'ok':'error',text:ok?(prev.kind==='cad_incluir'?'Incluído na cadência. Próxima fase em ':prev.kind==='cad_adiar'?'Tentativa adiada para ':prev.kind==='cadencia'?'Tentativa '+fresh.cad.n+' contada. Próxima em ':'Retomar em ')+dm(fresh.date)+': prazo conferido.'+(cadOk?'':' A cadência local não foi atualizada; confira o card.'):(rescheduleFeedback?.id===r.id?rescheduleFeedback.text:'Reagendamento não feito.')};}
+  else if(prev.mode==='reschedule'){rescheduleFeedback=null;const outcome=await rescheduleRun(r,p,fresh.task,fresh.date,fresh.time,prev.stage,{many:fresh.many===true,note:fresh.memo||''});const ok=outcome?.confirmed&&outcome.historyVerified;let cadOk=true;if(ok){if(prev.kind==='cadencia')cadOk=cadAdvance(p,r.id,fresh.cad,fresh.date);else if(prev.kind==='cad_adiar')cadOk=cadDefer(p,r.id,fresh.date);else if(prev.kind==='cad_incluir'){const c=fresh.cad;cadOk=!cadGet(p,r.id)||cadGet(p,r.id).st!=='ativa';if(cadOk){cadPut(p,r.id,{c:c.c,n:c.n,start:c.start,next:fresh.date,st:'ativa',fim:'',resp:null,hist:c.last?[c.last]:[],set:followDate(0)});cadDraft=null;}}else resultSet(p,r.id,'retomar',fresh.date);}resultMsg={p,id:r.id,kind:ok&&cadOk?'ok':'error',text:ok?(prev.kind==='cad_incluir'?'Incluído na cadência. Próxima fase em ':prev.kind==='cad_adiar'?'Tentativa adiada para ':prev.kind==='cadencia'?'Tentativa '+fresh.cad.n+' contada. Próxima em ':'Retomar em ')+dm(fresh.date)+': prazo conferido.'+(cadOk?'':' A cadência local não foi atualizada; confira o card.'):(rescheduleFeedback?.id===r.id?rescheduleFeedback.text:'Reagendamento não feito.')};}
   else{
    followFeedback=null;
    const ok=await followRegister(r,p,fresh.date,fresh.time,fresh.note,true,fresh.plan,fresh.channel,true,fresh);
    if(ok==='cancelled'){resultMsg={p,id:r.id,text:'Cancelado. Compromisso preservado.'};return false;}
+   if(prev.kind==='cad_incluir'||prev.kind==='cad_adiar'){
+    let cadOk=false;
+    if(ok===true){const c=fresh.cad;if(prev.kind==='cad_incluir'){cadOk=!cadGet(p,r.id)||cadGet(p,r.id).st!=='ativa';if(cadOk){cadPut(p,r.id,{c:c.c,n:c.n,start:c.start,next:fresh.date,st:'ativa',fim:'',resp:null,hist:c.last?[c.last]:[],set:followDate(0)});cadDraft=null;}}else cadOk=cadDefer(p,r.id,fresh.date);}
+    resultMsg={p,id:r.id,kind:ok&&cadOk?'ok':'error',text:ok?(prev.kind==='cad_incluir'?'Incluído na cadência. Compromisso criado para ':'Tentativa adiada. Compromisso criado para ')+dm(fresh.date)+' e conferido.'+(cadOk?'':' A cadência local não foi atualizada; confira o card.'):(followFeedback?.id===r.id?followFeedback.text:'Registro não confirmado. Confira o card antes de repetir.')};
+    return ok===true;
+   }
    resultMsg={p,id:r.id,kind:ok?'ok':'error',text:ok?RESULT_LABEL[prev.kind]+' registrado e conferido.'+(fresh.keep?' Retorno mantido em ':' Retorno em ')+dm(fresh.date)+'.'+(ok===true?cadAutoAnswer(p,r.id,prev.kind):''):(followFeedback?.id===r.id?followFeedback.text:'Registro não confirmado. Confira o card antes de repetir.')};
    return ok===true;
   }
@@ -4533,7 +4555,10 @@ function cadPlan(p,k,date){
  const s=cadGet(p,k);if(!s||s.st!=='ativa')return {ok:false,text:'Card fora de cadência.'};
  const P=cadCfg()[s.c];if(s.n>=P.passos.length)return {ok:false,text:'Todas as tentativas já foram feitas. Use Respondeu ou Perdido….'};
  const step=P.passos[s.n],when=validDay(date)?date:cadNextDate(s);
- return {ok:true,date:when,cad:{c:s.c,n:s.n+1,total:P.passos.length,ch:step[1],note:'Retomada '+(s.n+1)+'/'+P.passos.length+' · '+P.nome+' · '+step[3]+'.'}};
+ return {ok:true,date:when,cad:{c:s.c,n:s.n+1,total:P.passos.length,ch:step[1],note:'Retomada '+(s.n+1)+'/'+P.passos.length+' · '+P.nome+' · '+step[3]+'. '+cadNextLine(s.c,s.n+1)}};
+}
+// 0.8.11.0: texto da etapa seguinte, gravado na nota e no compromisso para a agenda do CRM mostrar o que fazer.
+function cadNextLine(c,i){const P=cadCfg()[c];if(!P)return '';const x=P.passos[i];return x?'Próxima: tentativa '+(i+1)+'/'+P.passos.length+' · '+x[2]+' · '+x[3]+'.':'Próxima: conferência final ('+P.nome+'), perdido se não responder.';
 }
 function cadState(s,today=followDate(0)){
  const P=cadCfg()[s.c],done=s.n>=P.passos.length;
@@ -4600,7 +4625,8 @@ function cadSync(ctx,h){
   const n=el('select',undefined,row);n.setAttribute('aria-label','Última tentativa feita');
   el('span','em',row);
   const lt=el('input',undefined,row);lt.type='date';lt.max=today;lt.setAttribute('aria-label','Data da última tentativa');
-  lt.value=cadDraft?.p===p&&cadDraft.id===r.id&&cadDraft.last?cadDraft.last:found.day;
+  // 0.8.11.0: sem data no histórico, a última tentativa vem com hoje (dá para trocar).
+  lt.value=cadDraft?.p===p&&cadDraft.id===r.id&&cadDraft.last?cadDraft.last:found.day||today;
   const src=el('div','',box,'sr-cad-note');
   const out=el('div','',box,'sr-cad-today');
   const row2=el('div',undefined,box,'sr-row');
@@ -4609,7 +4635,7 @@ function cadSync(ctx,h){
    n.value=v&&+v<=P.passos.length?v:cadDraft?.p===p&&cadDraft.id===r.id&&cadDraft.c===sel.value?String(cadDraft.n):hist&&hist.c===sel.value?String(hist.n):'1';};
   const update=()=>{
    const P=P0[sel.value],k=+n.value;lt.disabled=k===0;
-   src.textContent=k===0?'A tentativa 1 fica para hoje.':found.day&&lt.value===found.day?'Data da última tentativa tirada do '+found.src+'. Confira e troque se precisar.':found.day?'Data informada por você (o '+found.src+' indica '+dm(found.day)+').':'Não achei a data no histórico visível. Informe a data da última tentativa.';
+   src.textContent=k===0?'A tentativa 1 fica para hoje.':found.day&&lt.value===found.day?'Data da última tentativa tirada do '+found.src+'. Confira e troque se precisar.':found.day?'Data informada por você (o '+found.src+' indica '+dm(found.day)+').':lt.value===today?'Não achei a data no histórico; usei hoje. Troque se a última tentativa foi em outro dia.':'Data informada por você.';
    const inc=cadInclusion(sel.value,k,lt.value);
    cadDraft=inc?{p,id:r.id,...inc}:null;
    out.replaceChildren();fix.hidden=true;only.disabled=running||blocked||!inc;
@@ -4617,7 +4643,7 @@ function cadSync(ctx,h){
    if(k>=P.passos.length){el('b','Todas as tentativas feitas',out);el('span','· conferência final em '+dm(inc.next),out);return;}
    const step=P.passos[k],due=inc.next<today?'atrasada desde '+dm(inc.next):inc.next===today?'para hoje':'em '+dm(inc.next);
    el('b','Próxima fase: tentativa '+(k+1)+' · '+step[3],out);el('span',step[2]+' · '+due,out);
-   if(inc.next>today){fix.hidden=false;fix.textContent='Incluir e mover o próximo passo para '+dm(inc.next);fix.title='Abre a prévia. Muda o compromisso pendente no CRM para essa data, sem novo atendimento.';}
+   if(inc.next>today){fix.hidden=false;fix.textContent='Incluir e agendar para '+dm(inc.next);fix.title='Abre a prévia. O Gerenciador lê o card: se já houver compromisso, muda o prazo dele (sem novo atendimento); se não houver, cria o compromisso com uma nota da cadência.';}
   };
   fillN(false);update();
   sel.onchange=()=>{fillN(false);update();};n.onchange=update;lt.onchange=update;lt.oninput=update;
@@ -4646,7 +4672,8 @@ function cadSync(ctx,h){
   if(future){
    const at=slot&&slot.slice(0,10)===s.next?' às '+slot.slice(11):'';
    el('b','Próxima fase agendada: tentativa '+(s.n+1)+' em '+dm(s.next)+at,now);el('span',step[3]+' · '+step[2],now);
-   if(slot&&slot.slice(0,10)!==s.next){el('span','· o compromisso no CRM está em '+dm(slot.slice(0,10))+' '+slot.slice(11),now,'sr-cad-hint');const mv=mk('Mover o compromisso para '+dm(s.next),'sr-cad-move',now);mv.title='Abre a prévia. Muda o prazo do compromisso pendente, sem novo atendimento.';mv.onclick=()=>ask('cad_adiar',s.next);}
+   const none=!slot&&currentNone(d);
+   if(none||slot&&slot.slice(0,10)!==s.next){el('span',none?'· o card está sem compromisso no CRM':'· o compromisso no CRM está em '+dm(slot.slice(0,10))+' '+slot.slice(11),now,'sr-cad-hint');const mv=mk('Agendar para '+dm(s.next),'sr-cad-move',now);mv.title='Abre a prévia. Muda o prazo do compromisso pendente (ou cria um, se o card estiver sem) para a data da tentativa.';mv.onclick=()=>ask('cad_adiar',s.next);}
    toggle('Antecipar ▸');
   }else{el('b','Hoje: '+step[3],now);el('span','· '+step[2],now);}
   if(!future||keepOpen){
@@ -4663,7 +4690,7 @@ function cadSync(ctx,h){
  const xr=extra?el('div',undefined,extra,'sr-row'):row2;
  el('span','Adiar para',xr,'sr-cad-note');
  const ad=el('input',undefined,xr);ad.type='date';ad.value=quickDay(1)>s.next?quickDay(1):(()=>{let x=rbAddDays(s.next,1);while(rbWeekend(x))x=rbAddDays(x,1);return x;})();ad.min=followDate(1);ad.max=followDate(FOLLOW_MAX_DAYS);ad.setAttribute('aria-label','Adiar a tentativa para');
- const adBtn=mk('Adiar','sr-cad-defer',xr);adBtn.title='Muda o prazo do compromisso pendente no CRM (sem novo atendimento) e a data da tentativa.';
+ const adBtn=mk('Adiar','sr-cad-defer',xr);adBtn.title='Muda o prazo do compromisso pendente no CRM (ou cria um, se o card estiver sem) e a data da tentativa.';
  adBtn.onclick=()=>ask('cad_adiar',ad.value);
  mk('Sair da cadência','sr-cad-out',xr).onclick=act(()=>{if(!cadEnd(p,r.id,'removida'))throw Error('Cadência mudou; confira.');resultMsg={p,id:r.id,kind:'ok',text:'Card retirado da cadência. Nada foi alterado no CRM.'};});
  if(done)el('div','Encerramento feito. Se não houver resposta até '+dm(s.next)+', use Perdido… e escolha o motivo no formulário do CRM.',box,'sr-cad-note');

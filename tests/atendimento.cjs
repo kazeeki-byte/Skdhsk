@@ -1454,6 +1454,8 @@ async function run(browser){
   await p.click('.sr-ok');await status(p,'registrado e conferido',25000);
   const [n,channel,note,date,cad]=await p.evaluate(()=>[gravados.length,gravados[0].channel,gravados[0].note,gravados[0].date,JSON.parse(localStorage['sphubs-cadencia-v085'])['1']['22']]);
   assert.equal(n,1);assert.equal(channel,'Ligação');assert.match(note,/^Retomada 2\/6 · /);
+  // 0.8.11.0: a nota leva a etapa seguinte, que aparece no compromisso agendado.
+  assert.match(note,/Próxima: tentativa 3\/6 · WhatsApp · Obrigação legal\.$/);
   assert.equal(date,next);assert.equal(cad.n,2);assert.equal(cad.next,date);assert.equal(cad.st,'ativa');
   await p.locator('.sr-cad').filter({hasText:' 3/6'}).waitFor();
   assert.match(await p.innerText('.sr-cad'),/Próxima fase agendada: tentativa 3 em/);
@@ -1470,15 +1472,37 @@ async function run(browser){
   assert.equal(await p.inputValue('.sr-cad input[aria-label="Data da última tentativa"]'),ontem);
   assert.match(await p.innerText('.sr-cad'),/tirada do registro do compromisso pendente/);
   await p.fill('.sr-cad input[aria-label="Data da última tentativa"]',hoje);
-  const fix=p.locator('.sr-cad .sr-cad-go');assert.match(await fix.innerText(),/Incluir e mover o próximo passo para/);
+  const fix=p.locator('.sr-cad .sr-cad-go');assert.match(await fix.innerText(),/Incluir e agendar para/);
   await fix.click();
-  assert.match(await p.innerText('.sr-preview'),/Muda o compromisso pendente de [\s\S]*Inclui na cadência Primeiro contato sem resposta com a tentativa 1 feita em/);
+  assert.match(await p.innerText('.sr-preview'),/Muda o compromisso pendente de [\s\S]*Inclui na cadência Primeiro contato sem resposta com a tentativa 1 feita em[\s\S]*Observação no CRM: “Retomada 1\/6 · Primeiro contato sem resposta · incluído na cadência[\s\S]*Próxima: tentativa 2\/6 · Ligação · Ligar no período oposto\.”/);
   await p.click('.sr-cancel');
   assert.deepEqual(await p.evaluate(()=>[gravados,localStorage['sphubs-cadencia-v085']||null]),[[],null]);
   await p.click('.sr-cad .sr-cad-local');await status(p,'Incluído na cadência');
   assert.match(await p.innerText('.sr-cad'),/Próxima fase agendada: tentativa 2 em[\s\S]*o compromisso no CRM está em/);
   await p.click('.sr-cad-move');assert.match(await p.innerText('.sr-preview'),/Muda o compromisso pendente de [\s\S]*A tentativa da cadência passa para essa data/);
   await p.click('.sr-cancel');await noWrite(p);
+ });
+ // 0.8.11.0: sem data no histórico, a última tentativa vem com hoje. Card sem compromisso: o mesmo botão cria o compromisso.
+ await test('Incluir na cadência começa com hoje e cria o compromisso quando o card está sem',async p=>{
+  const hoje=await p.evaluate(()=>new Date().toLocaleDateString('sv-SE'));
+  await p.click('.sr-cad-toggle');
+  await p.selectOption('.sr-cad select[aria-label="Cadência"]','novo');
+  await p.selectOption('.sr-cad select[aria-label="Última tentativa feita"]','1');
+  assert.equal(await p.inputValue('.sr-cad input[aria-label="Data da última tentativa"]'),hoje);
+  assert.match(await p.innerText('.sr-cad'),/usei hoje/);
+  assert.equal(await p.locator('.sr-cad .sr-cad-local').isDisabled(),false);
+  const fix=p.locator('.sr-cad .sr-cad-go');assert.match(await fix.innerText(),/Incluir e agendar para/);
+  await fix.click();
+  const pv=await p.innerText('.sr-preview');
+  assert.match(pv,/Card sem compromisso: cria o compromisso da tentativa 2 em/);
+  assert.match(pv,/Retomada 1\/6 · Primeiro contato sem resposta · incluído na cadência[\s\S]*Próxima: tentativa 2\/6 · Ligação · Ligar no período oposto\./);
+  assert.doesNotMatch(pv,/única atividade pendente/);
+  await noWrite(p);
+  await p.click('.sr-ok');await status(p,'Incluído na cadência. Compromisso criado para',25000);
+  const [n,channel,note,cad]=await p.evaluate(()=>[gravados.length,gravados[0].channel,gravados[0].note,JSON.parse(localStorage['sphubs-cadencia-v085'])['1']['22']]);
+  assert.equal(n,1);assert.equal(channel,'Nota');assert.match(note,/^Retomada 1\/6 · /);
+  assert.equal(cad.n,1);assert.equal(cad.st,'ativa');assert.deepEqual(cad.hist,[hoje]);
+  await p.locator('.sr-cad').filter({hasText:' 2/6'}).waitFor();
  });
  await test('Cadência lista atrasadas e perdido a confirmar e sai ao responder sem gravar',async p=>{
   const panel=p.locator('#sphubs-carteira-v02');
