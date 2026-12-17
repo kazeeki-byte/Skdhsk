@@ -42,6 +42,8 @@ async function run(browser){
    throw e;
   }finally{await p.close();}
  }
+ // 0.8.9.0: Preparar venda, Mensagens e Conferir Ganho ficam no menu ⋯ da faixa do card.
+ const abrirMenu=async(p,scope='')=>{await p.locator((scope?scope+' ':'')+'[data-sphubs-result] .sr-dots').first().waitFor();await p.evaluate(sc=>{for(const m of document.querySelectorAll((sc?sc+' ':'')+'[data-sphubs-result] .sr-menu'))if(m.hidden)m.parentElement.querySelector('.sr-dots').click();},scope);};
  const status=(p,text,timeout=6000)=>p.locator('.sr-state').filter({hasText:text}).waitFor({timeout});
  const noWrite=async p=>assert.deepEqual(await p.evaluate(()=>[abertos,gravados]),[['22'],[]]);
  async function downloadDiag(p){
@@ -343,7 +345,7 @@ async function run(browser){
  const valor=(p,name,value)=>venda(p).getByLabel(name,{exact:true}).fill(value);
  await test('Venda 50/50 exige quitação, permite reversão e separa usuários',async p=>{
   await p.evaluate(()=>{crm360CenterState.bootstrap.current_staff_id=137;});
-  await p.click('.sr-sale');await tocar(p,'Adicionar');await valor(p,'Unitário (R$)','999,99');
+  await abrirMenu(p).then(()=>p.click('.sr-sale'));await tocar(p,'Adicionar');await valor(p,'Unitário (R$)','999,99');
   await tocar(p,'50% + 50%');await tocar(p,'Contrato');
   const text=await venda(p).locator('pre').innerText();
   assert.match(text,/contratação.*500,00/);assert.match(text,/conclusão.*499,99/);assert.match(text,/quitação integral/);
@@ -363,13 +365,13 @@ async function run(browser){
   await badge.click();await venda(p).getByText('Desfazer confirmação').first().click();await tocar(p,'Fechar');
   assert.match(await badge.innerText(),/500,00.*Reter/);
   await p.evaluate(()=>{crm360CenterState.bootstrap.current_staff_id=221;});
-  await p.click('.sr-sale');await tocar(p,'Recebimentos');
+  await abrirMenu(p).then(()=>p.click('.sr-sale'));await tocar(p,'Recebimentos');
   assert.equal(await venda(p).getByText('Desfazer confirmação').count(),0);
   await noWrite(p);
  });
  await test('Venda pessoal, desconto, escopo e parcelas com ajuste de centavos',async p=>{
   await p.evaluate(()=>{crm360CenterState.bootstrap.current_staff_id=137;});
-  await p.click('.sr-sale');await tocar(p,'Meus preços');
+  await abrirMenu(p).then(()=>p.click('.sr-sale'));await tocar(p,'Meus preços');
   await venda(p).getByLabel('Preço (R$)').first().fill('1.300,00');
   await tocar(p,'Salvar meus preços');await tocar(p,'Serviços');await tocar(p,'Adicionar');
   await valor(p,'Qtd.','2');await valor(p,'Desconto (R$)','100');
@@ -383,14 +385,14 @@ async function run(browser){
   assert.doesNotMatch(await p.evaluate(()=>copias.at(-1)),/2\.500,00|1\.300,00/);
   assert.equal((await p.evaluate(()=>copias.at(-1))).match(/ESCOPO FICTÍCIO/g).length,3);
   assert.equal(await p.evaluate(()=>JSON.stringify([localStorage,sessionStorage]).includes('ESCOPO FICTÍCIO')),false);
-  await tocar(p,'Fechar');await p.click('.sr-next');await p.locator('[data-card="11"] .sr-sale').click();
+  await tocar(p,'Fechar');await p.click('.sr-next');await abrirMenu(p,'[data-card="11"]').then(()=>p.locator('[data-card="11"] .sr-sale').click());
   assert.equal(await venda(p).getByLabel('Escopo adicional e condições do contrato').inputValue(),'');
   await tocar(p,'Adicionar');assert.equal(await venda(p).getByLabel('Unitário (R$)').inputValue(),'1300,00');
   assert.deepEqual(await p.evaluate(()=>gravados),[]);
  });
  await test('Venda à vista, entrada e isolamento da tabela entre usuários',async p=>{
   await p.evaluate(()=>{crm360CenterState.bootstrap.current_staff_id=137;});
-  await p.click('.sr-sale');await tocar(p,'Adicionar');
+  await abrirMenu(p).then(()=>p.click('.sr-sale'));await tocar(p,'Adicionar');
   await valor(p,'Unitário (R$)','100,01');await tocar(p,'Faturas');
   assert.match(await venda(p).locator('strong').innerText(),/À vista.*100,01/);
   await tocar(p,'Serviços');await tocar(p,'Parcelado');await valor(p,'Entrada (R$)','10');
@@ -400,11 +402,11 @@ async function run(browser){
   await tocar(p,'Meus preços');await venda(p).getByLabel('Preço (R$)').first().fill('662,20');
   await tocar(p,'Salvar meus preços');await tocar(p,'Fechar');
   await p.evaluate(()=>{crm360CenterState.bootstrap.current_staff_id=222;});
-  await p.click('.sr-sale');await tocar(p,'Adicionar');assert.equal(await venda(p).getByLabel('Unitário (R$)').inputValue(),'');
+  await abrirMenu(p).then(()=>p.click('.sr-sale'));await tocar(p,'Adicionar');assert.equal(await venda(p).getByLabel('Unitário (R$)').inputValue(),'');
   await noWrite(p);
  });
  await test('Venda limita a quatro pagamentos incluindo entrada na minuta e nas faturas',async p=>{
-  await p.click('.sr-sale');await tocar(p,'Adicionar');await valor(p,'Unitário (R$)','400');
+  await abrirMenu(p).then(()=>p.click('.sr-sale'));await tocar(p,'Adicionar');await valor(p,'Unitário (R$)','400');
   await tocar(p,'Parcelado');await valor(p,'1º vencimento','2032-01-31');
   for(const [entry,n,valid] of [['','4',true],['','5',false],['100','4',false],['100','3',true]]){
    await valor(p,'Entrada (R$)',entry);await valor(p,'Parcelas após entrada',n);
@@ -419,7 +421,7 @@ async function run(browser){
   await noWrite(p);
  });
  await test('Venda bloqueia preço inválido, desconto excessivo e saldo insuficiente',async p=>{
-  await p.click('.sr-sale');await tocar(p,'Adicionar');await valor(p,'Unitário (R$)','10.50');
+  await abrirMenu(p).then(()=>p.click('.sr-sale'));await tocar(p,'Adicionar');await valor(p,'Unitário (R$)','10.50');
   await tocar(p,'Contrato');assert.equal(await venda(p).locator('pre').count(),0);
   await tocar(p,'Serviços');await valor(p,'Unitário (R$)','10,50');await valor(p,'Desconto (R$)','11');
   await tocar(p,'Faturas');assert.equal(await venda(p).locator('strong').count(),0);
@@ -1229,24 +1231,24 @@ async function run(browser){
   assert.deepEqual(await p.evaluate(()=>abertos),['22','11']);
  });
  await test('Mensagem editada volta só no card de origem, sem armazenamento persistente',async p=>{
-  await p.click('.sr-templates');await p.fill('.sr-message textarea','RASCUNHO PRIVADO');
+  await abrirMenu(p).then(()=>p.click('.sr-templates'));await p.fill('.sr-message textarea','RASCUNHO PRIVADO');
   await p.click('[data-crm360-open-opportunity="11"]');
-  await p.locator('[data-sphubs-quick-claim][data-card="11"] .sr-templates').click();
+  await abrirMenu(p,'[data-sphubs-quick-claim][data-card="11"]').then(()=>p.locator('[data-sphubs-quick-claim][data-card="11"] .sr-templates').click());
   assert.notEqual(await p.inputValue('.sr-message textarea'),'RASCUNHO PRIVADO');
   await p.click('[data-crm360-open-opportunity="22"]');
-  await p.locator('[data-sphubs-quick-claim][data-card="22"] .sr-templates').click();
+  await abrirMenu(p,'[data-sphubs-quick-claim][data-card="22"]').then(()=>p.locator('[data-sphubs-quick-claim][data-card="22"] .sr-templates').click());
   assert.equal(await p.inputValue('.sr-message textarea'),'RASCUNHO PRIVADO');
   assert.equal(await p.evaluate(()=>JSON.stringify([localStorage,sessionStorage]).includes('RASCUNHO PRIVADO')),false);
  });
  await test('Área de transferência sem resposta libera o controle e mantém cópia manual',async p=>{
   await p.evaluate(()=>{navigator.clipboard.writeText=()=>new Promise(()=>{});document.execCommand=()=>false;});
-  await p.click('.sr-templates');await p.click('.sr-copy');
+  await abrirMenu(p).then(()=>p.click('.sr-templates'));await p.click('.sr-copy');
   await p.locator('.sr-copy-info').filter({hasText:'Ctrl+C'}).waitFor();
   assert.ok(await p.isEnabled('.sr-copy'));await noWrite(p);
  });
  await test('Atalhos respeitam campos, abrem prévia e permitem cancelar sem gravar',async p=>{
   await p.focus('#crm360-occ-body');await p.keyboard.press('2');assert.equal(await p.isVisible('.sr-confirm'),false);
-  await p.fill('#crm360-occ-body','');await p.focus('.sr-templates');
+  await p.fill('#crm360-occ-body','');await abrirMenu(p).then(()=>p.focus('.sr-templates'));
   await p.keyboard.press('3');assert.match(await p.innerText('.sr-preview'),/Proposta/);
   await p.keyboard.press('Escape');assert.equal(await p.isVisible('.sr-confirm'),false);
   await noWrite(p);
@@ -1291,8 +1293,8 @@ async function run(browser){
   await panel(p).getByText('Atualizar pagamentos',{exact:true}).click();
   const note='valor do card diferente do contrato';
   await panel(p).getByText(new RegExp(note)).waitFor();
-  await p.click('.sr-templates');assert.equal(await p.inputValue('.sr-message select'),'pagamento');
-  await p.click('.sr-templates');await p.click('.sr-won');
+  await abrirMenu(p).then(()=>p.click('.sr-templates'));assert.equal(await p.inputValue('.sr-message select'),'pagamento');
+  await abrirMenu(p).then(()=>p.click('.sr-templates'));await abrirMenu(p).then(()=>p.click('.sr-won'));
   await p.locator('.sr-preview').filter({hasText:note}).waitFor();
   assert.match(await p.innerText('.sr-preview'),/leitura de 0 min/);
   assert.equal(await p.evaluate(()=>financeiro.filter(x=>x.includes('invoices/table')).length),1);
@@ -1328,7 +1330,7 @@ async function run(browser){
  });
  await test('Mensagem personalizada usa só os campos escolhidos e fica fora do armazenamento',async p=>{
   await p.evaluate(()=>document.querySelector('.crm360-stage-node').dataset.stageName='Ag. Ass./PAG');
-  await p.click('.sr-templates');assert.equal(await p.inputValue('.sr-message select'),'assinatura');
+  await abrirMenu(p).then(()=>p.click('.sr-templates'));assert.equal(await p.inputValue('.sr-message select'),'assinatura');
   await p.click('.sr-personalize');await p.getByLabel('Nome do contato').fill('Fictício');
   await p.getByLabel('Serviço',{exact:true}).fill('PCMSO');await p.click('.sr-apply');await p.click('.sr-copy');
   assert.match(await p.evaluate(()=>copias.at(-1)),/Fictício.*\nPCMSO/);
@@ -1381,17 +1383,17 @@ async function run(browser){
   assert.equal(await p.isVisible('.sr-next'),false);
  });
  await test('Copiar preserva o texto, não envia, não grava e não vaza para o próximo card',async p=>{
-  await p.click('.sr-templates');assert.equal(await p.locator('.sr-message option').count(),6);
+  await abrirMenu(p).then(()=>p.click('.sr-templates'));assert.equal(await p.locator('.sr-message option').count(),6);
   await p.fill('.sr-message textarea','TEXTO FICTÍCIO');
   await p.click('.sr-next');await status(p,'Copie a mensagem');
   await p.click('.sr-copy');await noWrite(p);
   assert.deepEqual(await p.evaluate(()=>copias),['TEXTO FICTÍCIO']);
   assert.equal(await p.evaluate(()=>JSON.stringify([localStorage,sessionStorage]).includes('TEXTO FICTÍCIO')),false);
   await p.click('.sr-next');await p.locator('.sr-position').filter({hasText:'2 de 2'}).waitFor();
-  await p.click('.sr-templates');assert.notEqual(await p.inputValue('.sr-message textarea'),'TEXTO FICTÍCIO');
+  await abrirMenu(p).then(()=>p.click('.sr-templates'));assert.notEqual(await p.inputValue('.sr-message textarea'),'TEXTO FICTÍCIO');
  });
  await test('Funil de renovações sugere o modelo correspondente',async p=>{
-  await p.click('.sr-templates');assert.equal(await p.inputValue('.sr-message select'),'renovacao');await noWrite(p);
+  await abrirMenu(p).then(()=>p.click('.sr-templates'));assert.equal(await p.inputValue('.sr-message select'),'renovacao');await noWrite(p);
  },'2');
  await test('Rascunho nativo bloqueia a troca',async p=>{
   await p.fill('#crm360-occ-body','Em edição');await p.click('.sr-next');await status(p,'Sem avanço');
@@ -1422,7 +1424,7 @@ async function run(browser){
   assert.match(await p.innerText('.sr-cad'),/Próxima fase: tentativa 2 · Ligar no período oposto[\s\S]*atrasada desde/);
   await p.click('.sr-cad .sr-cad-local');
   await status(p,'Incluído na cadência');await noWrite(p);
-  assert.match(await p.innerText('.sr-cad'),/tentativa 2 de 6/);
+  assert.match(await p.innerText('.sr-cad'),/ 2\/6/);
   const next=await p.inputValue('.sr-cad input[aria-label="Data da próxima tentativa"]');
   await p.click('.sr-cad .sr-cad-go');
   assert.match(await p.innerText('.sr-preview'),/Retomada 2\/6 · Primeiro contato sem resposta · Ligar no período oposto/);
@@ -1431,7 +1433,7 @@ async function run(browser){
   const [n,channel,note,date,cad]=await p.evaluate(()=>[gravados.length,gravados[0].channel,gravados[0].note,gravados[0].date,JSON.parse(localStorage['sphubs-cadencia-v085'])['1']['22']]);
   assert.equal(n,1);assert.equal(channel,'Ligação');assert.match(note,/^Retomada 2\/6 · /);
   assert.equal(date,next);assert.equal(cad.n,2);assert.equal(cad.next,date);assert.equal(cad.st,'ativa');
-  await p.locator('.sr-cad').filter({hasText:'tentativa 3 de 6'}).waitFor();
+  await p.locator('.sr-cad').filter({hasText:' 3/6'}).waitFor();
   assert.match(await p.innerText('.sr-cad'),/Próxima fase agendada: tentativa 3 em/);
   assert.equal(await p.locator('.sr-cad input[aria-label="Data da próxima tentativa"]').count(),0);
   await p.click('.sr-cad-toggle');assert.equal(await p.locator('.sr-cad input[aria-label="Data da próxima tentativa"]').count(),1);
@@ -1479,7 +1481,7 @@ async function run(browser){
   localStorage['sphubs-cadencia-v085']=JSON.stringify({'1':{'11':{c:'proposta',n:1,start:k(5),next:k(2),st:'ativa',hist:[]},'22':{c:'novo',n:6,start:k(20),next:k(3),st:'ativa',hist:[]}}});
  });
  await test('Proposta registrada em card na cadência encerra como respondeu',async p=>{
-  await p.locator('.sr-cad').filter({hasText:'tentativa 3 de 5'}).waitFor();
+  await p.locator('.sr-cad').filter({hasText:' 3/5'}).waitFor();
   await p.selectOption('.sr-outcome','proposta');await p.click('.sr-ok');
   await status(p,'Cadência encerrada: respondeu depois da tentativa 2',25000);
   const [cad,log]=await p.evaluate(()=>[JSON.parse(localStorage['sphubs-cadencia-v085'])['1']['22'],Object.values(JSON.parse(localStorage['sphubs-cadencia-resultados-v087']))]);
@@ -1541,7 +1543,7 @@ async function run(browser){
  await test('Atalho simples não monta os formulários avançados e cabe no card estreito',async p=>{
   await p.evaluate(()=>document.querySelector('#crm360-opp-center-overlay').style.width='350px');
   assert.equal(await p.locator('[data-sphubs-follow]').count(),0);
-  await p.click('[data-result=sem_resposta]');await p.click('.sr-templates');
+  await p.click('[data-result=sem_resposta]');await abrirMenu(p).then(()=>p.click('.sr-templates'));
   assert.ok(await p.locator('.sphubs-result').evaluate(e=>e.scrollWidth<=e.clientWidth+1));
   await p.click('.sr-cancel');await p.click('.sr-more');
   assert.equal(await p.locator('[data-sphubs-follow]').count(),1);await noWrite(p);

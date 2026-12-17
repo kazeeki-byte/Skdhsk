@@ -1,4 +1,8 @@
-# SPHubs 0.8.8.0 · Atendimento no card
+# SPHubs 0.8.9.0 · Atendimento no card
+
+## Faixa compacta no card
+
+A faixa do card ficou mais baixa para sobrar espaço ao histórico. Na cadência, a etiqueta mostra a sigla e a tentativa (por exemplo NOVO 3/6), as bolinhas mostram as tentativas (cheia = feita, rosa = a da vez, ⚑ = perdido a confirmar; passe o mouse para ver a data), e a linha de ação traz **Feito, sem resposta →** com a data da próxima tentativa e **Respondeu**. O resultado (Não atendeu, WhatsApp enviado, Aguardando, Retomar em…, Outros…, Mais ▸) e **Perdido…** ficam juntos. O botão **⋯** abre Adiar, Sair da cadência, Preparar venda, Mensagens e Conferir Ganho. Os atalhos 1–4 continuam valendo (passe o mouse em Resultado).
 
 ## Painel em 5 áreas
 
