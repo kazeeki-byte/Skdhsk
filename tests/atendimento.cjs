@@ -82,7 +82,7 @@ async function run(browser){
   assert.equal(obj.captures.length,1);
   await noWrite(p);
  },'2');
- for(const claim of [false,true,'desatualizado','rascunho','divergente','timeout','recuperado','kanban','agenda'])await test((claim?'Assumir e sincronizar '+claim+' · ':'')+'Tag sem resposta AJAX confirma IDs pelo servidor sem reabrir',async p=>{
+ for(const claim of [false,true,'desatualizado','rascunho','divergente','timeout','recuperado','kanban','agenda','inativa'])await test((claim?'Assumir e sincronizar '+claim+' · ':'')+'Tag sem resposta AJAX confirma IDs pelo servidor sem reabrir',async p=>{
   p.on('dialog',d=>d.accept());
   await p.evaluate(()=>{
    window.tagsSalvas=[];window.tagClicks=0;
@@ -133,7 +133,7 @@ async function run(browser){
     e.preventDefault();window.saves=(window.saves||0)+1;
     crm360CenterState.saving=true;
     setTimeout(()=>{
-     if([true,'recuperado','kanban','agenda'].includes(mode))crm360CenterState.bootstrap.opportunity.owner_id=137;
+     if([true,'recuperado','kanban','agenda','inativa'].includes(mode))crm360CenterState.bootstrap.opportunity.owner_id=137;
      // 0.8.5.2: o CRM redesenha o sinal da agenda no Kanban depois de trocar o responsável.
      if(mode==='kanban'||mode==='agenda'){
       const s=$('.crm360-card[data-opportunity-id="22"] .crm360-card-task-signal');
@@ -147,6 +147,18 @@ async function run(browser){
     },350);
    });
   },claim);
+  // 0.8.11.1: tag desativada no CRM aparece como "Thiago (Tag inativa)". Assumir tira a tag 4 pelo ID e põe a do Caio.
+  if(claim==='inativa')await p.evaluate(()=>{
+   window.tagsSalvas=[4];
+   const sel=$('#crm360-occ-tag-select').html('<option value="11">Caio</option><option value="4">Thiago (Tag inativa)</option>').val(['4']);
+   $('[role=listbox]').html('<button role="option" aria-selected="false" data-k="11"><span class="text">Caio</span></button><button role="option" aria-selected="true" data-k="4"><span class="text">Thiago (Tag inativa)</span></button>');
+   $('[role=option]').on('click',function(){
+    tagClicks++;const k=this.dataset.k,on=this.getAttribute('aria-selected')!=='true';
+    this.setAttribute('aria-selected',String(on));
+    const v=(sel.val()||[]).filter(x=>x!==k);if(on)v.push(k);sel.val(v);
+    setTimeout(()=>window.tagsSalvas=v.map(Number),300);
+   });
+  });
   if(claim==='recuperado'){
    await p.evaluate(()=>{
     const x={status:429,getResponseHeader:()=> '120'};
@@ -187,6 +199,11 @@ async function run(browser){
   if(claim==='kanban'||claim==='agenda'){
    await p.locator('.sphubs-claim-status').filter({hasText:claim==='kanban'?'Concluído: responsável e tag Caio conferidos':'A agenda mudou ao assumir'}).waitFor({timeout:20000});
    assert.deepEqual(await p.evaluate(()=>[abertos,tagClicks,window.saves||0]),[['22'],1,1]);
+   return;
+  }
+  if(claim==='inativa'){
+   await p.locator('.sphubs-claim-status').filter({hasText:'conferidos'}).waitFor({timeout:20000});
+   assert.deepEqual(await p.evaluate(()=>[abertos,tagClicks,window.saves||0,$('#crm360-occ-tag-select').val()]),[['22'],2,1,['11']]);
    return;
   }
   await p.locator('.sphubs-claim-status').filter({hasText:'conferidos'}).waitFor({timeout:18000});
