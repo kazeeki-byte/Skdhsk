@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         SPHubs - Gerenciador de Carteira
 // @namespace    caio-sp-segmed
-// @version      0.8.11.0
+// @version      0.8.11.2
 // @description  Atendimento por card com cadência de retomadas, retomada de marcados, preservação do retorno, rascunhos e conferência financeira
 // @match        https://app.crmsphubs.com.br/admin/*
 // @run-at       document-idle
@@ -12,6 +12,7 @@
 // ==/UserScript==
 (() => {
 'use strict';
+// 0.8.11.2: Incluir na cadência num card com compromisso conclui o compromisso atual e registra o novo (nota da cadência + compromisso da próxima tentativa), em vez de só mudar o prazo.
 // 0.8.11.0: Agendar e reagendar num botão só: incluir, adiar, mover e retomar leem o card e decidem (sem compromisso → cria com nota; uma atividade → reagenda; várias → reagenda a próxima ação do cabeçalho). Na inclusão, a data da última tentativa vem com hoje quando o histórico não traz outra. Notas e reagendamentos da cadência levam a etapa atual e a próxima ("Próxima: tentativa N/M · canal · objetivo").
 // 0.8.10.0: Meus sem compromisso → agenda (Carteira e Agenda): junta seus cards sem compromisso do Kanban carregado na fila de compromissos, até 50. Os reconhecidos só pela tag Caio passam antes pela Leitura, que abre o card sem gravar. Prévia, conferência e aprovação continuam iguais.
 // 0.8.9.0: Faixa compacta no card. A cadência ocupa 3 linhas (sigla e tentativa, bolinhas das tentativas, o que fazer hoje, Feito sem resposta → data, Respondeu). Resultado e Perdido… ficam numa linha. Adiar, Sair da cadência, Preparar venda, Mensagens e Conferir Ganho vão para o menu ⋯. Nenhuma regra de gravação mudou.
@@ -620,7 +621,7 @@ const el=(tag,text,parent,cls)=>{const e=document.createElement(tag);if(text!==u
 let rescheduleActive=false;
 const root=el('div',undefined,document.body);root.id='sphubs-carteira-v02';root.style.cssText='position:fixed;right:12px;bottom:12px;z-index:2147483600;font:13px/1.4 Arial,sans-serif;color:#e5edf7';
 const sh=root.attachShadow({mode:'open'});el('style',`*{box-sizing:border-box}button,input,select,textarea{font:inherit;color:#e5edf7;background:#19283b;border:1px solid #52627b;border-radius:6px;padding:7px}button{cursor:pointer;background:#304760}button:hover{background:#405c78}button:disabled{opacity:.45;cursor:default}h3,h4,p{margin:0}label{display:block;font-size:12px;color:#bacce2}input,select,textarea{width:100%;min-width:0}input[type=checkbox]{width:auto}textarea{resize:vertical} [hidden]{display:none!important}.panel{background:#142132;border:1px solid #52627b;border-radius:10px;padding:12px;width:min(490px,calc(100vw - 24px));max-height:85vh;max-height:min(85dvh,calc(100dvh - 24px));display:flex;flex-direction:column;overflow:hidden;box-shadow:0 6px 25px #0007}.row{display:flex;gap:6px;align-items:center;flex-wrap:wrap}.row>*{flex:1;min-width:0}.muted{color:#b7c7db;font-size:12px}.section{border:1px solid #40516a;border-radius:7px;padding:9px;display:grid;gap:7px}table{width:100%;border-collapse:collapse;font-size:12px}td,th{padding:5px;text-align:left;border-bottom:1px solid #40516a;overflow-wrap:anywhere}th{position:sticky;top:0;background:#22354c}td button{padding:4px 6px} .warn{color:#fcd28a} .good{color:#a7e7b7}`,sh);
-const panel=el('section',undefined,sh,'panel'),head=el('div',undefined,panel,'row');el('h3','SPHubs v0.8.11.0',head);head.style.flexShrink='0';const side=el('button','Mover',head);side.type='button';side.style.flex='0 0 auto';side.title='Mover painel para o outro lado';side.onclick=()=>{const left=root.style.left==='12px';root.style.left=left?'auto':'12px';root.style.right=left?'12px':'auto';};const toggle=el('button','Abrir',head);toggle.type='button';toggle.style.flex='0 0 auto';
+const panel=el('section',undefined,sh,'panel'),head=el('div',undefined,panel,'row');el('h3','SPHubs v0.8.11.2',head);head.style.flexShrink='0';const side=el('button','Mover',head);side.type='button';side.style.flex='0 0 auto';side.title='Mover painel para o outro lado';side.onclick=()=>{const left=root.style.left==='12px';root.style.left=left?'auto':'12px';root.style.right=left?'12px':'auto';};const toggle=el('button','Abrir',head);toggle.type='button';toggle.style.flex='0 0 auto';
 healthBanner=el('div','',panel,'warn');panel.insertBefore(healthBanner,head.nextSibling);
 healthBanner.style.cssText='padding:6px 10px;background:#fff1cc;color:#603900;font-size:12px';
 showHealth(storageFault);
@@ -1437,7 +1438,7 @@ function exportReport(){
  }
  for(const l of recentRuns(p))include(l,l.source==='agenda'?'agenda':'san');
  include(currentSanLog(),'san');include(journal,'agenda');
- const data={format:'sphubs-diagnostico',version:'0.8.11.0',pipelineId:p,generatedAt:new Date().toISOString(),
+ const data={format:'sphubs-diagnostico',version:'0.8.11.2',pipelineId:p,generatedAt:new Date().toISOString(),
   traffic:traffic.snapshot(),health:{jquery:typeof window.jQuery==='function',webLocks:!!navigator.locks?.request,board:!!one('#crm360-kanban-board'),storageFault:!!storageFault},
   silentMode:{enabled:silentModule.enabled,manualCloseRequests:silentModule.clicks-silentModule.snoozes,manualSnoozeRequests:silentModule.snoozes,...silentModule.metrics}};
  if(pid===p&&rows.length){
@@ -1461,7 +1462,7 @@ function exportReport(){
  const captures=diagRecords.filter(c=>c.pipelineId===p);
  if(captures.length)data.captures=captures.map(c=>({...safeFields(c,'kind at drawerOpen ownerCategory'),controls:c.controls,menus:c.menus}));
  const url=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}));
- const a=el('a',undefined,document.body);a.href=url;a.download='SPHubs_DIAGNOSTICO_v0.8.11.0_funil_'+p+'.json';
+ const a=el('a',undefined,document.body);a.href=url;a.download='SPHubs_DIAGNOSTICO_v0.8.11.2_funil_'+p+'.json';
  a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
  say('Diagnóstico único do funil baixado. Não inclui nomes, mensagens ou IDs reais.');
 }
@@ -4263,7 +4264,8 @@ function buildPreview(ctx,kind,date,swap){
   return {p,id:r.id,kind,mode:'label',stage,ok:true,text:'#'+r.id+' já foi atendido hoje. Marcar “'+RESULT_LABEL[kind]+'” só no gerenciador, sem novo registro ou alteração do prazo no CRM.'};
  }
  let fresh=false;
- if((kind==='retomar'||kind==='cadencia')&&attended||kind==='cad_adiar'||kind==='cad_incluir'){let t=null;try{t=scheduleTarget(d,r);}catch(e){return {p,id:r.id,kind,ok:false,text:e.message};}fresh=t.mode==='new';}
+ if((kind==='retomar'||kind==='cadencia')&&attended||kind==='cad_adiar'||kind==='cad_incluir'){let t=null;try{t=scheduleTarget(d,r);}catch(e){return {p,id:r.id,kind,ok:false,text:e.message};}fresh=t.mode==='new'||kind==='cad_incluir'&&t.others===0;}
+ // 0.8.11.2: incluir na cadência com um compromisso conclui o atual e registra o novo com a nota da cadência (caminho do atendimento). Só com várias atividades reagenda a próxima ação.
  if(!fresh&&((kind==='retomar'||kind==='cadencia')&&attended||kind==='cad_adiar'||kind==='cad_incluir')){let a=null,others=0;try{const t=scheduleTarget(d,r);a=t.task;others=t.others;}catch(e){return {p,id:r.id,kind,ok:false,text:e.message};}const time=a.due.slice(11);if(!followValid(date,time))return {p,id:r.id,kind,ok:false,text:'Escolha uma data futura.'};if(a.due===date+' '+time)return {p,id:r.id,kind,ok:false,text:'O compromisso já está nesse prazo.'};
   const why=kind==='cad_incluir'?', sem novo atendimento. Inclui na cadência '+cadCfg()[cad.c].nome+(cad.n?' com a tentativa '+cad.n+' feita em '+dm(cad.last):'')+'; a tentativa '+(cad.n+1)+' fica nessa data.':kind==='cad_adiar'?', sem novo atendimento. A tentativa da cadência passa para essa data.':kind==='cadencia'?', sem novo atendimento (o de hoje já foi registrado). Conta como a tentativa '+cad.n+' de '+cad.total+' só no Gerenciador.':', sem novo atendimento (o de hoje já foi registrado).';
   const memo=cad?.note||'';
@@ -4283,7 +4285,7 @@ function buildPreview(ctx,kind,date,swap){
   text:'#'+r.id+' · '+QUICK_CHANNELS[channel].label+' · “'+note+'” Mantém o retorno de '+dm(dt)+' às '+time+' (#'+old.key+'). Registra só o contato.'};
  const detail=old?(hasFuture?' Substitui o compromisso FUTURO de ':' Após conferência, conclui o compromisso de ')+old.due+' (#'+old.key+').':'';
  if(hasFuture&&old.due===dt+' '+time)return {p,id:r.id,kind,mode:'register',ok:false,requested,hasFuture,swap,text:'O retorno já está neste horário. Mantenha a atividade ou escolha outro prazo.'};
- return {p,id:r.id,kind,mode:'register',ok:true,date:dt,time,note,plan,channel,keep:false,swap,requested,hasFuture,stage:stageOf(d),cad,text:'#'+r.id+' · '+QUICK_CHANNELS[channel].label+' · “'+note+'” '+(kind==='cad_incluir'||kind==='cad_adiar'?'Card sem compromisso: cria o compromisso da tentativa '+Math.min(cad.n+1,cad.total)+' em ':cad?(cad.n<cad.total?'Próxima tentativa em ':'Conferência final em '):'Retorno em ')+dm(dt)+' às '+time+'.'+detail};
+ return {p,id:r.id,kind,mode:'register',ok:true,date:dt,time,note,plan,channel,keep:false,swap,requested,hasFuture,stage:stageOf(d),cad,text:'#'+r.id+' · '+QUICK_CHANNELS[channel].label+' · “'+note+'” '+((kind==='cad_incluir'||kind==='cad_adiar')&&!old?'Card sem compromisso: cria o compromisso da tentativa '+Math.min(cad.n+1,cad.total)+' em ':kind==='cad_incluir'?'Novo compromisso da tentativa '+Math.min(cad.n+1,cad.total)+' em ':cad?(cad.n<cad.total?'Próxima tentativa em ':'Conferência final em '):'Retorno em ')+dm(dt)+' às '+time+'.'+detail};
 }
 async function resultConfirm(ctx,prev){
  const {r,p}=ctx;if(cardMoving||resultRunning||scanning||busy||followRunning||quickRunning)throw Error('Aguarde a operação atual.');assertCardFree(p,r.id);
@@ -4311,7 +4313,7 @@ async function resultConfirm(ctx,prev){
    if(prev.kind==='cad_incluir'||prev.kind==='cad_adiar'){
     let cadOk=false;
     if(ok===true){const c=fresh.cad;if(prev.kind==='cad_incluir'){cadOk=!cadGet(p,r.id)||cadGet(p,r.id).st!=='ativa';if(cadOk){cadPut(p,r.id,{c:c.c,n:c.n,start:c.start,next:fresh.date,st:'ativa',fim:'',resp:null,hist:c.last?[c.last]:[],set:followDate(0)});cadDraft=null;}}else cadOk=cadDefer(p,r.id,fresh.date);}
-    resultMsg={p,id:r.id,kind:ok&&cadOk?'ok':'error',text:ok?(prev.kind==='cad_incluir'?'Incluído na cadência. Compromisso criado para ':'Tentativa adiada. Compromisso criado para ')+dm(fresh.date)+' e conferido.'+(cadOk?'':' A cadência local não foi atualizada; confira o card.'):(followFeedback?.id===r.id?followFeedback.text:'Registro não confirmado. Confira o card antes de repetir.')};
+    resultMsg={p,id:r.id,kind:ok&&cadOk?'ok':'error',text:ok?(prev.kind==='cad_incluir'?'Incluído na cadência. '+(fresh.plan?.oldTask?'Compromisso anterior concluído e novo criado para ':'Compromisso criado para '):'Tentativa adiada. Compromisso criado para ')+dm(fresh.date)+' e conferido.'+(cadOk?'':' A cadência local não foi atualizada; confira o card.'):(followFeedback?.id===r.id?followFeedback.text:'Registro não confirmado. Confira o card antes de repetir.')};
     return ok===true;
    }
    resultMsg={p,id:r.id,kind:ok?'ok':'error',text:ok?RESULT_LABEL[prev.kind]+' registrado e conferido.'+(fresh.keep?' Retorno mantido em ':' Retorno em ')+dm(fresh.date)+'.'+(ok===true?cadAutoAnswer(p,r.id,prev.kind):''):(followFeedback?.id===r.id?followFeedback.text:'Registro não confirmado. Confira o card antes de repetir.')};
