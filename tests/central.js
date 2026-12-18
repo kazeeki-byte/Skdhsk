@@ -64,10 +64,14 @@ function montarCentral(){
  const overlay=$('<div id="crm360-opp-center-overlay" style="display:none;width:520px"><div class="crm360-occ-drawer" role="dialog" aria-modal="true"><div id="crm360-opp-center-content"></div></div></div>').appendTo('body');
  const drawer=overlay.find('#crm360-opp-center-content');
  window.paineisCliques=[];
- function abrirWa(){$('#crm360-zpro-att-root').addClass('is-open');$('#crm360-occ-workspace').addClass('is-wa-open').removeClass('is-wa-collapsed');}
+ // Como no CRM: depois de registrar, o card redesenhado pode ficar em "Preparando atendimento…" sem o painel; Atender pelo WhatsApp remonta.
+ const waRoot='<div id="crm360-zpro-att-root" class="crm360-zpro-att-root crm360-zpro-att-root--lateral is-open"><button type="button" class="btn-tool" data-zpro-expand title="Expandir">Expandir</button><button type="button" class="btn-tool" data-zpro-collapse title="Recolher">Recolher</button></div>';
+ function abrirWa(){if(!$('#crm360-zpro-att-root').length)$('#crm360-occ-col-wa').html(waRoot);$('#crm360-zpro-att-root').addClass('is-open');$('#crm360-occ-workspace').addClass('is-wa-open').removeClass('is-wa-collapsed');}
  $(document).on('click','[data-zpro-collapse]',()=>{paineisCliques.push('wa-recolher');$('#crm360-zpro-att-root').removeClass('is-open');$('#crm360-occ-workspace').removeClass('is-wa-open').addClass('is-wa-collapsed');});
  $(document).on('click','[data-crm360-zpro-attend]',()=>{paineisCliques.push('wa-abrir');abrirWa();});
- $(document).on('click','#crm360-occ-assist-toggle',function(){const open=this.getAttribute('aria-expanded')==='true';paineisCliques.push(open?'ia-recolher':'ia-abrir');this.setAttribute('aria-expanded',open?'false':'true');$('#crm360-occ-workspace').toggleClass('is-assist-collapsed',open);});
+ // Como no CRM: a seta inverte um estado guardado fora do card; o card redesenhado volta com a seta aberta mesmo se o estado for recolhido.
+ let iaRecolhido=false;
+ $(document).on('click','#crm360-occ-assist-toggle',function(){iaRecolhido=!iaRecolhido;paineisCliques.push(iaRecolhido?'ia-recolher':'ia-abrir');this.setAttribute('aria-expanded',iaRecolhido?'false':'true');$('#crm360-occ-workspace').toggleClass('is-assist-collapsed',iaRecolhido);});
  window.Crm360Occ={
   oppId:()=>state.oppId,hasUnsavedChanges:()=>!!state.dirty,isEditFormDirty:()=>false,
   isInlineValueDirty:()=>false,captureInteractionFormSnapshot:()=>baseline,
@@ -114,9 +118,8 @@ function montarCentral(){
    </form>
    <div id="crm360-occ-next-wrap">Sem próxima atividade</div><ol></ol></div>`+(window.paineisNovos?`
    <button type="button" class="crm360-zpro-header-wa-btn" data-crm360-zpro-attend>Atender pelo WhatsApp</button>
-   <div id="crm360-occ-workspace" class="crm360-occ-workspace is-wa-open">
-    <aside id="crm360-occ-col-wa"><div id="crm360-zpro-att-root" class="crm360-zpro-att-root crm360-zpro-att-root--lateral is-open">
-     <button type="button" class="btn-tool" data-zpro-expand title="Expandir">Expandir</button><button type="button" class="btn-tool" data-zpro-collapse title="Recolher">Recolher</button></div></aside>
+   <div id="crm360-occ-workspace" class="crm360-occ-workspace${window.waQuebrado?'':' is-wa-open'}">
+    <aside id="crm360-occ-col-wa">${window.waQuebrado?'<div id="crm360-occ-wa-placeholder">WhatsApp · Preparando atendimento…</div>':waRoot}</aside>
     <aside id="crm360-occ-col-assist"><button type="button" class="crm360-occ-assist-toggle" id="crm360-occ-assist-toggle" aria-expanded="true">‹</button></aside>
    </div>`:''));
    // 0.8.13.0: painéis novos do CRM (WhatsApp lateral e Assistente Comercial). O WhatsApp reabre sozinho ao "conectar".
