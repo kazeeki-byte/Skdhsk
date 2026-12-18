@@ -1,4 +1,4 @@
-# SPHubs 0.8.12.0 · Atendimento no card
+# SPHubs 0.8.12.1 · Atendimento no card
 
 ## Cadência reconhecida pelo histórico do CRM
 
@@ -28,6 +28,8 @@ A barra **CRM** indica o estado e conta as consultas diretas do gerenciador nest
 - **Atenção** — o ritmo diminui na rotina afetada por lentidão ou falha. Um erro HTTP no aviso pausa o tratamento automático de avisos. Feche a notificação manualmente se estiver cobrindo o card. Duas falhas em um minuto na mesma rotina ou HTTP 503 sem prazo do servidor podem pausar essa rotina. O painel indica motivo e tempo restante.
 - **Recarregue a página** — HTTP 419 (token de segurança do CRM vencido) ou 401 (sessão encerrada). Esperar não resolve, então não há contador: a barra CRM fica amarela pedindo para recarregar a página (F5) e as rotinas recusam novas ações com essa mesma orientação. O bloqueio vale para todas as abas abertas antes do erro; uma aba recarregada depois dele volta ao normal. O diagnóstico mostra `traffic.reload` com o código. Pausas antigas gravadas por 419 ou 401 são apagadas ao iniciar.
 - **Instabilidade** — HTTP 429, recusas 403 repetidas e respostas de erro com Retry-After suspendem as operações protegidas em todas as abas do mesmo perfil e origem por pelo menos 60 segundos. O gerenciador respeita prazos maiores. Quando a pausa termina, o gerenciador remove a mensagem de bloqueio inicial. A operação individual exige um novo clique.
+
+Tags desativadas no CRM aparecem como "Nome (Tag inativa)", por exemplo **Thiago (Tag inativa)**. Desde a 0.8.12.1, **Assumir card**, **Corrigir minha tag** e o Saneamento reconhecem a tag pelo mesmo ID com ou sem esse sufixo, então assumir um card do Thiago tira a tag dele e põe a do Caio normalmente. Uma tag inativa não pode ser adicionada a um card novo pelo CRM.
 
 **Corrigir minha tag** confere o estado do servidor antes de agir. Quando a tag já está salva, basta atualizar a visualização do card. Se a consulta falhar por tempo esgotado, erro de rede ou HTTP 500, 502 ou 504, o atalho consulta mais uma vez após 1,5 s. Se a segunda também falhar, a mensagem informa o motivo e que nada foi enviado. Aguarde alguns segundos e clique de novo. O atalho não repete a transferência do responsável.
 
