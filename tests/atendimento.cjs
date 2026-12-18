@@ -1692,6 +1692,17 @@ async function run(browser){
   assert.deepEqual(await paineis(p),{wa:true,ia:'true',cliques:['wa-recolher','ia-recolher','wa-abrir','ia-abrir']});
   await noWrite(p);
  },'1',undefined,()=>{window.paineisNovos=true;});
+ await test('Depois de registrar, o card redesenhado volta recolhido mesmo com o WhatsApp travado',async p=>{
+  const recolhido=()=>p.waitForFunction(()=>{const ws=document.querySelector('#crm360-occ-workspace');return ws&&!document.querySelector('#crm360-zpro-att-root.is-open')&&!ws.classList.contains('is-wa-open')&&ws.classList.contains('is-assist-collapsed')&&document.querySelector('#crm360-occ-assist-toggle[aria-expanded=false]');},null,{timeout:4000});
+  await recolhido();
+  // O CRM redesenha o card: WhatsApp parado em "Preparando atendimento…" sem painel e seta do assistente aberta com o estado recolhido.
+  await p.evaluate(()=>{window.waQuebrado=true;paineisCliques.length=0;Crm360Occ.reloadCenterShell();});
+  await p.waitForFunction(()=>paineisCliques.length>=3,null,{timeout:4000});await recolhido();
+  const c=await p.evaluate(()=>paineisCliques);
+  assert.equal(c.filter(x=>x==='wa-abrir').length,1);assert.equal(c.filter(x=>x==='wa-recolher').length,1);
+  assert.deepEqual(c.filter(x=>x.startsWith('ia-')),['ia-abrir','ia-recolher']);
+  await noWrite(p);
+ },'1',undefined,()=>{window.paineisNovos=true;});
 }
 (async()=>{
  const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||undefined});

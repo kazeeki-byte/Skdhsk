@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         SPHubs - Gerenciador de Carteira
 // @namespace    caio-sp-segmed
-// @version      0.8.13.0
+// @version      0.8.13.1
 // @description  Atendimento por card com cadência de retomadas, retomada de marcados, preservação do retorno, rascunhos e conferência financeira
 // @match        https://app.crmsphubs.com.br/admin/*
 // @run-at       document-idle
@@ -12,6 +12,7 @@
 // ==/UserScript==
 (() => {
 'use strict';
+// 0.8.13.1: Painéis continuam recolhidos depois de registrar uma atividade: cada redesenho do card recolhe de novo e, se o WhatsApp ficar travado pela metade, faz o mesmo reset de Atender pelo WhatsApp e recolhe.
 // 0.8.13.0: Card como antes. Ao abrir um card, os painéis novos do CRM (Atendimento WhatsApp e Assistente Comercial) são recolhidos com os botões do próprio CRM. Abrir um deles manualmente vale até trocar de card. Nada é gravado.
 // 0.8.12.1: tag desativada no CRM ("Thiago (Tag inativa)") continua reconhecida pelo ID ao assumir card e corrigir tag.
 // 0.8.12.0: Cadência reconhecida pelo histórico do CRM. Card sem cadência neste navegador e com a nota "Retomada N/M" no histórico entra na tentativa da nota (data tirada da nota); cadência local atrás da nota avança sozinha. Nota antiga (antes do último registro local ou do encerramento) é ignorada. Só grava no navegador.
@@ -624,7 +625,7 @@ const el=(tag,text,parent,cls)=>{const e=document.createElement(tag);if(text!==u
 let rescheduleActive=false;
 const root=el('div',undefined,document.body);root.id='sphubs-carteira-v02';root.style.cssText='position:fixed;right:12px;bottom:12px;z-index:2147483600;font:13px/1.4 Arial,sans-serif;color:#e5edf7';
 const sh=root.attachShadow({mode:'open'});el('style',`*{box-sizing:border-box}button,input,select,textarea{font:inherit;color:#e5edf7;background:#19283b;border:1px solid #52627b;border-radius:6px;padding:7px}button{cursor:pointer;background:#304760}button:hover{background:#405c78}button:disabled{opacity:.45;cursor:default}h3,h4,p{margin:0}label{display:block;font-size:12px;color:#bacce2}input,select,textarea{width:100%;min-width:0}input[type=checkbox]{width:auto}textarea{resize:vertical} [hidden]{display:none!important}.panel{background:#142132;border:1px solid #52627b;border-radius:10px;padding:12px;width:min(490px,calc(100vw - 24px));max-height:85vh;max-height:min(85dvh,calc(100dvh - 24px));display:flex;flex-direction:column;overflow:hidden;box-shadow:0 6px 25px #0007}.row{display:flex;gap:6px;align-items:center;flex-wrap:wrap}.row>*{flex:1;min-width:0}.muted{color:#b7c7db;font-size:12px}.section{border:1px solid #40516a;border-radius:7px;padding:9px;display:grid;gap:7px}table{width:100%;border-collapse:collapse;font-size:12px}td,th{padding:5px;text-align:left;border-bottom:1px solid #40516a;overflow-wrap:anywhere}th{position:sticky;top:0;background:#22354c}td button{padding:4px 6px} .warn{color:#fcd28a} .good{color:#a7e7b7}`,sh);
-const panel=el('section',undefined,sh,'panel'),head=el('div',undefined,panel,'row');el('h3','SPHubs v0.8.13.0',head);head.style.flexShrink='0';const side=el('button','Mover',head);side.type='button';side.style.flex='0 0 auto';side.title='Mover painel para o outro lado';side.onclick=()=>{const left=root.style.left==='12px';root.style.left=left?'auto':'12px';root.style.right=left?'12px':'auto';};const toggle=el('button','Abrir',head);toggle.type='button';toggle.style.flex='0 0 auto';
+const panel=el('section',undefined,sh,'panel'),head=el('div',undefined,panel,'row');el('h3','SPHubs v0.8.13.1',head);head.style.flexShrink='0';const side=el('button','Mover',head);side.type='button';side.style.flex='0 0 auto';side.title='Mover painel para o outro lado';side.onclick=()=>{const left=root.style.left==='12px';root.style.left=left?'auto':'12px';root.style.right=left?'12px':'auto';};const toggle=el('button','Abrir',head);toggle.type='button';toggle.style.flex='0 0 auto';
 healthBanner=el('div','',panel,'warn');panel.insertBefore(healthBanner,head.nextSibling);
 healthBanner.style.cssText='padding:6px 10px;background:#fff1cc;color:#603900;font-size:12px';
 showHealth(storageFault);
@@ -1441,7 +1442,7 @@ function exportReport(){
  }
  for(const l of recentRuns(p))include(l,l.source==='agenda'?'agenda':'san');
  include(currentSanLog(),'san');include(journal,'agenda');
- const data={format:'sphubs-diagnostico',version:'0.8.13.0',pipelineId:p,generatedAt:new Date().toISOString(),
+ const data={format:'sphubs-diagnostico',version:'0.8.13.1',pipelineId:p,generatedAt:new Date().toISOString(),
   traffic:traffic.snapshot(),health:{jquery:typeof window.jQuery==='function',webLocks:!!navigator.locks?.request,board:!!one('#crm360-kanban-board'),storageFault:!!storageFault},
   silentMode:{enabled:silentModule.enabled,manualCloseRequests:silentModule.clicks-silentModule.snoozes,manualSnoozeRequests:silentModule.snoozes,...silentModule.metrics}};
  if(pid===p&&rows.length){
@@ -1465,7 +1466,7 @@ function exportReport(){
  const captures=diagRecords.filter(c=>c.pipelineId===p);
  if(captures.length)data.captures=captures.map(c=>({...safeFields(c,'kind at drawerOpen ownerCategory'),controls:c.controls,menus:c.menus}));
  const url=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}));
- const a=el('a',undefined,document.body);a.href=url;a.download='SPHubs_DIAGNOSTICO_v0.8.13.0_funil_'+p+'.json';
+ const a=el('a',undefined,document.body);a.href=url;a.download='SPHubs_DIAGNOSTICO_v0.8.13.1_funil_'+p+'.json';
  a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
  say('Diagnóstico único do funil baixado. Não inclui nomes, mensagens ou IDs reais.');
 }
@@ -6146,19 +6147,36 @@ function observeCRM(){
 // para o card ficar como antes. Só clica nos botões de recolher do próprio CRM; nada é gravado. Se você abrir um deles
 // (Atender pelo WhatsApp, Expandir, a seta do assistente), ele fica aberto até trocar de card. Por alguns segundos depois
 // de abrir o card, recolhe de novo se o CRM reabrir sozinho (o WhatsApp reabre ao terminar de conectar).
-const panelFold={card:'',until:0,userWa:false,userAssist:false};
+// 0.8.13.1: o CRM redesenha o card depois de registrar uma atividade e reabre os painéis com o estado trocado (a tela parecia
+// congelada até clicar em Atender pelo WhatsApp). Agora cada redesenho do card arma de novo o recolher por 12 s; se o WhatsApp
+// ficou pela metade ("Preparando atendimento…" parado, ou coluna aberta sem o painel) por mais de 1,2 s, clica em Atender pelo WhatsApp para o CRM se acertar e recolhe em seguida.
+// A seta do Assistente é clicada até a coluna e a seta concordarem (recolhida).
+const panelFold={card:'',ws:null,until:0,userWa:false,userAssist:false,waClicks:0,iaClicks:0,resets:0};
 function panelFoldCard(d){const ids=drawerIdentity(d);if(ids.length===1)return ids[0];try{return id(new URL(location.href).searchParams.get('opportunity_id'))||'';}catch{return '';}}
+function panelFoldArm(){panelFold.until=Date.now()+12000;panelFold.userWa=false;panelFold.userAssist=false;panelFold.waClicks=0;panelFold.iaClicks=0;panelFold.resets=0;panelFold.stuckSince=0;}
 function panelFoldSync(){
- const d=drawer();if(!d){panelFold.card='';return;}
+ const d=drawer();if(!d){panelFold.card='';panelFold.ws=null;return;}
  const k=panelFoldCard(d);if(!k)return;
- if(k!==panelFold.card){panelFold.card=k;panelFold.until=Date.now()+8000;panelFold.userWa=false;panelFold.userAssist=false;}
- if(Date.now()>panelFold.until)return;
- if(!panelFold.userWa){const root=one('#crm360-zpro-att-root',d);const b=root&&root.classList.contains('is-open')&&one('[data-zpro-collapse]',root);if(b&&!b.disabled)b.click();}
- if(!panelFold.userAssist){const t=one('#crm360-occ-assist-toggle',d);if(t&&!t.disabled&&t.getAttribute('aria-expanded')==='true')t.click();}
+ const ws=one('#crm360-occ-workspace',d);
+ if(k!==panelFold.card||ws!==panelFold.ws){panelFold.card=k;panelFold.ws=ws;panelFoldArm();}
+ if(Date.now()>panelFold.until||!ws)return;
+ if(!panelFold.userWa&&panelFold.waClicks<8){
+  const root=one('#crm360-zpro-att-root',d),open=!!root&&root.classList.contains('is-open');
+  const colOpen=ws.classList.contains('is-wa-open')||!!ws.closest('.crm360-occ-wa-open');
+  const collapse=open&&one('[data-zpro-collapse]',root);
+  if(collapse&&!collapse.disabled){panelFold.waClicks++;collapse.click();}
+  // Travado: coluna aberta sem o painel, ou o aviso "Preparando atendimento…" sem painel e sem a coluna recolhida.
+  const stuck=!open&&(colOpen||!ws.classList.contains('is-wa-collapsed')&&!!one('#crm360-occ-wa-placeholder',ws));
+  if(!stuck)panelFold.stuckSince=0;else if(!panelFold.stuckSince)panelFold.stuckSince=Date.now();
+  else if(Date.now()-panelFold.stuckSince>=1200&&panelFold.resets<2){const at=one('[data-crm360-zpro-attend]',d);if(at&&!at.disabled){panelFold.resets++;panelFold.waClicks++;panelFold.stuckSince=0;at.click();}}
+ }
+ if(!panelFold.userAssist&&panelFold.iaClicks<4){const t=one('#crm360-occ-assist-toggle',d);if(t&&!t.disabled&&(t.getAttribute('aria-expanded')!=='false'||!ws.classList.contains('is-assist-collapsed'))){panelFold.iaClicks++;t.click();}}
 }
 document.addEventListener('click',e=>{if(!e.isTrusted||!panelFold.card)return;const t=e.target?.closest?.('button,a,[role=button]');if(!t||!t.closest('#crm360-opp-center-overlay')||t.closest('[data-sphubs-result],.sphubs-result'))return;
- if(t.matches('#crm360-occ-assist-toggle'))panelFold.userAssist=true;
- else if(t.matches('[data-crm360-zpro-attend],[data-zpro-expand]')||t.closest('#crm360-zpro-att-root')||/whatsapp/i.test(t.textContent||''))panelFold.userWa=true;},true);
+ if(t.matches('#crm360-occ-assist-toggle'))setTimeout(()=>{panelFold.userAssist=t.getAttribute('aria-expanded')==='true';},0);
+ else if(t.matches('[data-zpro-collapse]'))panelFold.userWa=false;
+ else if(t.matches('[data-crm360-zpro-attend],[data-zpro-expand],[data-zpro-phone],.crm360-zpro-phone-link'))panelFold.userWa=true;},true);
+try{window.jQuery?.(document).on('crm360:opportunity-center:loaded crm360:opportunityCenterLoaded crm360OpportunityCenterLoaded',()=>{panelFoldArm();setTimeout(panelFoldSync,50);setTimeout(panelFoldSync,600);});}catch{}
 observeCRM();setInterval(()=>{if(!document.hidden){observeCRM();panelFoldSync();}},750);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden){observeCRM();if(!body.hidden&&currentTab==='day'){dayRender();}}});
 document.addEventListener('change',e=>{if(e.target?.id==='crm360-pipeline-select'){endLossWatch(resultLostWatch);resultPending=null;payClientCache.clear();setTimeout(()=>syncBoardMarks(),250);setTimeout(()=>{if(!body.hidden&&currentTab==='day'){dayRender();}},200);}});

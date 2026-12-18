@@ -1,8 +1,10 @@
-# SPHubs 0.8.13.0 · Atendimento no card
+# SPHubs 0.8.13.1 · Atendimento no card
 
 ## Card como antes
 
 Ao abrir um card, o Gerenciador recolhe os painéis novos do CRM (**Atendimento WhatsApp** à esquerda e **Assistente Comercial** à direita) usando os próprios botões de recolher do CRM, para o card ficar parecido com o antigo. Nos primeiros segundos, se o CRM reabrir o WhatsApp sozinho ao terminar de conectar, ele recolhe de novo. Se você abrir um deles à mão (Atender pelo WhatsApp, Expandir ou a seta do assistente), ele fica aberto até você trocar de card. Nada é gravado.
+
+Depois de registrar uma atividade, o CRM redesenha o card e os painéis voltavam (às vezes o WhatsApp ficava parado em "Preparando atendimento…"). Desde a 0.8.13.1, cada redesenho recolhe de novo; se o WhatsApp ficar parado por mais de 1,2 s, o Gerenciador clica em **Atender pelo WhatsApp** (o mesmo "reset" manual) e recolhe em seguida.
 
 ## Cadência reconhecida pelo histórico do CRM
 
