@@ -147,7 +147,7 @@ async function run(browser){
     },350);
    });
   },claim);
-  // 0.8.11.1: tag desativada no CRM aparece como "Thiago (Tag inativa)". Assumir tira a tag 4 pelo ID e põe a do Caio.
+  // 0.8.12.1: tag desativada no CRM aparece como "Thiago (Tag inativa)". Assumir tira a tag 4 pelo ID e põe a do Caio.
   if(claim==='inativa')await p.evaluate(()=>{
    window.tagsSalvas=[4];
    const sel=$('#crm360-occ-tag-select').html('<option value="11">Caio</option><option value="4">Thiago (Tag inativa)</option>').val(['4']);
@@ -1491,12 +1491,27 @@ async function run(browser){
   await p.fill('.sr-cad input[aria-label="Data da última tentativa"]',hoje);
   const fix=p.locator('.sr-cad .sr-cad-go');assert.match(await fix.innerText(),/Incluir e agendar para/);
   await fix.click();
-  assert.match(await p.innerText('.sr-preview'),/Muda o compromisso pendente de [\s\S]*Inclui na cadência Primeiro contato sem resposta com a tentativa 1 feita em[\s\S]*Observação no CRM: “Retomada 1\/6 · Primeiro contato sem resposta · incluído na cadência[\s\S]*Próxima: tentativa 2\/6 · Ligação · Ligar no período oposto\.”/);
+  // 0.8.11.2: com um compromisso, incluir conclui o atual e registra o novo com a nota da cadência.
+  const pv=await p.innerText('.sr-preview');
+  assert.match(pv,/Nota · “Retomada 1\/6 · Primeiro contato sem resposta · incluído na cadência[\s\S]*Próxima: tentativa 2\/6 · Ligação · Ligar no período oposto\.” Novo compromisso da tentativa 2 em [\s\S]*Substitui o compromisso FUTURO de/);
   await p.click('.sr-cancel');
   assert.deepEqual(await p.evaluate(()=>[gravados,localStorage['sphubs-cadencia-v085']||null]),[[],null]);
   await p.click('.sr-cad .sr-cad-local');await status(p,'Incluído na cadência');
   assert.match(await p.innerText('.sr-cad'),/Próxima fase agendada: tentativa 2 em[\s\S]*o compromisso no CRM está em/);
   await p.click('.sr-cad-move');assert.match(await p.innerText('.sr-preview'),/Muda o compromisso pendente de [\s\S]*A tentativa da cadência passa para essa data/);
+  await p.click('.sr-cancel');await noWrite(p);
+ });
+ // 0.8.11.2: a Central simulada não grava substituição de compromisso; o teste confere a prévia e que nada é gravado antes dela.
+ await test('Incluir na cadência com compromisso conclui o atual e registra o novo',async p=>{
+  await p.evaluate(()=>window.futuro(5));
+  await p.locator('.sr-wait').waitFor();
+  await p.click('.sr-cad-toggle');
+  await p.selectOption('.sr-cad select[aria-label="Cadência"]','novo');
+  await p.selectOption('.sr-cad select[aria-label="Última tentativa feita"]','1');
+  await p.click('.sr-cad .sr-cad-go');
+  const pv=await p.innerText('.sr-preview');
+  assert.match(pv,/Nota · “Retomada 1\/6 · [\s\S]*Novo compromisso da tentativa 2 em [\s\S]*Substitui o compromisso FUTURO de/);
+  assert.doesNotMatch(pv,/Muda o compromisso pendente/);
   await p.click('.sr-cancel');await noWrite(p);
  });
  // 0.8.11.0: sem data no histórico, a última tentativa vem com hoje. Card sem compromisso: o mesmo botão cria o compromisso.
@@ -1553,6 +1568,44 @@ async function run(browser){
  },'1',['22','11'],()=>{
   const k=n=>{const d=new Date();d.setDate(d.getDate()-n);return d.toLocaleDateString('sv-SE');};
   localStorage['sphubs-cadencia-v085']=JSON.stringify({'1':{'22':{c:'proposta',n:2,start:k(4),next:k(0),st:'ativa',hist:[]}}});
+ });
+ // 0.8.12.0: card que já estava em cadência (nota "Retomada N/M" no histórico do CRM) volta na tentativa certa, sem gravar no CRM.
+ const notaRetomada=async(p,n,dias,cad='Primeiro contato sem resposta')=>p.evaluate(([n,dias,cad])=>{
+  const d=new Date();d.setDate(d.getDate()-dias);const br=d.toLocaleDateString('pt-BR');
+  const li=document.createElement('li');li.className='crm360-occ-timeline-item crm360-history-card';li.dataset.kind='interaction';
+  li.innerHTML='<div>Nota registrada</div><div class="t"></div><div>'+br+' 10:15:00</div>';
+  li.querySelector('.t').textContent='Retomada '+n+'/6 · '+cad+' · Objetivo. Próxima: tentativa '+(n+1)+'/6 · Ligação.';
+  document.querySelector('ol').append(li);return d.toLocaleDateString('sv-SE');
+ },[n,dias,cad]);
+ await test('Card fora de cadência com Retomada no histórico entra na tentativa da nota',async p=>{
+  await p.locator('.sr-cad').filter({hasText:'Card fora de cadência'}).waitFor();
+  const dia=await notaRetomada(p,1,9);await notaRetomada(p,2,3);
+  await p.locator('.sr-cad').filter({hasText:'NOVO 3/6'}).waitFor({timeout:8000});
+  assert.match(await p.innerText('.sr-cad'),/Reconhecido pelo histórico do CRM: Retomada 2\/6/);
+  const cad=await p.evaluate(()=>JSON.parse(localStorage['sphubs-cadencia-v085'])['1']['22']);
+  assert.equal(cad.c,'novo');assert.equal(cad.n,2);assert.equal(cad.st,'ativa');assert.equal(cad.hist.at(-1),await p.evaluate(()=>{const d=new Date();d.setDate(d.getDate()-3);return d.toLocaleDateString('sv-SE');}));
+  assert.notEqual(dia,cad.hist.at(-1));await noWrite(p);
+ });
+ await test('Cadência local atrás do histórico avança para a fase da nota',async p=>{
+  await p.locator('.sr-cad').filter({hasText:'NOVO 2/6'}).waitFor();
+  await notaRetomada(p,4,1);
+  await p.locator('.sr-cad').filter({hasText:'NOVO 5/6'}).waitFor({timeout:8000});
+  assert.match(await p.innerText('.sr-cad'),/Fase atualizada pelo histórico do CRM: Retomada 4\/6/);
+  const cad=await p.evaluate(()=>JSON.parse(localStorage['sphubs-cadencia-v085'])['1']['22']);
+  assert.equal(cad.n,4);assert.equal(cad.st,'ativa');await noWrite(p);
+ },'1',['22','11'],()=>{
+  const k=n=>{const d=new Date();d.setDate(d.getDate()-n);return d.toLocaleDateString('sv-SE');};
+  localStorage['sphubs-cadencia-v085']=JSON.stringify({'1':{'22':{c:'novo',n:1,start:k(8),next:k(0),st:'ativa',hist:[k(8)],set:k(8)}}});
+ });
+ await test('Nota antiga de outra rodada não mexe na cadência nem reabre card encerrado',async p=>{
+  await p.locator('.sr-cad').filter({hasText:'Respondeu na tentativa 2'}).waitFor();
+  await notaRetomada(p,5,6);await p.waitForTimeout(1500);
+  assert.match(await p.innerText('.sr-cad'),/Respondeu na tentativa 2/);
+  const cad=await p.evaluate(()=>JSON.parse(localStorage['sphubs-cadencia-v085'])['1']['22']);
+  assert.equal(cad.st,'respondeu');await noWrite(p);
+ },'1',['22','11'],()=>{
+  const k=n=>{const d=new Date();d.setDate(d.getDate()-n);return d.toLocaleDateString('sv-SE');};
+  localStorage['sphubs-cadencia-v085']=JSON.stringify({'1':{'22':{c:'novo',n:2,start:k(10),next:k(2),st:'respondeu',fim:k(2),resp:2,hist:[],set:k(10)}}});
  });
  await test('Resultados mostram taxa por tentativa, perdidos e resumo no Meu dia',async p=>{
   const panel=p.locator('#sphubs-carteira-v02');
