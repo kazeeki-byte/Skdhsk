@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         SPHubs - Gerenciador de Carteira
 // @namespace    caio-sp-segmed
-// @version      0.8.11.2
+// @version      0.8.12.0
 // @description  Atendimento por card com cadência de retomadas, retomada de marcados, preservação do retorno, rascunhos e conferência financeira
 // @match        https://app.crmsphubs.com.br/admin/*
 // @run-at       document-idle
@@ -12,6 +12,7 @@
 // ==/UserScript==
 (() => {
 'use strict';
+// 0.8.12.0: Cadência reconhecida pelo histórico do CRM. Card sem cadência neste navegador e com a nota "Retomada N/M" no histórico entra na tentativa da nota (data tirada da nota); cadência local atrás da nota avança sozinha. Nota antiga (antes do último registro local ou do encerramento) é ignorada. Só grava no navegador.
 // 0.8.11.2: Incluir na cadência num card com compromisso conclui o compromisso atual e registra o novo (nota da cadência + compromisso da próxima tentativa), em vez de só mudar o prazo.
 // 0.8.11.0: Agendar e reagendar num botão só: incluir, adiar, mover e retomar leem o card e decidem (sem compromisso → cria com nota; uma atividade → reagenda; várias → reagenda a próxima ação do cabeçalho). Na inclusão, a data da última tentativa vem com hoje quando o histórico não traz outra. Notas e reagendamentos da cadência levam a etapa atual e a próxima ("Próxima: tentativa N/M · canal · objetivo").
 // 0.8.10.0: Meus sem compromisso → agenda (Carteira e Agenda): junta seus cards sem compromisso do Kanban carregado na fila de compromissos, até 50. Os reconhecidos só pela tag Caio passam antes pela Leitura, que abre o card sem gravar. Prévia, conferência e aprovação continuam iguais.
@@ -621,7 +622,7 @@ const el=(tag,text,parent,cls)=>{const e=document.createElement(tag);if(text!==u
 let rescheduleActive=false;
 const root=el('div',undefined,document.body);root.id='sphubs-carteira-v02';root.style.cssText='position:fixed;right:12px;bottom:12px;z-index:2147483600;font:13px/1.4 Arial,sans-serif;color:#e5edf7';
 const sh=root.attachShadow({mode:'open'});el('style',`*{box-sizing:border-box}button,input,select,textarea{font:inherit;color:#e5edf7;background:#19283b;border:1px solid #52627b;border-radius:6px;padding:7px}button{cursor:pointer;background:#304760}button:hover{background:#405c78}button:disabled{opacity:.45;cursor:default}h3,h4,p{margin:0}label{display:block;font-size:12px;color:#bacce2}input,select,textarea{width:100%;min-width:0}input[type=checkbox]{width:auto}textarea{resize:vertical} [hidden]{display:none!important}.panel{background:#142132;border:1px solid #52627b;border-radius:10px;padding:12px;width:min(490px,calc(100vw - 24px));max-height:85vh;max-height:min(85dvh,calc(100dvh - 24px));display:flex;flex-direction:column;overflow:hidden;box-shadow:0 6px 25px #0007}.row{display:flex;gap:6px;align-items:center;flex-wrap:wrap}.row>*{flex:1;min-width:0}.muted{color:#b7c7db;font-size:12px}.section{border:1px solid #40516a;border-radius:7px;padding:9px;display:grid;gap:7px}table{width:100%;border-collapse:collapse;font-size:12px}td,th{padding:5px;text-align:left;border-bottom:1px solid #40516a;overflow-wrap:anywhere}th{position:sticky;top:0;background:#22354c}td button{padding:4px 6px} .warn{color:#fcd28a} .good{color:#a7e7b7}`,sh);
-const panel=el('section',undefined,sh,'panel'),head=el('div',undefined,panel,'row');el('h3','SPHubs v0.8.11.2',head);head.style.flexShrink='0';const side=el('button','Mover',head);side.type='button';side.style.flex='0 0 auto';side.title='Mover painel para o outro lado';side.onclick=()=>{const left=root.style.left==='12px';root.style.left=left?'auto':'12px';root.style.right=left?'12px':'auto';};const toggle=el('button','Abrir',head);toggle.type='button';toggle.style.flex='0 0 auto';
+const panel=el('section',undefined,sh,'panel'),head=el('div',undefined,panel,'row');el('h3','SPHubs v0.8.12.0',head);head.style.flexShrink='0';const side=el('button','Mover',head);side.type='button';side.style.flex='0 0 auto';side.title='Mover painel para o outro lado';side.onclick=()=>{const left=root.style.left==='12px';root.style.left=left?'auto':'12px';root.style.right=left?'12px':'auto';};const toggle=el('button','Abrir',head);toggle.type='button';toggle.style.flex='0 0 auto';
 healthBanner=el('div','',panel,'warn');panel.insertBefore(healthBanner,head.nextSibling);
 healthBanner.style.cssText='padding:6px 10px;background:#fff1cc;color:#603900;font-size:12px';
 showHealth(storageFault);
@@ -1438,7 +1439,7 @@ function exportReport(){
  }
  for(const l of recentRuns(p))include(l,l.source==='agenda'?'agenda':'san');
  include(currentSanLog(),'san');include(journal,'agenda');
- const data={format:'sphubs-diagnostico',version:'0.8.11.2',pipelineId:p,generatedAt:new Date().toISOString(),
+ const data={format:'sphubs-diagnostico',version:'0.8.12.0',pipelineId:p,generatedAt:new Date().toISOString(),
   traffic:traffic.snapshot(),health:{jquery:typeof window.jQuery==='function',webLocks:!!navigator.locks?.request,board:!!one('#crm360-kanban-board'),storageFault:!!storageFault},
   silentMode:{enabled:silentModule.enabled,manualCloseRequests:silentModule.clicks-silentModule.snoozes,manualSnoozeRequests:silentModule.snoozes,...silentModule.metrics}};
  if(pid===p&&rows.length){
@@ -1462,7 +1463,7 @@ function exportReport(){
  const captures=diagRecords.filter(c=>c.pipelineId===p);
  if(captures.length)data.captures=captures.map(c=>({...safeFields(c,'kind at drawerOpen ownerCategory'),controls:c.controls,menus:c.menus}));
  const url=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}));
- const a=el('a',undefined,document.body);a.href=url;a.download='SPHubs_DIAGNOSTICO_v0.8.11.2_funil_'+p+'.json';
+ const a=el('a',undefined,document.body);a.href=url;a.download='SPHubs_DIAGNOSTICO_v0.8.12.0_funil_'+p+'.json';
  a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
  say('Diagnóstico único do funil baixado. Não inclui nomes, mensagens ou IDs reais.');
 }
@@ -4542,14 +4543,36 @@ function cadAdvance(p,k,cad,date){
 }
 function cadDefer(p,k,date){const s=cadGet(p,k);if(!s||s.st!=='ativa')return false;return cadPut(p,k,{...s,next:date});}
 // Lê no histórico visível do card a última "Retomada N/M · cadência" registrada (vale entre computadores).
+// 0.8.12.0: guarda também o dia da nota; vale a nota mais recente (no mesmo dia, a de maior N).
+function cadHistDay(text){const m=/(\d{2})\/(\d{2})\/(\d{4})\s+(?:às\s+)?\d{2}:\d{2}/.exec(text||'');if(m){const d=m[3]+'-'+m[2]+'-'+m[1];if(validDay(d))return d;}return cadDayFrom(text);}
 function cadFromHistory(d){
- let best=null;const names=Object.entries(cadCfg());
+ let best=null;const names=Object.entries(cadCfg()),today=followDate(0);
  for(const li of all('li.crm360-occ-timeline-item.crm360-history-card',d)){
-  const m=/Retomada (\d{1,2})\/(\d{1,2}) · ([^·\n]+?) ·/.exec(li.textContent||'');if(!m)continue;
-  const hit=names.find(([,P])=>P.nome===m[3].trim());if(!hit||+m[2]!==hit[1].passos.length)continue;
-  if(!best||+m[1]>best.n)best={c:hit[0],n:+m[1]};
+  const text=li.innerText||li.textContent||'',m=/Retomada (\d{1,2})\/(\d{1,2}) · ([^·\n]+?) ·/.exec(text);if(!m)continue;
+  const hit=names.find(([,P])=>P.nome===m[3].trim());if(!hit||+m[2]!==hit[1].passos.length||+m[1]<1||+m[1]>+m[2])continue;
+  let day=cadHistDay(text);if(day>today)day='';
+  const x={c:hit[0],n:+m[1],day};
+  if(!best||(x.day&&best.day?x.day>best.day||x.day===best.day&&x.n>best.n:x.day?!best.day||x.n>=best.n:!best.day&&x.n>best.n))best=x;
  }
  return best;
+}
+// 0.8.12.0: o histórico do CRM manda quando está à frente deste navegador. Card sem registro local (ou encerrado antes da nota) entra
+// na cadência na tentativa da nota; card em cadência atrás da nota avança. A data vem da nota; a próxima, do compromisso agendado no CRM
+// quando ele existe depois da nota. Só grava no navegador; nada muda no CRM.
+const cadHistSeen=new Map();
+function cadAdoptHistory(p,k,hist,slot){
+ if(!hist||!validDay(hist.day||''))return '';
+ const s=cadGet(p,k),P=cadCfg()[hist.c];if(!P)return '';
+ if(s&&s.st==='ativa'&&(s.c!==hist.c||hist.n<=s.n||hist.day<(s.hist.at(-1)||s.set||s.start)))return '';
+ if(s&&s.st!=='ativa'&&!(hist.day>(s.fim||'')))return '';
+ const inc=cadInclusion(hist.c,hist.n,hist.day);if(!inc)return '';
+ const sd=validDay(String(slot||'').slice(0,10))?String(slot).slice(0,10):'',next=sd&&sd>hist.day?sd:inc.next;
+ const active=s&&s.st==='ativa';
+ if(active)cadPut(p,k,{...s,n:inc.n,start:inc.start,next,hist:[...s.hist,hist.day].slice(-12)});
+ else cadPut(p,k,{c:inc.c,n:inc.n,start:inc.start,next,st:'ativa',fim:'',resp:null,hist:[hist.day],set:followDate(0)});
+ const how=active?'Fase atualizada pelo histórico do CRM':'Reconhecido pelo histórico do CRM';
+ cadHistSeen.set(p+':'+k,how+': Retomada '+hist.n+'/'+P.passos.length+' em '+dm(hist.day)+'.');
+ return how;
 }
 function cadDefault(p,d){if(p==='2')return 'renovacao';return /novo lead/.test(fold(stageOf(d)||''))?'novo':'proposta';}
 // Prévia da tentativa: devolve nota, canal e data, ou motivo de bloqueio.
@@ -4600,8 +4623,10 @@ function cadInclusion(c,n,last){
 function cadSync(ctx,h){
  const {d,r,p}=ctx;if(!DEFAULTS[p])return;
  let box=h.querySelector(':scope > .sr-cad');
- const s=cadGet(p,r.id),today=followDate(0),hist=cadFromHistory(d),slot=currentSlot(d);
+ const today=followDate(0),hist=cadFromHistory(d),slot=currentSlot(d);
  const running=cardMoving||resultRunning||scanning||busy||followRunning||quickRunning,blocked=cardBlocked(p,r.id);
+ if(!running&&!blocked&&!resultPending)try{cadAdoptHistory(p,r.id,hist,slot);}catch(e){console.warn('SPHubs cadência pelo histórico',e);}
+ const s=cadGet(p,r.id);
  const sig=[cadSig(s),today,hist?hist.c+hist.n:'',slot,running,blocked,!!resultPending,JSON.stringify(cadCfg())].join('#');
  if(box&&box.dataset.sig===sig)return;
  const keepOpen=box?.dataset.open==='1';
@@ -4661,6 +4686,7 @@ function cadSync(ctx,h){
  const steps=el('span',undefined,head,'sr-cad-steps');
  el('span',state.text,head,'sr-cad-when').dataset.kind=state.kind;
  if(done)el('span','· tentativas concluídas',head,'sr-cad-sub');
+ {const seen=cadHistSeen.get(p+':'+r.id);if(seen)el('span',seen,head,'sr-cad-hint sr-cad-hist');}
  if(hist&&hist.c===s.c&&hist.n>s.n){
   const w=el('span','O histórico do CRM já tem a Retomada '+hist.n+'/'+total+'.',head,'sr-cad-hint');
   mk('Alinhar','sr-cad-align',head).onclick=act(()=>{const x=cadGet(p,r.id);if(!x||cadSig(x)!==cadSig(s))throw Error('Cadência mudou; confira.');cadPut(p,r.id,{...x,n:hist.n,next:hist.n>=total?cadStepDate(x.c,x.start,total):today});});
