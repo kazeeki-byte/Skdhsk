@@ -97,7 +97,7 @@ function montarCentral(){
  function render(id){
   drawer.html(`<div class="crm360-opportunity-center">
    <header class="crm360-center-header">
-    <div>Responsável pela oportunidade: Caio Nunes Amelotti</div>
+    ${window.resumoOculto?'<div id="crm360-occ-header-summary" class="crm360-center-header-main crm360-fix04-rev02-summary-hidden" hidden><div class="crm360-center-owner-row"><span class="crm360-center-avatar" aria-hidden="true">CA</span><span><strong>Responsável pela oportunidade:</strong> Caio Nunes  Amelotti</span></div></div>':'<div>Responsável pela oportunidade: Caio Nunes Amelotti</div>'}
     <button data-status="open" class="crm360-center-status-btn is-active">Em andamento</button>
     <button data-id="${id}" class="crm360-occ-mark-lost">Perdido</button>
     <button data-id="${id}" class="crm360-occ-mark-won">Ganho</button>
