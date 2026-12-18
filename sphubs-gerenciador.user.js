@@ -13,6 +13,7 @@
 (() => {
 'use strict';
 // 0.8.13.0: Card como antes. Ao abrir um card, os painéis novos do CRM (Atendimento WhatsApp e Assistente Comercial) são recolhidos com os botões do próprio CRM. Abrir um deles manualmente vale até trocar de card. Nada é gravado.
+// 0.8.12.1: tag desativada no CRM ("Thiago (Tag inativa)") continua reconhecida pelo ID ao assumir card e corrigir tag.
 // 0.8.12.0: Cadência reconhecida pelo histórico do CRM. Card sem cadência neste navegador e com a nota "Retomada N/M" no histórico entra na tentativa da nota (data tirada da nota); cadência local atrás da nota avança sozinha. Nota antiga (antes do último registro local ou do encerramento) é ignorada. Só grava no navegador.
 // 0.8.11.2: Incluir na cadência num card com compromisso conclui o compromisso atual e registra o novo (nota da cadência + compromisso da próxima tentativa), em vez de só mudar o prazo.
 // 0.8.11.0: Agendar e reagendar num botão só: incluir, adiar, mover e retomar leem o card e decidem (sem compromisso → cria com nota; uma atividade → reagenda; várias → reagenda a próxima ação do cabeçalho). Na inclusão, a data da última tentativa vem com hoje quando o histórico não traz outra. Notas e reagendamentos da cadência levam a etapa atual e a próxima ("Próxima: tentativa N/M · canal · objetivo").
@@ -1698,7 +1699,9 @@ function sanReportName(i,p){return norm(i.name)|| (activePipeline()===p?norm(liv
 function sanOpenReport(i,p){ensureBoardIdle();checkAlert();if(activePipeline()!==p)throw Error('Abra o funil do relatório ('+(p==='1'?'Comercial':'Renovações')+').');const a=liveCard({id:i.id});if(!a)throw Error('Card não carregado ou filtrado. Remova filtros e use Carregar carteira completa.');if(!a.isConnected||drawer()||liveCard({id:i.id})!==a)throw Error('Card mudou; tente novamente.');a.click();say('Aberto para conferência manual: '+(sanReportName(i,p)||'#'+i.id)+'. Nenhuma gravação.');}
 function sanRenderResults(){sanResult.replaceChildren();const log=sanLog;if(!log?.items?.length)return;const counts=log.items.reduce((a,i)=>{a[i.status]=(a[i.status]||0)+1;return a;},{});el('p',`${log.items.length} cards · ${counts.done||0} concluídos · ${(counts.uncertain||0)+(counts.writing||0)+(counts.partial||0)} incertos · ${counts.pending||0} não iniciados · ${log.items.filter(i=>i.agendaReview).length} agendas a conferir`,sanResult,'muted');const labels={done:'Concluído',uncertain:'Conferência necessária',writing:'Gravação incerta',partial:'Parcial',pending:'Não iniciado',skipped:'Ignorado',manual_review:'Conferido manualmente',already_done:'Já estava no prazo (nada enviado)'};for(const i of log.items){const card=el('div',undefined,sanResult,'sanItem');el('strong',(sanReportName(i,log.pipeline)||'Nome não carregado')+' #'+i.id,card);el('p',`${labels[i.status]||i.status} · ${i.completed||0}/${i.total} operações`,card,i.status==='done'?'good':'muted');if(i.error)el('p',i.error,card,'warn');if(i.agendaReview)el('p','Agenda a conferir: '+i.agendaReview.reason+' Horário visível: '+i.agendaReview.after+'.',card,'warn');for(const st of i.steps||[]){if(st.writeConfirmed&&st.verifiedAfter&&!st.agendaOutcome)el('p','Gravação confirmada; agenda antes: '+(st.verifiedBefore?.slot||'não visível')+' → depois: '+(st.verifiedAfter.slot||'não visível')+'. Não repetir a alteração sem revisar.',card,'warn');}if(i.steps?.some(x=>x.visibilityChanged))el('p','Horário passou a ser exibido/ocultado; evidência pendente coincidente no histórico.',card,'muted');btn(card,'Abrir card #'+i.id,()=>sanOpenReport(i,log.pipeline));}}
 function sanSelect(d,selector){const s=one(selector,d);if(!s||s.tagName!=='SELECT')throw Error('Controle não identificado de modo único: '+selector);return s;}
-function sanOption(s,k,label){const opts=[...s.options].filter(o=>o.value===k&&!o.disabled);return opts.length===1&&(!label||fold(opts[0].textContent)===fold(label));}
+// 0.8.12.1: o CRM marca tags desativadas como "Nome (Tag inativa)" (ex.: Thiago). O ID continua o mesmo; aceitar só esse sufixo exato.
+function sanTagLabel(text,label){const t=fold(text),l=fold(label);return t===l||t===l+' (tag inativa)';}
+function sanOption(s,k,label){const opts=[...s.options].filter(o=>o.value===k&&!o.disabled);return opts.length===1&&(!label||sanTagLabel(opts[0].textContent,label));}
 // A hidden header is not proof of no pending activity. Read only explicit pending history labels/dates.
 // Read interaction evidence without depending on the title being the first rendered line.
 function sanInteractionEvidence(text,key=''){
@@ -1787,7 +1790,7 @@ function sanTagCandidates(list,label,selected){
  const opts=all('a[role="option"],button[role="option"],[role="option"]',list).filter(e=>{
   if(!sanWritable(e)||e.closest('[role="listbox"]')!==list)return false;
   const texts=all('.text',e);const name=texts.length===1?texts[0].textContent:e.textContent;
-  return fold(name)===fold(label)&&e.getAttribute('aria-selected')===String(selected);
+  return sanTagLabel(name,label)&&e.getAttribute('aria-selected')===String(selected);
  });
  return opts;
 }
