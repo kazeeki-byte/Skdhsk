@@ -1676,6 +1676,22 @@ async function run(browser){
   await status(p,/Pendência deste card/i,65000);
   assert.deepEqual(await p.evaluate(()=>[abertos,gravados.length,localStorage['sphubs-resultados-v070']||null]),[['22'],1,null]);
  });
+ // 0.8.13.0: painéis novos do CRM começam recolhidos ao abrir o card; abrir um deles à mão vale até trocar de card.
+ const paineis=p=>p.evaluate(()=>({wa:document.querySelector('#crm360-zpro-att-root').classList.contains('is-open'),ia:document.querySelector('#crm360-occ-assist-toggle').getAttribute('aria-expanded'),cliques:paineisCliques}));
+ await test('Ao abrir o card, WhatsApp e Assistente Comercial ficam recolhidos',async p=>{
+  await p.waitForFunction(()=>!document.querySelector('#crm360-zpro-att-root.is-open')&&document.querySelector('#crm360-occ-assist-toggle[aria-expanded=false]'));
+  // O CRM reabre o WhatsApp ao terminar de conectar: o Gerenciador recolhe de novo.
+  await p.waitForFunction(()=>paineisCliques.filter(c=>c==='wa-recolher').length===2,null,{timeout:4000});await p.waitForTimeout(800);
+  assert.deepEqual(await paineis(p),{wa:false,ia:'false',cliques:['wa-recolher','ia-recolher','wa-recolher']});
+  await noWrite(p);
+ },'1',undefined,()=>{window.paineisNovos=true;window.waReabre=1500;});
+ await test('Abrir WhatsApp ou Assistente à mão não é recolhido de novo',async p=>{
+  await p.waitForFunction(()=>!document.querySelector('#crm360-zpro-att-root.is-open')&&document.querySelector('#crm360-occ-assist-toggle[aria-expanded=false]'));
+  await p.click('[data-crm360-zpro-attend]');await p.click('#crm360-occ-assist-toggle');
+  await p.waitForTimeout(2200);
+  assert.deepEqual(await paineis(p),{wa:true,ia:'true',cliques:['wa-recolher','ia-recolher','wa-abrir','ia-abrir']});
+  await noWrite(p);
+ },'1',undefined,()=>{window.paineisNovos=true;});
 }
 (async()=>{
  const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||undefined});
