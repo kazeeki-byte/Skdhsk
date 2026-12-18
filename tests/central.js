@@ -63,6 +63,11 @@ function montarCentral(){
  const board=$('<div id="crm360-kanban-board">').appendTo('body');
  const overlay=$('<div id="crm360-opp-center-overlay" style="display:none;width:520px"><div class="crm360-occ-drawer" role="dialog" aria-modal="true"><div id="crm360-opp-center-content"></div></div></div>').appendTo('body');
  const drawer=overlay.find('#crm360-opp-center-content');
+ window.paineisCliques=[];
+ function abrirWa(){$('#crm360-zpro-att-root').addClass('is-open');$('#crm360-occ-workspace').addClass('is-wa-open').removeClass('is-wa-collapsed');}
+ $(document).on('click','[data-zpro-collapse]',()=>{paineisCliques.push('wa-recolher');$('#crm360-zpro-att-root').removeClass('is-open');$('#crm360-occ-workspace').removeClass('is-wa-open').addClass('is-wa-collapsed');});
+ $(document).on('click','[data-crm360-zpro-attend]',()=>{paineisCliques.push('wa-abrir');abrirWa();});
+ $(document).on('click','#crm360-occ-assist-toggle',function(){const open=this.getAttribute('aria-expanded')==='true';paineisCliques.push(open?'ia-recolher':'ia-abrir');this.setAttribute('aria-expanded',open?'false':'true');$('#crm360-occ-workspace').toggleClass('is-assist-collapsed',open);});
  window.Crm360Occ={
   oppId:()=>state.oppId,hasUnsavedChanges:()=>!!state.dirty,isEditFormDirty:()=>false,
   isInlineValueDirty:()=>false,captureInteractionFormSnapshot:()=>baseline,
@@ -107,7 +112,15 @@ function montarCentral(){
     <input style="display:none" id="crm360-occ-next-time" type="time">
     <button type="button" class="crm360-occ-save-btn">Registrar nota</button>
    </form>
-   <div id="crm360-occ-next-wrap">Sem próxima atividade</div><ol></ol></div>`);
+   <div id="crm360-occ-next-wrap">Sem próxima atividade</div><ol></ol></div>`+(window.paineisNovos?`
+   <button type="button" class="crm360-zpro-header-wa-btn" data-crm360-zpro-attend>Atender pelo WhatsApp</button>
+   <div id="crm360-occ-workspace" class="crm360-occ-workspace is-wa-open">
+    <aside id="crm360-occ-col-wa"><div id="crm360-zpro-att-root" class="crm360-zpro-att-root crm360-zpro-att-root--lateral is-open">
+     <button type="button" class="btn-tool" data-zpro-expand title="Expandir">Expandir</button><button type="button" class="btn-tool" data-zpro-collapse title="Recolher">Recolher</button></div></aside>
+    <aside id="crm360-occ-col-assist"><button type="button" class="crm360-occ-assist-toggle" id="crm360-occ-assist-toggle" aria-expanded="true">‹</button></aside>
+   </div>`:''));
+   // 0.8.13.0: painéis novos do CRM (WhatsApp lateral e Assistente Comercial). O WhatsApp reabre sozinho ao "conectar".
+   if(window.paineisNovos&&window.waReabre)setTimeout(()=>{if(state.oppId===id)abrirWa();},window.waReabre);
   $('.crm360-occ-close').on('click',()=>{overlay.hide();drawer.empty();state.open=false;state.oppId='';});
   const channels={note:'Nota',call:'Ligação',whatsapp:'WhatsApp',proposal:'Proposta'};
   const save=$('.crm360-occ-save-btn');
