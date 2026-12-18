@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         SPHubs - Gerenciador de Carteira
 // @namespace    caio-sp-segmed
-// @version      0.8.13.1
+// @version      0.8.13.2
 // @description  Atendimento por card com cadência de retomadas, retomada de marcados, preservação do retorno, rascunhos e conferência financeira
 // @match        https://app.crmsphubs.com.br/admin/*
 // @run-at       document-idle
@@ -12,6 +12,7 @@
 // ==/UserScript==
 (() => {
 'use strict';
+// 0.8.13.2: Responsável reconhecido com o resumo do cabeçalho oculto. O CRM passou a esconder a linha "Responsável pela oportunidade" do cabeçalho do card; o Gerenciador lê essa linha mesmo oculta, e o registro, o Assumir card e a leitura voltam a funcionar.
 // 0.8.13.1: Painéis continuam recolhidos depois de registrar uma atividade: cada redesenho do card recolhe de novo e, se o WhatsApp ficar travado pela metade, faz o mesmo reset de Atender pelo WhatsApp e recolhe.
 // 0.8.13.0: Card como antes. Ao abrir um card, os painéis novos do CRM (Atendimento WhatsApp e Assistente Comercial) são recolhidos com os botões do próprio CRM. Abrir um deles manualmente vale até trocar de card. Nada é gravado.
 // 0.8.12.1: tag desativada no CRM ("Thiago (Tag inativa)") continua reconhecida pelo ID ao assumir card e corrigir tag.
@@ -625,7 +626,7 @@ const el=(tag,text,parent,cls)=>{const e=document.createElement(tag);if(text!==u
 let rescheduleActive=false;
 const root=el('div',undefined,document.body);root.id='sphubs-carteira-v02';root.style.cssText='position:fixed;right:12px;bottom:12px;z-index:2147483600;font:13px/1.4 Arial,sans-serif;color:#e5edf7';
 const sh=root.attachShadow({mode:'open'});el('style',`*{box-sizing:border-box}button,input,select,textarea{font:inherit;color:#e5edf7;background:#19283b;border:1px solid #52627b;border-radius:6px;padding:7px}button{cursor:pointer;background:#304760}button:hover{background:#405c78}button:disabled{opacity:.45;cursor:default}h3,h4,p{margin:0}label{display:block;font-size:12px;color:#bacce2}input,select,textarea{width:100%;min-width:0}input[type=checkbox]{width:auto}textarea{resize:vertical} [hidden]{display:none!important}.panel{background:#142132;border:1px solid #52627b;border-radius:10px;padding:12px;width:min(490px,calc(100vw - 24px));max-height:85vh;max-height:min(85dvh,calc(100dvh - 24px));display:flex;flex-direction:column;overflow:hidden;box-shadow:0 6px 25px #0007}.row{display:flex;gap:6px;align-items:center;flex-wrap:wrap}.row>*{flex:1;min-width:0}.muted{color:#b7c7db;font-size:12px}.section{border:1px solid #40516a;border-radius:7px;padding:9px;display:grid;gap:7px}table{width:100%;border-collapse:collapse;font-size:12px}td,th{padding:5px;text-align:left;border-bottom:1px solid #40516a;overflow-wrap:anywhere}th{position:sticky;top:0;background:#22354c}td button{padding:4px 6px} .warn{color:#fcd28a} .good{color:#a7e7b7}`,sh);
-const panel=el('section',undefined,sh,'panel'),head=el('div',undefined,panel,'row');el('h3','SPHubs v0.8.13.1',head);head.style.flexShrink='0';const side=el('button','Mover',head);side.type='button';side.style.flex='0 0 auto';side.title='Mover painel para o outro lado';side.onclick=()=>{const left=root.style.left==='12px';root.style.left=left?'auto':'12px';root.style.right=left?'12px':'auto';};const toggle=el('button','Abrir',head);toggle.type='button';toggle.style.flex='0 0 auto';
+const panel=el('section',undefined,sh,'panel'),head=el('div',undefined,panel,'row');el('h3','SPHubs v0.8.13.2',head);head.style.flexShrink='0';const side=el('button','Mover',head);side.type='button';side.style.flex='0 0 auto';side.title='Mover painel para o outro lado';side.onclick=()=>{const left=root.style.left==='12px';root.style.left=left?'auto':'12px';root.style.right=left?'12px':'auto';};const toggle=el('button','Abrir',head);toggle.type='button';toggle.style.flex='0 0 auto';
 healthBanner=el('div','',panel,'warn');panel.insertBefore(healthBanner,head.nextSibling);
 healthBanner.style.cssText='padding:6px 10px;background:#fff1cc;color:#603900;font-size:12px';
 showHealth(storageFault);
@@ -699,7 +700,10 @@ function saveReview(){const r=getChosen(),x=formReview();for(const k of ['days',
 function liveCard(r){const board=one('#crm360-kanban-board');if(!board)return null;const a=all('a.crm360-card-title.crm360-kanban-card-title',board).filter(x=>id(x.getAttribute('data-crm360-open-opportunity'))===r.id||id(x.closest('.crm360-card')?.getAttribute('data-opportunity-id'))===r.id||all('.crm360-card-task-signal',x.closest('.crm360-card')||x).some(y=>id(y.getAttribute('data-opportunity-id'))===r.id));return a.length===1&&visible(a[0])?a[0]:null;}
 function drawer(){const d=one('#crm360-opp-center-overlay .crm360-occ-drawer');return visible(d)?d:null;}
 function verifyDrawer(r){const d=drawer();if(!d)throw Error('Abra o card selecionado no CRM.');const ids=[...new Set(all('.crm360-occ-mark-lost[data-id],.crm360-occ-mark-won[data-id]',d).map(x=>id(x.getAttribute('data-id'))).filter(Boolean))];if(ids.length!==1||ids[0]!==r.id)throw Error('Card aberto não corresponde ao ID selecionado.');return d;}
-function ownerOf(d){const h=one('header.crm360-center-header',d);return h?parseOwner(h.innerText):'unknown';}
+// 0.8.13.2: o CRM passou a esconder o resumo do cabeçalho (#crm360-occ-header-summary oculto). O responsável continua no HTML;
+// quando ele não aparece no texto visível, lê só a linha "Responsável pela oportunidade" desse resumo.
+function headerText(h){if(!h)return '';const t=h.innerText||'';if(/respons[aá]vel pela oportunidade/i.test(t))return t;const rows=all('.crm360-center-owner-row',h).map(r=>norm((r.querySelector('strong')?.parentElement||r).textContent)).filter(x=>/^Respons[aá]vel pela oportunidade\s*:/i.test(x));return rows.length?t+'\n'+rows.join('\n'):t;}
+function ownerOf(d){const h=one('header.crm360-center-header',d);return h?parseOwner(headerText(h)):'unknown';}
 function stageOf(d){const n=one('#crm360-stage-pipeline .crm360-stage-node.is-current',d);return n?norm(n.getAttribute('data-stage-name')||n.innerText):'';}
 function readInfo(r){if(!scanning)checkAlert();const d=verifyDrawer(r);const own=ownerOf(d),stage=stageOf(d);const items=all('li.crm360-occ-timeline-item.crm360-history-card',d).filter(visible);const hist=summarizeHistory(items.map(x=>x.innerText));const obs={owner:own,stage,history:hist,readAt:Date.now()};observations.set(reviewKey(r),obs);persistObservations();const prev=review(r);reviews[reviewKey(r)]={...prev,owner:own,advanced:advancedStage(stage)?'yes':prev.advanced};persist();return obs;}
 function showObservation(r){const o=observations.get(reviewKey(r));historyInfo.textContent=o?`Leitura do card: responsável ${o.owner==='mine'?'Caio':o.owner==='other'?'outro':o.owner==='unassigned'?'sem responsável':'não identificado'}; etapa ${o.stage||'não identificada'}. Histórico visível (parcial): ${o.history.notes} notas, ${o.history.scheduled} atividades agendadas, ${o.history.other} outros registros. Não equivale a tentativas reais.`:'Ainda não houve leitura automática deste card.';}
@@ -808,7 +812,7 @@ function readyCard(r){
  if(ids.length!==1||busyInside(d))return null;
  const h=one('header.crm360-center-header',d),f=one('#crm360-occ-timeline-filter',d),t=one('#crm360-history-tab-all',d),bo=one('#crm360-occ-body',d),close=one('header .crm360-occ-close[data-crm360-close-opportunity-center]',d);
  if(!visible(h)||!visible(f)||!visible(t)||!visible(bo)||!visible(close)||close.disabled||!stageOf(d)||!f.options.length)return null;
- if(!/respons[aá]vel pela oportunidade/i.test(h.innerText))return null;
+ if(!/respons[aá]vel pela oportunidade/i.test(headerText(h)))return null;
  // Estado estrutural + histórico visível estável; não é prova de carregamento integral do histórico.
  const texts=all('li.crm360-occ-timeline-item.crm360-history-card',d).filter(visible).map(x=>x.textContent); // 0.6.9.4.0: textContent não força recálculo de layout
  const label=f.selectedOptions[0]?.textContent||'';
@@ -1442,7 +1446,7 @@ function exportReport(){
  }
  for(const l of recentRuns(p))include(l,l.source==='agenda'?'agenda':'san');
  include(currentSanLog(),'san');include(journal,'agenda');
- const data={format:'sphubs-diagnostico',version:'0.8.13.1',pipelineId:p,generatedAt:new Date().toISOString(),
+ const data={format:'sphubs-diagnostico',version:'0.8.13.2',pipelineId:p,generatedAt:new Date().toISOString(),
   traffic:traffic.snapshot(),health:{jquery:typeof window.jQuery==='function',webLocks:!!navigator.locks?.request,board:!!one('#crm360-kanban-board'),storageFault:!!storageFault},
   silentMode:{enabled:silentModule.enabled,manualCloseRequests:silentModule.clicks-silentModule.snoozes,manualSnoozeRequests:silentModule.snoozes,...silentModule.metrics}};
  if(pid===p&&rows.length){
@@ -1466,7 +1470,7 @@ function exportReport(){
  const captures=diagRecords.filter(c=>c.pipelineId===p);
  if(captures.length)data.captures=captures.map(c=>({...safeFields(c,'kind at drawerOpen ownerCategory'),controls:c.controls,menus:c.menus}));
  const url=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}));
- const a=el('a',undefined,document.body);a.href=url;a.download='SPHubs_DIAGNOSTICO_v0.8.13.1_funil_'+p+'.json';
+ const a=el('a',undefined,document.body);a.href=url;a.download='SPHubs_DIAGNOSTICO_v0.8.13.2_funil_'+p+'.json';
  a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
  say('Diagnóstico único do funil baixado. Não inclui nomes, mensagens ou IDs reais.');
 }
@@ -1757,7 +1761,7 @@ function sanRecordVerified(item,record,before,after,kind){
  if(record.agendaOutcome==='diverged'&&kind==='owner'&&quickRunning)item.agendaReview={reason:'A agenda visível mudou depois de trocar o responsável. O script não alterou nenhuma atividade.',before:before.slot,after:after.slot||'sem horário',state:after.state,ownerChange:true};
  if(record.agendaOutcome==='review_required')item.agendaReview={reason:'Horário anterior não identificado; compromisso vencido passou a aparecer após assumir. Data original não comprovada. Nenhuma atividade alterada pelo script.',before:before.slot,after:after.slot,state:after.state};
 }
-function sanSnapshot(r){const d=verifyDrawer(r);if(!isOpenOpportunity(d)||!noDraft(d)||hasOtherModal()||busyInside(d))throw Error('Card fechado, ocupado ou com rascunho.');const os=sanSelect(d,'#crm360-occ-edit-form select[name="owner_id"]'),ts=sanSelect(d,'#crm360-occ-tag-select'),ss=sanSelect(d,'select.crm360-occ-stage-select');const owner=os.value,stage=ss.value;const h=one('header.crm360-center-header',d);const line=String(h?.innerText||'').split(/\r?\n/).map(norm).filter(t=>/^Respons[aá]vel pela oportunidade\s*:/i.test(t));const name=line.length===1?norm(line[0].split(':').slice(1).join(':')):'';const stageName=stageOf(d);if(!SAN_OWNERS[owner]||fold(name)!==fold(SAN_OWNERS[owner])||!sanOption(os,owner,SAN_OWNERS[owner]))throw Error('Responsável não confirmado entre cabeçalho e formulário.');const stageExpected=activePipeline()==='1'?SAN_STAGES[stage]:norm(ss.selectedOptions[0]?.textContent);if(!id(stage)||!stageExpected||fold(stageName)!==fold(stageExpected)||!sanOption(ss,stage,stageExpected))throw Error('Etapa não confirmada entre cabeçalho e lista.');if(!ts.multiple)throw Error('Controle de tags não é multisseleção.');const tags=[...ts.selectedOptions].map(o=>o.value).sort();if(new Set(tags).size!==tags.length||tags.some(k=>!id(k)))throw Error('Tags atuais ambíguas.');return {owner,stage,stageName,tags,slot:currentSlot(d)||'',state:liveState(r),pendingEvidence:sanAgendaEvidence(d,r)};}
+function sanSnapshot(r){const d=verifyDrawer(r);if(!isOpenOpportunity(d)||!noDraft(d)||hasOtherModal()||busyInside(d))throw Error('Card fechado, ocupado ou com rascunho.');const os=sanSelect(d,'#crm360-occ-edit-form select[name="owner_id"]'),ts=sanSelect(d,'#crm360-occ-tag-select'),ss=sanSelect(d,'select.crm360-occ-stage-select');const owner=os.value,stage=ss.value;const h=one('header.crm360-center-header',d);const line=String(headerText(h)).split(/\r?\n/).map(norm).filter(t=>/^Respons[aá]vel pela oportunidade\s*:/i.test(t));const name=line.length===1?norm(line[0].split(':').slice(1).join(':')):'';const stageName=stageOf(d);if(!SAN_OWNERS[owner]||fold(name)!==fold(SAN_OWNERS[owner])||!sanOption(os,owner,SAN_OWNERS[owner]))throw Error('Responsável não confirmado entre cabeçalho e formulário.');const stageExpected=activePipeline()==='1'?SAN_STAGES[stage]:norm(ss.selectedOptions[0]?.textContent);if(!id(stage)||!stageExpected||fold(stageName)!==fold(stageExpected)||!sanOption(ss,stage,stageExpected))throw Error('Etapa não confirmada entre cabeçalho e lista.');if(!ts.multiple)throw Error('Controle de tags não é multisseleção.');const tags=[...ts.selectedOptions].map(o=>o.value).sort();if(new Set(tags).size!==tags.length||tags.some(k=>!id(k)))throw Error('Tags atuais ambíguas.');return {owner,stage,stageName,tags,slot:currentSlot(d)||'',state:liveState(r),pendingEvidence:sanAgendaEvidence(d,r)};}
 function sanEqual(a,b){return !!a&&!!b&&a.owner===b.owner&&a.stage===b.stage&&JSON.stringify(a.tags)===JSON.stringify(b.tags);}
 function sanBuild(before,opt){const target=opt.owner||before.owner;const tags=new Set(before.tags);if(opt.tag){const t=SAN_OWNER_TAG[target];if(!t)throw Error('Tag do responsável final desconhecida.');if(opt.tag==='sync')for(const k of Object.keys(SAN_TAGS))if(k!==t)tags.delete(k);tags.add(t);}if(opt.add&&opt.remove===opt.add)throw Error('A mesma tag foi solicitada para inclusão e remoção.');if(opt.add)tags.add(opt.add);if(opt.remove){if(opt.tag&&opt.remove===SAN_OWNER_TAG[target])throw Error('Remoção conflita com sincronização.');tags.delete(opt.remove);}const targetTags=[...tags].sort();const steps=[];let cur={...before};function push(kind,patch){const after={...cur,...patch};steps.push({kind,before:cur,after});cur=after;}if(before.owner!=='137'&&target==='137')push('owner',{owner:target});const tagDiff=JSON.stringify(cur.tags)!==JSON.stringify(targetTags);const stageDiff=!!opt.stage&&cur.stage!==opt.stage;if((tagDiff||stageDiff)&&cur.owner!=='137')throw Error('Tags/etapa exigem card seu neste piloto. Não assumiremos temporariamente outro card.');if(tagDiff)push('tag',{tags:targetTags});if(stageDiff){const name=sanStageMap()[opt.stage];if(!name)throw Error('Etapa de destino não identificada no funil atual.');push('stage',{stage:opt.stage,stageName:name});}if(cur.owner!==target)push('owner',{owner:target});return steps;}
 function sanGuard(){if(!DEFAULTS[pid]||activePipeline()!==pid)throw Error('Leia o funil atual antes do saneamento.');}

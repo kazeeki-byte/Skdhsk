@@ -333,6 +333,14 @@ async function run(browser){
   assert.equal(d.traffic.holds.length,0);
   assert.deepEqual(await p.evaluate(()=>[gravados.length,gets,reloads]),[1,2,1]);
  });
+ // 0.8.13.2: o CRM esconde o resumo do cabeçalho; o responsável continua sendo reconhecido e o registro segue.
+ await test('Resumo do cabeçalho oculto pelo CRM ainda reconhece o responsável e registra',async p=>{
+  assert.equal(await p.locator('#crm360-occ-header-summary').isVisible(),false);
+  assert.equal(await p.locator('.sphubs-claim-btn').innerText(),'Card já é seu');
+  await p.click('[data-result=sem_resposta]');await p.click('.sr-go');
+  await p.locator('.sr-position').filter({hasText:'2 de 2'}).waitFor({timeout:20000});
+  assert.equal(await p.evaluate(()=>gravados.length),1);
+ },'1',['22','11'],()=>{window.resumoOculto=true;});
  await test('Confirmação recuperada após 502 não repete o atendimento',async p=>{
   await p.evaluate(()=>{
    const old=window.fetch;
