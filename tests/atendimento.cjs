@@ -1552,6 +1552,44 @@ async function run(browser){
   const k=n=>{const d=new Date();d.setDate(d.getDate()-n);return d.toLocaleDateString('sv-SE');};
   localStorage['sphubs-cadencia-v085']=JSON.stringify({'1':{'22':{c:'proposta',n:2,start:k(4),next:k(0),st:'ativa',hist:[]}}});
  });
+ // 0.8.12.0: card que já estava em cadência (nota "Retomada N/M" no histórico do CRM) volta na tentativa certa, sem gravar no CRM.
+ const notaRetomada=async(p,n,dias,cad='Primeiro contato sem resposta')=>p.evaluate(([n,dias,cad])=>{
+  const d=new Date();d.setDate(d.getDate()-dias);const br=d.toLocaleDateString('pt-BR');
+  const li=document.createElement('li');li.className='crm360-occ-timeline-item crm360-history-card';li.dataset.kind='interaction';
+  li.innerHTML='<div>Nota registrada</div><div class="t"></div><div>'+br+' 10:15:00</div>';
+  li.querySelector('.t').textContent='Retomada '+n+'/6 · '+cad+' · Objetivo. Próxima: tentativa '+(n+1)+'/6 · Ligação.';
+  document.querySelector('ol').append(li);return d.toLocaleDateString('sv-SE');
+ },[n,dias,cad]);
+ await test('Card fora de cadência com Retomada no histórico entra na tentativa da nota',async p=>{
+  await p.locator('.sr-cad').filter({hasText:'Card fora de cadência'}).waitFor();
+  const dia=await notaRetomada(p,1,9);await notaRetomada(p,2,3);
+  await p.locator('.sr-cad').filter({hasText:'NOVO 3/6'}).waitFor({timeout:8000});
+  assert.match(await p.innerText('.sr-cad'),/Reconhecido pelo histórico do CRM: Retomada 2\/6/);
+  const cad=await p.evaluate(()=>JSON.parse(localStorage['sphubs-cadencia-v085'])['1']['22']);
+  assert.equal(cad.c,'novo');assert.equal(cad.n,2);assert.equal(cad.st,'ativa');assert.equal(cad.hist.at(-1),await p.evaluate(()=>{const d=new Date();d.setDate(d.getDate()-3);return d.toLocaleDateString('sv-SE');}));
+  assert.notEqual(dia,cad.hist.at(-1));await noWrite(p);
+ });
+ await test('Cadência local atrás do histórico avança para a fase da nota',async p=>{
+  await p.locator('.sr-cad').filter({hasText:'NOVO 2/6'}).waitFor();
+  await notaRetomada(p,4,1);
+  await p.locator('.sr-cad').filter({hasText:'NOVO 5/6'}).waitFor({timeout:8000});
+  assert.match(await p.innerText('.sr-cad'),/Fase atualizada pelo histórico do CRM: Retomada 4\/6/);
+  const cad=await p.evaluate(()=>JSON.parse(localStorage['sphubs-cadencia-v085'])['1']['22']);
+  assert.equal(cad.n,4);assert.equal(cad.st,'ativa');await noWrite(p);
+ },'1',['22','11'],()=>{
+  const k=n=>{const d=new Date();d.setDate(d.getDate()-n);return d.toLocaleDateString('sv-SE');};
+  localStorage['sphubs-cadencia-v085']=JSON.stringify({'1':{'22':{c:'novo',n:1,start:k(8),next:k(0),st:'ativa',hist:[k(8)],set:k(8)}}});
+ });
+ await test('Nota antiga de outra rodada não mexe na cadência nem reabre card encerrado',async p=>{
+  await p.locator('.sr-cad').filter({hasText:'Respondeu na tentativa 2'}).waitFor();
+  await notaRetomada(p,5,6);await p.waitForTimeout(1500);
+  assert.match(await p.innerText('.sr-cad'),/Respondeu na tentativa 2/);
+  const cad=await p.evaluate(()=>JSON.parse(localStorage['sphubs-cadencia-v085'])['1']['22']);
+  assert.equal(cad.st,'respondeu');await noWrite(p);
+ },'1',['22','11'],()=>{
+  const k=n=>{const d=new Date();d.setDate(d.getDate()-n);return d.toLocaleDateString('sv-SE');};
+  localStorage['sphubs-cadencia-v085']=JSON.stringify({'1':{'22':{c:'novo',n:2,start:k(10),next:k(2),st:'respondeu',fim:k(2),resp:2,hist:[],set:k(10)}}});
+ });
  await test('Resultados mostram taxa por tentativa, perdidos e resumo no Meu dia',async p=>{
   const panel=p.locator('#sphubs-carteira-v02');
   await panel.getByRole('button',{name:'Meu dia',exact:true}).click();

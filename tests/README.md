@@ -1,4 +1,8 @@
-# SPHubs 0.8.11.2 · Atendimento no card
+# SPHubs 0.8.12.0 · Atendimento no card
+
+## Cadência reconhecida pelo histórico do CRM
+
+Ao abrir um card, o Gerenciador procura no histórico a nota **Retomada N/M · cadência** mais recente (a data vem da própria nota). Se o card não está na cadência neste navegador, ele entra na tentativa da nota e a faixa mostra "Reconhecido pelo histórico do CRM". Se a cadência local está atrás da nota, a fase avança sozinha ("Fase atualizada pelo histórico do CRM"). A próxima data é a do compromisso agendado no CRM, quando existe depois da nota; senão, a da cadência. Nota anterior ao último registro local, ou anterior ao encerramento (Respondeu, Perdido, Sair), é ignorada. Só grava no navegador; nada muda no CRM. Cards incluídos com "Só incluir, sem mexer no CRM" não têm nota e continuam dependendo do navegador. A Carteira e o Meu dia passam a mostrar o card depois que ele é aberto uma vez.
 
 ## Faixa compacta no card
 
