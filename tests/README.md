@@ -1,4 +1,8 @@
-# SPHubs 0.8.13.1 · Atendimento no card
+# SPHubs 0.8.14.0 · Atendimento no card
+
+## Kanban mais leve quando o CRM atualiza os cards
+
+O CRM atualiza os cards do Kanban sozinho (sinal da agenda, card redesenhado depois de registrar, Carregar mais). Desde a 0.8.14.0, a seleção no Kanban lê os cards uma vez por atualização, em vez de duas ou três, e não se redispara ao colocar as próprias caixas **Selecionar**. A cor da caixa só é reescrita quando a marcação muda. Com a seleção desativada e sem o destaque de vencidos, o Gerenciador deixa de reagir às atualizações do Kanban. Com a aba em segundo plano, ele espera a aba voltar e sincroniza uma vez. Nada muda nas gravações.
 
 ## Card como antes
 

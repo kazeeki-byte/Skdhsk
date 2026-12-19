@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         SPHubs - Gerenciador de Carteira
 // @namespace    caio-sp-segmed
-// @version      0.8.13.2
+// @version      0.8.14.0
 // @description  Atendimento por card com cadência de retomadas, retomada de marcados, preservação do retorno, rascunhos e conferência financeira
 // @match        https://app.crmsphubs.com.br/admin/*
 // @run-at       document-idle
@@ -12,6 +12,7 @@
 // ==/UserScript==
 (() => {
 'use strict';
+// 0.8.14.0: Atualização dos cards do Kanban mais leve. Quando o CRM atualiza ou redesenha cards, a seleção no Kanban lê os cards uma vez por atualização (antes eram duas ou três, com o destaque de vencidos e as etapas do saneamento), não se redispara com as próprias caixas Selecionar e só reescreve a cor da caixa quando a marcação muda. Com a seleção desativada e sem destaque de vencidos, o Gerenciador não reage mais às atualizações do Kanban. Com a aba em segundo plano, sincroniza uma vez ao voltar. Nenhuma regra de gravação mudou.
 // 0.8.13.2: Responsável reconhecido com o resumo do cabeçalho oculto. O CRM passou a esconder a linha "Responsável pela oportunidade" do cabeçalho do card; o Gerenciador lê essa linha mesmo oculta, e o registro, o Assumir card e a leitura voltam a funcionar.
 // 0.8.13.1: Painéis continuam recolhidos depois de registrar uma atividade: cada redesenho do card recolhe de novo e, se o WhatsApp ficar travado pela metade, faz o mesmo reset de Atender pelo WhatsApp e recolhe.
 // 0.8.13.0: Card como antes. Ao abrir um card, os painéis novos do CRM (Atendimento WhatsApp e Assistente Comercial) são recolhidos com os botões do próprio CRM. Abrir um deles manualmente vale até trocar de card. Nada é gravado.
@@ -1555,7 +1556,9 @@ function cardMarkId(c){const a=one('a.crm360-card-title.crm360-kanban-card-title
 function liveMarkMap(){const board=paginationBoard(),out=new Map(),duplicates=new Set();if(!board)return out;for(const c of paginationCards(board)){const k=cardMarkId(c);if(!k)continue;if(out.has(k))duplicates.add(k);else out.set(k,c);}for(const k of duplicates)out.delete(k);return out;}
 function syncBoardMarks(){
  const current=activePipeline();if(boardPid&&boardPid!==current){boardSelection.clear();boardMode=false;boardPid='';}
- const map=boardMode&&DEFAULTS[current]&&current===boardPid?liveMarkMap():new Map();
+ // 0.8.14.0: uma única leitura dos cards por sincronização, reaproveitada pelo destaque de vencidos e pelas etapas do saneamento.
+ let live=null;const getLive=()=>live||(live=liveMarkMap());
+ const map=boardMode&&DEFAULTS[current]&&current===boardPid?getLive():new Map();
  const enabled=boardMode&&current===boardPid&&!scanning&&!busy&&!drawer()&&!hasOtherModal();
  for(const host of all('[data-sphubs-board-mark]')){const card=host.closest('.crm360-card.crm360-kanban-card');const key=host.getAttribute('data-sphubs-board-mark');if(!boardMode||map.get(key)!==card){host.remove();}}
  for(const [k,c] of map){
@@ -1566,18 +1569,24 @@ function syncBoardMarks(){
    cb.addEventListener('change',()=>{try{ensureBoardIdle();if(!boardMode||activePipeline()!==boardPid||liveMarkMap().get(k)!==c)throw Error('Card mudou. Marque novamente.');if(cb.checked){if(boardSelection.size>=50)throw Error('Limite de 50 marcações atingido.');boardSelection.add(k);}else boardSelection.delete(k);sanInvalidate();syncBoardMarks();}catch(e){cb.checked=boardSelection.has(k);say(e.message);}});
    c.prepend(host);
   }
-  const cb=one('input[type=checkbox]',host),mark=one('span',host);const checked=boardSelection.has(k);if(cb){cb.checked=checked;cb.disabled=!enabled;}host.style.background=checked?'#c9e1fa':'#eaf0f7';host.style.borderColor=checked?'#326c9d':'#91a4b5';if(mark){const text=selection.has(k)?'Na agenda':checked?'Marcado':'';if(mark.textContent!==text)mark.textContent=text;}
+  const cb=one('input[type=checkbox]',host),mark=one('span',host);const checked=boardSelection.has(k);if(cb){if(cb.checked!==checked)cb.checked=checked;if(cb.disabled===enabled)cb.disabled=!enabled;}if(host.dataset.sphubsChecked!==String(checked)){host.dataset.sphubsChecked=String(checked);host.style.background=checked?'#c9e1fa':'#eaf0f7';host.style.borderColor=checked?'#326c9d':'#91a4b5';}if(mark){const text=selection.has(k)?'Na agenda':checked?'Marcado':'';if(mark.textContent!==text)mark.textContent=text;}
  }
  const active=boardPid===current&&DEFAULTS[current];const n=active?boardSelection.size:0;const ready=active?rows.filter(r=>boardSelection.has(r.id)&&planEligible(r)).length:0;const hidden=boardMode?[...boardSelection].filter(k=>!map.has(k)).length:0;
- try{applyDueFocus();}catch{}
- boardStatus.textContent=`${n} marcados · ${ready} elegíveis para agenda${hidden?' · '+hidden+' não visíveis':''}`;boardToggle.textContent=boardMode?'Desativar seleção no Kanban':'Ativar seleção no Kanban';boardToggle.disabled=scanning||busy;boardAttend.disabled=!n||scanning||busy||cardMoving;boardRead.disabled=boardSend.disabled=!n||scanning||busy;boardClear.disabled=!n||scanning||busy;sanColumns();sanRefresh();
+ try{applyDueFocus(getLive);}catch{}
+ boardStatus.textContent=`${n} marcados · ${ready} elegíveis para agenda${hidden?' · '+hidden+' não visíveis':''}`;boardToggle.textContent=boardMode?'Desativar seleção no Kanban':'Ativar seleção no Kanban';boardToggle.disabled=scanning||busy;boardAttend.disabled=!n||scanning||busy||cardMoving;boardRead.disabled=boardSend.disabled=!n||scanning||busy;boardClear.disabled=!n||scanning||busy;sanColumns(getLive);sanRefresh();
  roundOptions();
 }
 function checkedBoardSelection(){ensureBoardIdle();if(!DEFAULTS[boardPid]||activePipeline()!==boardPid||!boardSelection.size)throw Error('Marque cards no funil atual.');const keys=new Set(boardSelection),live=liveMarkMap();if([...keys].some(k=>!live.has(k)))throw Error('Há marcações não visíveis ou IDs ambíguos. Revele os cards ou limpe as marcações.');scan();if([...keys].some(k=>!rows.some(r=>r.id===k)))throw Error('Cards marcados não localizados de forma única.');return keys;}
 async function readBoardSelection(){const keys=checkedBoardSelection();if(!navigator.locks?.request)throw Error('Bloqueio entre abas indisponível.');await executionLock(async lock=>{if(!lock)throw Error('Outra aba está executando uma operação.');ensureBoardIdle();if(activePipeline()!==boardPid||[...keys].some(k=>!boardSelection.has(k)||!liveMarkMap().has(k)))throw Error('Seleção mudou.');showTab('scan');await batchRead(keys);});}
 function sendBoardSelection(){const keys=checkedBoardSelection(),chosenRows=rows.filter(r=>keys.has(r.id));const eligible=chosenRows.filter(planEligible);if(eligible.length!==keys.size)throw Error(`${keys.size-eligible.length} marcados não elegíveis. Leia os responsáveis e desmarque agenda válida, outros responsáveis ou pendências não confirmadas.`);if(!validBatchSize(keys.size,+execLimit.value))throw Error('Aumente o limite do lote ou reduza a seleção.');if(selection.size&&([...selection].some(k=>!keys.has(k))||selection.size!==keys.size))throw Error('Já existe outra seleção na agenda. Limpe a fila de compromissos antes de enviar a nova.');if(priorPending())throw Error('Existe execução anterior pendente. Resolva-a antes de enviar outro lote.');selection.clear();for(const k of keys)selection.add(k);invalidatePlan();render();showTab('agenda');say(`${selection.size} marcados enviados à agenda. Configure e confira o lote; nenhuma gravação realizada.`);}
 // Only observe native board mutations; our own controls never trigger a refresh loop.
-const boardObserver=new MutationObserver(records=>{if(!boardMode&&!boardPid)return;if(!records.some(r=>{const t=r.target.nodeType===1?r.target:r.target.parentElement;if(t?.closest('#sphubs-carteira-v02,[data-sphubs-board-mark]'))return false;if(r.type==='attributes')return !!t?.closest('#crm360-kanban-board,#crm360-pipeline-select');return [...r.addedNodes,...r.removedNodes].some(n=>n.nodeType===1&&!n.matches('[data-sphubs-board-mark]'))||!!t?.closest('#crm360-kanban-board');}))return;clearTimeout(boardTimer);boardTimer=setTimeout(()=>{try{syncBoardMarks();}catch(e){say('Seleção Kanban: '+e.message);}},180);});
+// 0.8.14.0: o CRM atualiza os cards do Kanban (sinal da agenda, redesenho, Carregar mais). A sincronização só roda quando há algo
+// do Gerenciador desenhado no Kanban (seleção ativa ou destaque de vencidos), ignora as próprias caixas Selecionar e, com a aba
+// em segundo plano, espera a aba voltar para sincronizar uma vez.
+let boardSyncLate=false;
+function boardNeedsSync(){return boardMode||!!boardPid&&!!rbUI?.dueFocus?.checked;}
+function boardSyncNow(){boardSyncLate=false;try{syncBoardMarks();}catch(e){say('Seleção Kanban: '+e.message);}}
+const boardObserver=new MutationObserver(records=>{if(!boardNeedsSync())return;if(!records.some(r=>{const t=r.target.nodeType===1?r.target:r.target.parentElement;if(t?.closest('#sphubs-carteira-v02,[data-sphubs-board-mark]'))return false;if(r.type==='attributes')return !!t?.closest('#crm360-kanban-board,#crm360-pipeline-select');const nodes=[...r.addedNodes,...r.removedNodes];if(nodes.length&&nodes.every(n=>n.nodeType===1&&n.matches('[data-sphubs-board-mark]')))return false;return nodes.some(n=>n.nodeType===1)||!!t?.closest('#crm360-kanban-board');}))return;clearTimeout(boardTimer);boardTimer=setTimeout(()=>{if(document.hidden){boardSyncLate=true;return;}boardSyncNow();},180);});
 // Diagnostic module: passive DOM inspection only. No CRM clicks, requests, changes or persistence.
 const diagView=views.diag;diagView.append(diagExportBtn);diagExportBtn.classList.add('primary');
 el('p','Shadow Mode ativo: a nova confirmação é apenas observacional. O fluxo de gravação, conclusão e verificação continua igual ao da v0.6.8.1. Exporte o resumo após cada atendimento para comparar as provas.',diagView,'muted');
@@ -2052,7 +2061,7 @@ async function sanExecute(){
  finally{sanLog.finishedAt=new Date().toISOString();sanLog.popupTemporaryCloses=popupClosed;sanPersist();sanPlan=null;}});if(!drawer()&&activePipeline()===pid){const m=msg.textContent;scan();say(m);}}
 // Select a loaded column without moving any cards; no silent truncation.
 const sanColBox=el('div',undefined,boardBox,'section');el('h4','Seleção por coluna',sanColBox);const sanCol=field(sanColBox,'Etapa carregada','select',[['','Escolha uma etapa']]);btn(sanColBox,'Marcar coluna',()=>{ensureBoardIdle();if(!boardMode||activePipeline()!==boardPid)throw Error('Ative a seleção no Kanban.');const key=sanCol.value;if(!key)throw Error('Escolha a coluna.');const ids=[...liveMarkMap()].filter(([k,c])=>c.closest('[id^="crm360-stage-"]')?.id==='crm360-stage-'+key).map(([k])=>k);if(!ids.length)throw Error('Coluna sem cards carregados.');const next=new Set([...boardSelection,...ids]);if(next.size>50)throw Error('A coluna excede o limite de 50 marcações. Marque um lote menor manualmente.');for(const k of ids)boardSelection.add(k);syncBoardMarks();});btn(sanColBox,'Desmarcar coluna',()=>{ensureBoardIdle();const key=sanCol.value;if(!key)throw Error('Escolha a coluna.');for(const [k,c] of liveMarkMap())if(c.closest('[id^="crm360-stage-"]')?.id==='crm360-stage-'+key)boardSelection.delete(k);syncBoardMarks();});
-function sanColumns(){const p=activePipeline();const ids=[...new Set([...liveMarkMap().values()].map(c=>c.closest('[id^="crm360-stage-"]')?.id?.match(/^crm360-stage-(\d+)$/)?.[1]).filter(Boolean))];const opts=ids.map(k=>[k,sanStageMap(p)[k]||'Etapa '+k]);const old=sanCol.value;if(JSON.stringify([...sanCol.options].slice(1).map(o=>[o.value,o.textContent]))!==JSON.stringify(opts)){sanCol.replaceChildren(new Option('Escolha uma etapa',''));for(const [k,t] of opts)sanCol.add(new Option(t,k));if(ids.includes(old))sanCol.value=old;}sanColBox.hidden=!boardMode;}
+function sanColumns(getLive=liveMarkMap){const p=activePipeline();const ids=[...new Set([...getLive().values()].map(c=>c.closest('[id^="crm360-stage-"]')?.id?.match(/^crm360-stage-(\d+)$/)?.[1]).filter(Boolean))];const opts=ids.map(k=>[k,sanStageMap(p)[k]||'Etapa '+k]);const old=sanCol.value;if(JSON.stringify([...sanCol.options].slice(1).map(o=>[o.value,o.textContent]))!==JSON.stringify(opts)){sanCol.replaceChildren(new Option('Escolha uma etapa',''));for(const [k,t] of opts)sanCol.add(new Option(t,k));if(ids.includes(old))sanCol.value=old;}sanColBox.hidden=!boardMode;}
 btn(boardBox,'Enviar para saneamento',()=>{checkedBoardSelection();showTab('san');sanRefresh();}).classList.add('primary');
 el('style',`.nav{grid-template-columns:repeat(5,minmax(0,1fr))}.nav button{font-size:12px;white-space:nowrap}.section>summary{cursor:pointer;font-weight:700;color:#e5edf7;padding:3px 0}.sanHero{background:#203a54;border:1px solid #466b91;border-radius:9px;padding:12px;display:grid;gap:4px}.sanCount{font-size:22px;font-weight:700;color:#e1efff}.sanList{display:grid;gap:6px;max-height:310px;overflow:auto}.sanItem{display:grid;gap:5px;background:#192b40;padding:9px;border:1px solid #405b77;border-radius:7px}.sanItem label{font-weight:600;color:#e5edf7}.sanItem p{font-size:12px}.sanItem input{margin-right:5px}.tabView button:focus-visible{outline:2px solid #acd3ff;outline-offset:2px}`,sh);
 sanRender();
@@ -3273,12 +3282,12 @@ function markOverdueBlock(){
  say(batch.length+' vencidos seus marcados no Kanban. Escolha o novo prazo e prepare a prévia; nada foi gravado.'+(q.picked.size?' '+q.picked.size+' continuam selecionados para o próximo bloco.':''));
 }
 // Destaque visual no Kanban: só estilo local, sem cliques nem requisições.
-function applyDueFocus(){
+function applyDueFocus(getLive=liveMarkMap){
  const on=!!rbUI?.dueFocus?.checked,q=overdueQueue,p=activePipeline();
  if(!one('#sphubs-due-focus-style')){const st=document.createElement('style');st.id='sphubs-due-focus-style';st.textContent='[data-sphubs-due-focus="dim"]{opacity:.28;transition:opacity .15s}[data-sphubs-due-focus="dim"]:hover{opacity:.7}[data-sphubs-due-focus="mine"]{outline:2px solid #c0392b;outline-offset:-2px}[data-sphubs-due-focus="picked"]{outline:3px solid #326c9d;outline-offset:-2px}';document.head.append(st);}
  const mine=new Set(),picked=new Set();
  if(on&&q&&q.p===p)for(const x of q.items)if(x.owner==='mine'&&!q.sent.has(x.id))(q.picked.has(x.id)?picked:mine).add(x.id);
- const live=on?liveMarkMap():new Map(),seen=new Set();
+ const live=on?getLive():new Map(),seen=new Set();
  for(const [k,c] of live){const v=picked.has(k)?'picked':mine.has(k)?'mine':boardSelection.has(k)?'':'dim';seen.add(c);if(v){if(c.getAttribute('data-sphubs-due-focus')!==v)c.setAttribute('data-sphubs-due-focus',v);}else if(c.hasAttribute('data-sphubs-due-focus'))c.removeAttribute('data-sphubs-due-focus');}
  for(const c of all('[data-sphubs-due-focus]'))if(!seen.has(c))c.removeAttribute('data-sphubs-due-focus');
 }
@@ -6182,7 +6191,7 @@ document.addEventListener('click',e=>{if(!e.isTrusted||!panelFold.card)return;co
  else if(t.matches('[data-crm360-zpro-attend],[data-zpro-expand],[data-zpro-phone],.crm360-zpro-phone-link'))panelFold.userWa=true;},true);
 try{window.jQuery?.(document).on('crm360:opportunity-center:loaded crm360:opportunityCenterLoaded crm360OpportunityCenterLoaded',()=>{panelFoldArm();setTimeout(panelFoldSync,50);setTimeout(panelFoldSync,600);});}catch{}
 observeCRM();setInterval(()=>{if(!document.hidden){observeCRM();panelFoldSync();}},750);
-document.addEventListener('visibilitychange',()=>{if(!document.hidden){observeCRM();if(!body.hidden&&currentTab==='day'){dayRender();}}});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){observeCRM();if(boardSyncLate&&boardNeedsSync())boardSyncNow();else boardSyncLate=false;if(!body.hidden&&currentTab==='day'){dayRender();}}});
 document.addEventListener('change',e=>{if(e.target?.id==='crm360-pipeline-select'){endLossWatch(resultLostWatch);resultPending=null;payClientCache.clear();setTimeout(()=>syncBoardMarks(),250);setTimeout(()=>{if(!body.hidden&&currentTab==='day'){dayRender();}},200);}});
 
 

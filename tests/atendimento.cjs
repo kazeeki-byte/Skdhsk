@@ -59,6 +59,13 @@ async function run(browser){
   assert.doesNotMatch(raw,/EXEMPLO_PRIVADO|999998871|987651231|TOKEN_PRIVADO|activityId|opportunityId|holdRun|@/);
   return JSON.parse(raw);
  }
+ // 0.8.14.0: o CRM redesenha um card do Kanban; a caixa Selecionar volta no card novo com a marcação preservada.
+ await test('Card redesenhado pelo CRM recebe de novo a caixa Selecionar marcada',async p=>{
+  await p.evaluate(()=>{const c=document.querySelector('.crm360-kanban-card[data-opportunity-id="11"]');const n=c.cloneNode(false);n.innerHTML=[...c.children].filter(x=>!x.matches('[data-sphubs-board-mark]')).map(x=>x.outerHTML).join('');c.replaceWith(n);n.querySelector('.crm360-card-task-signal').setAttribute('data-task-signal-status','ok');});
+  await p.waitForFunction(()=>{const c=document.querySelector('.crm360-kanban-card[data-opportunity-id="11"]');return c.querySelectorAll('[data-sphubs-board-mark]').length===1&&c.querySelector('[data-sphubs-board-mark] input').checked;},null,{timeout:3000});
+  assert.equal(await p.evaluate(()=>document.querySelectorAll('[data-sphubs-board-mark]').length),3);
+  await noWrite(p);
+ });
  await test('Diagnóstico único reúne tentativas, pendências, capturas e etapas sem dados pessoais',async p=>{
   await p.evaluate(()=>{
    const id='999998871',secret='EXEMPLO_PRIVADO',pipeline='2';
