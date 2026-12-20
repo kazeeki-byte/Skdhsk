@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         SPHubs - Gerenciador de Carteira
 // @namespace    caio-sp-segmed
-// @version      0.9.1.0
+// @version      0.9.1.1
 // @description  Atendimento por card com cadência de retomadas, retomada de marcados, preservação do retorno, rascunhos e conferência financeira
 // @match        https://app.crmsphubs.com.br/admin/*
 // @run-at       document-idle
@@ -12,6 +12,7 @@
 // ==/UserScript==
 (() => {
 'use strict';
+// 0.9.1.1: Reagendar num card com várias atividades confirma pelo servidor quando o reagendado fica depois de outro compromisso: resposta do CRM com a mesma atividade e leitura da Central com ela pendente, sua, no novo prazo (conferido no CRM real). Antes ficava como pendência para conferir, mesmo salvo. Uma leitura só, nunca repete a gravação.
 // 0.9.1.0: Estabilidade. Sentinela nota a troca de um encaixe ausente por outro (antes comparava objetos como texto). Selo do contrato com o horário da consulta, ↻ para consultar de novo só este contrato, leitura anterior mantida se a nova falhar, e releitura quando o contrato vinculado ao card muda. Registro central de falhas (sem dados do cliente) no diagnóstico único. Versão e identidade (137) num lugar só. Nenhuma regra de gravação mudou.
 // 0.9.0.0: Card no centro e menos quebras. Sentinela do CRM: confere sozinha, só olhando a página, os encaixes do CRM (quadro, janelas Reagendar e Perdido, cabeçalho, tags, responsável, formulários) e avisa no card, no painel recolhido e em Ajustes → Diagnóstico quando algum muda. Faixa única no card (responsável e contrato numa linha, status e fila na mesma linha) e atalhos F (Feito, sem resposta), P (Próximo marcado) e C (Copiar dados). Painel enxuto: Meu dia, Ajustes e Mais ▾ (Cadência, Carteira, Lote). Contrato mais rápido: usa os dados que a Central já carregou e mostra o selo antes de ler a visualização. Sincronização com o Google Drive retirada; a análise de renovações continua local, com Parar/Retomar e Reler só o que mudou.
 // 0.8.14.0: A janela Reagendar abre com a data e a hora do compromisso clicado (o CRM às vezes preenchia hoje às 09:00); o Gerenciador confere e corrige ao abrir. Reagendar pelo card não deixa mais o card preso: ao fechar a janela Reagendar (reagendando ou cancelando), se nada foi digitado no formulário, o Gerenciador fecha o bloco Programar próximo passo e limpa o "alterações não salvas" com a limpeza do próprio CRM. Painéis novos do card (WhatsApp e Assistente) recolhem logo que aparecem, no quadro seguinte à mudança do card, em vez de esperar o CRM parar de mexer (até 0,75 s); entre dois cliques no mesmo painel há uma pausa de 350 ms. Atualização dos cards do Kanban mais leve. Quando o CRM atualiza ou redesenha cards, a seleção no Kanban lê os cards uma vez por atualização (antes eram duas ou três, com o destaque de vencidos e as etapas do saneamento), não se redispara com as próprias caixas Selecionar e só reescreve a cor da caixa quando a marcação muda. Com a seleção desativada e sem destaque de vencidos, o Gerenciador não reage mais às atualizações do Kanban. Com a aba em segundo plano, sincroniza uma vez ao voltar. Nenhuma regra de gravação mudou.
@@ -103,7 +104,7 @@
 // 0.6.8: leitura de agenda tolerante a transições do Kanban; observador de avisos só durante execuções;
 // rastreio nativo completo (rede, histórico após reabertura, atributos do card). Gravações e provas inalteradas.
 // 0.9.1.0: configuração central. Versão e identidade do usuário num lugar só; as conferências de identidade continuam onde estavam.
-const VERSION='0.9.1.0';
+const VERSION='0.9.1.1';
 const ME_ID='137',ME_NAME='Caio Nunes Amelotti';
 // 0.9.1.0: registro central de falhas. Guarda só o que ajuda a diagnosticar: quando, versão, módulo, operação, etapa,
 // categoria (critica | operacional | visual), um código técnico, se a operação pode ser recuperada e quantas vezes repetiu.
@@ -3006,7 +3007,37 @@ async function rescheduleCloseForProof(r,step,deadline){
  }
 }
 // Acceptance is distinct from verification. Never treat an HTTP 200 alone as confirmation.
-function rescheduleServerEvidence(t,desired){if(!t||t.dropped||t.transport?.overflow||t.transport?.handlerErrors)return false;const es=t.events||[],alias=t.activityAliases?.filter(a=>a.role==='rescheduled');if(alias?.length!==1)return false;const a=alias[0].alias,sends=es.filter(e=>/^net:send:(save_interaction|complete_activity|postpone_activity|cancel_activity)$/.test(e.event));if(sends.length!==1)return false;const q=sends[0];if(q.event!=='net:send:postpone_activity'||q.phase!=='reschedule_click'||q.method!=='POST'||!q.pathMatchesOpportunity||!['match','missing'].includes(q.requestOpportunity)||q.requestActivity!==a)return false;const replies=es.filter(e=>['net:direct:postpone_activity','net:done:postpone_activity'].includes(e.event)&&e.requestId===q.requestId);return replies.length>0&&replies.every(e=>e.status>=200&&e.status<300&&e.success===true&&e.responseActivity===a&&e.nextActivity===a&&e.nextDue===desired);}
+// <pure:activityProof> 0.9.1.1: prova de uma atividade específica pelo GET da Central (bootstrap.timeline.items).
+// Conferido no CRM real em 20/12/2026 (card 1848, teste autorizado): cada atividade vem com activity_id, opportunity_id, owner_id,
+// status (pending/completed), completed_at e due_at "AAAA-MM-DD HH:MM:SS". A próxima ação (next_activity) é sempre a mais cedo.
+// Resultado: match | mismatch | missing (fora da página do histórico ou sem itens) | ambiguous. Só match confirma.
+function activityItemProof(b,{opp,key,due,owner}){
+ const items=b?.timeline?.items;
+ if(!Array.isArray(items))return 'missing';
+ const hits=items.filter(i=>i&&i.kind==='activity'&&String(i.activity_id??i.id)===String(key));
+ if(!hits.length)return 'missing';
+ if(hits.length>1)return 'ambiguous';
+ const a=hits[0],o=b.opportunity||{};
+ if(o.won_at||o.lost_at||String(o.id??opp)!==String(opp))return 'mismatch';
+ if(String(a.opportunity_id)!==String(opp)||String(a.owner_id)!==String(owner))return 'mismatch';
+ if(a.completed_at||a.status!=='pending')return 'mismatch';
+ if(String(a.due_at||'').replace('T',' ').slice(0,16)!==due)return 'mismatch';
+ return 'match';
+}
+// Com várias atividades, a próxima ação do card deve ser outra atividade pendente, com prazo até o novo prazo.
+// Se a próxima ação for a própria reagendada, vale a prova normal; se for posterior ou desconhecida, não confirma.
+function otherHeaderProof(b,key,due){
+ const n=b?.next_activity,nk=String(n?.id??'');
+ if(!nk||nk===String(key))return false;
+ const items=Array.isArray(b?.timeline?.items)?b.timeline.items.filter(i=>i&&i.kind==='activity'&&String(i.activity_id??i.id)===nk):[];
+ if(items.length!==1||items[0].completed_at||items[0].status!=='pending')return false;
+ const nd=String(n.due_at||items[0].due_at||'').replace('T',' ').slice(0,16);
+ return /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(nd)&&nd<=due;
+}
+// </pure:activityProof>
+// 0.9.1.1: opts.many aceita a resposta do POST sem exigir que a próxima ação seja a reagendada (no CRM real, com outro compromisso
+// anterior, postpone_activity devolve activity_id = a reagendada e next_activity = a anterior). A prova do prazo vem depois, do GET.
+function rescheduleServerEvidence(t,desired,opts={}){if(!t||t.dropped||t.transport?.overflow||t.transport?.handlerErrors)return false;const es=t.events||[],alias=t.activityAliases?.filter(a=>a.role==='rescheduled');if(alias?.length!==1)return false;const a=alias[0].alias,sends=es.filter(e=>/^net:send:(save_interaction|complete_activity|postpone_activity|cancel_activity)$/.test(e.event));if(sends.length!==1)return false;const q=sends[0];if(q.event!=='net:send:postpone_activity'||q.phase!=='reschedule_click'||q.method!=='POST'||!q.pathMatchesOpportunity||!['match','missing'].includes(q.requestOpportunity)||q.requestActivity!==a)return false;const replies=es.filter(e=>['net:direct:postpone_activity','net:done:postpone_activity'].includes(e.event)&&e.requestId===q.requestId);return replies.length>0&&replies.every(e=>e.status>=200&&e.status<300&&e.success===true&&e.responseActivity===a&&(opts.many===true||e.nextActivity===a&&e.nextDue===desired));}
 // Strict fast verification is only for reschedule, not save_interaction or complete_activity.
 function rescheduleCorrelatedEvidence(t,desired){
  if(!rescheduleServerEvidence(t,desired)||!t.net||!t.listener||!t.transport||t.transport.handlerErrors!==0||t.transport.overflow!==0||t.transport.unmatchedGlobal!==0)return false;
@@ -3210,7 +3241,18 @@ async function rescheduleRun(r,p,approved,date,time,expectedStage=stageOf(verify
  step={kind:'reschedule',activityId:approved.key,due:approved.due,desiredDue:desired,modalMs};replaceSanLog({pipeline:p,mode:'quick_reschedule',startedAt:new Date(started).toISOString(),items:[{id:r.id,name:r.name,status:'pending',total:1,completed:0,steps:[step]}]});item=sanLog.items[0];sanInvalidateAgenda(r);try{trace=startNativeTrace(r,{oldKey:approved.key,newKey:approved.key,date,time,stage});trace.mark('reschedule_click');}catch{}item.status='writing';sanPersist();assertScan();mutationContext(d,r,stage,{modal,pipeline:p});assertIntent(r);requireTask(d,r,approved.key);
  if(modalGuard.interrupted||!rescheduleFormClean(rescheduleNative(d,r),d)||String(n.s.pendingActivityId)!==approved.key||n.s.pendingActivityAction!=='postpone'||!rescheduleHit(save)||rescheduleModal()!==modal)throw Error('Estado mudou antes do envio. Nenhum POST autorizado.');const sentAt=performance.now();clicked=true;save.click();await until(()=>!rescheduleModal()&&!hasOtherModal(),'fechar modal de reagendamento',300,Math.min(deadline,Date.now()+12000));step.clickToModalClosedMs=Math.round(performance.now()-sentAt);modalGuard.stop();modalGuard=null;
  // First seek exact updated activity + correlated response + native events in the original drawer.
- await scanGate(deadline);const liveOK=await rescheduleObserveLive(r,d,stage,approved,desired,trace,step,deadline);
+ await scanGate(deadline);let liveOK=await rescheduleObserveLive(r,d,stage,approved,desired,trace,step,deadline);
+ // 0.9.1.1: com várias atividades, o cabeçalho continua mostrando a mais cedo e o histórico da tela só mostra a reagendada depois de
+ // recarregar. Prova alternativa, uma leitura só: resposta do POST com a mesma atividade + GET da Central com essa atividade
+ // pendente, sua, no novo prazo, e a próxima ação sendo outra pendente anterior. Sem isso, continua pendência como antes.
+ if(!liveOK&&many){
+  step.manyAccepted=rescheduleServerEvidence(trace?.finish(),desired,{many:true});
+  if(step.manyAccepted){
+   let b=null;try{b=await rbLoadJSON(r,p,true);}catch(e){step.manyServerItem='read_failed';fault('agenda','reagendar','prova_varias','operacional',e,{recoverable:true,state:'nao_confirmado'});}
+   if(b){step.manyServerItem=activityItemProof(b,{opp:r.id,key:approved.key,due:desired,owner:ME_ID});step.manyHeader=otherHeaderProof(b,approved.key,desired);
+    if(step.manyServerItem==='match'&&step.manyHeader){liveOK=true;step.liveProofSource='server_timeline_item';step.liveProof='server_item';}}
+  }
+ }
  // Read-only diagnostic: native forms may be changed by the CRM itself after a successful POST.
  step.formDiagnostic={editFormSame:one('#crm360-occ-edit-form',d)===form,editSignatureUnchanged:quickFormSignature(form)===sig,interactionFormSame:one('#crm360-occ-interaction-form',d)===interactionForm,interactionSignatureUnchanged:interactionSig===null?null:quickFormSignature(interactionForm)===interactionSig,editTracked:quickEditedForms.has(form),draftEmpty:noDraft(d),unsavedModalVisible:rescheduleUnsavedPresent()};
  if(!liveOK){step.closeDiagnostic='Fechamento automático suspenso nesta versão de teste.';throw Error('Prova do histórico insuficiente. Central preservada; confira manualmente em Pendências.');}
@@ -3220,8 +3262,9 @@ async function rescheduleRun(r,p,approved,date,time,expectedStage=stageOf(verify
  step.dirtyAfterPost=n.api.hasUnsavedChanges();step.scheduleEditModeAfterPost=n.s.scheduleEditMode;
  if(step.dirtyAfterPost!==false||step.scheduleEditModeAfterPost!==false||!rescheduleFormClean(n,verifyDrawer(r))){step.historyRefresh={result:'form_not_clean_preserved'};}
  else if(step.liveProof==='match'){step.historyRefresh={result:'match',source:'live_history'};}
+ else if(step.liveProof==='server_item'){step.historyRefresh={result:'match',source:'server_timeline_item'};}
  else{step.historyRefresh=await rescheduleServerRefresh(n,r,stage,approved,desired,trace,deadline);}
- if(step.historyRefresh.result==='match'){step.historyStatusAtConfirmation=step.historyRefresh.source==='live_history'?'matched':'matched_server_reload';item.status='done';item.completed=1;rescheduleHistoryChecks.delete(p+':'+r.id);}
+ if(step.historyRefresh.result==='match'){step.historyStatusAtConfirmation=step.historyRefresh.source==='live_history'?'matched':step.historyRefresh.source==='server_timeline_item'?'matched_server_item':'matched_server_reload';item.status='done';item.completed=1;rescheduleHistoryChecks.delete(p+':'+r.id);}
  step.closeDiagnostic='Fechamento manual; nunca descarte automaticamente.';sanPersist();
  const verified=item.status==='done';
  rescheduleFeedback={p,id:r.id,text:verified?'Reagendado e conferido: '+desired+'. Mesmo ID preservado. Histórico atualizado.':'Histórico não conferido. Preserve o card e confira em Pendências. Não repita.'};
