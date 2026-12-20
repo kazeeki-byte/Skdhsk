@@ -1,3 +1,19 @@
+# SPHubs 0.9.1.0 · Estabilidade
+
+Testes: `node tests/unit.cjs` (rápido, sem navegador) e `node tests/atendimento.cjs` (Playwright + jQuery 3). Detalhes da auditoria em `docs/AUDITORIA-POS-0.9.md` e próximos passos em `docs/ROADMAP.md`.
+
+## Sentinela nota a troca de encaixes
+
+Quando um encaixe do CRM volta e outro some na mesma conferência, o aviso do card e o painel recolhido passam a mostrar o encaixe certo. A Sentinela não confere com a aba em segundo plano.
+
+## Contrato com o horário da consulta
+
+O selo mostra quando o contrato foi consultado (`✔ Contrato assinado · 10h03`, depois `há 8 min`). **↻** consulta de novo só o contrato do card aberto, sem fechar o card; fica desativado enquanto a consulta anda. Se a nova consulta falhar, a leitura anterior continua à vista com borda tracejada e o botão vira **Tentar de novo**. Se a Central mostrar outro contrato vinculado ao mesmo card, o Gerenciador relê. Os 15 min de memória e a leitura antecipada do próximo marcado continuam. A conferência de Ganho continua lendo o financeiro na hora, sem usar o selo.
+
+## Registro de falhas
+
+Falhas que antes eram engolidas em silêncio nos pontos críticos (guardar a fila depois de um erro) e operacionais (resultados da cadência, ganchos do Reagendar) entram num registro local de até 60 tipos, sem dados do cliente, e vão no **Baixar diagnóstico único**. Ajustes → Diagnóstico mostra quantas há.
+
 # SPHubs 0.9.0.0 · Atendimento no card
 
 ## Sentinela do CRM

@@ -1627,7 +1627,8 @@ async function run(browser){
   await noWrite(p);
  },'2');
  await test('Contrato não assinado aparece em vermelho no card de renovação',async p=>{
-  await p.locator('.sphubs-ctr-sig').filter({hasText:'Contrato não assinado'}).waitFor();
+  // 0.9.1.0: texto mais curto ("✖ Não assinado"), porque o selo agora leva o horário da consulta.
+  await p.locator('.sphubs-ctr-sig').filter({hasText:'Não assinado'}).waitFor();
   assert.equal(await p.locator('.sphubs-ctr-sig').getAttribute('data-kind'),'no');
   await noWrite(p);
  },'2',undefined,()=>{window.contratoTeste={assinado:false};});
@@ -1654,6 +1655,51 @@ async function run(browser){
   assert.equal(await p.evaluate(()=>leiturasContrato.length),antes);
   assert.deepEqual(await p.evaluate(()=>gravados),[]);
  },'2');
+ // 0.9.1.0: horário da consulta, ↻ e releitura que falha sem apagar a leitura anterior.
+ await test('Contrato mostra o horário da consulta e ↻ relê só este contrato',async p=>{
+  const sig=p.locator('.sphubs-ctr-sig'),rf=p.locator('.sphubs-ctr-refresh');
+  await p.locator('.sphubs-ctr[data-state=ok]').waitFor();
+  assert.match(await sig.innerText(),/^✔ Contrato assinado · \d{2}h\d{2}$/);
+  assert.ok(Number(await sig.getAttribute('data-ok-at'))>0);
+  const antes=await p.evaluate(()=>leiturasContrato.filter(u=>/contracts\/contract\/59$/.test(u)).length);
+  await p.evaluate(()=>{window.contratoTeste={assinado:false};window.prenderVisualizacao=true;});
+  await rf.click();
+  // Durante a releitura o botão fica desativado: dois cliques não fazem duas consultas.
+  await p.locator('.sphubs-ctr[data-state=loading]').waitFor();
+  assert.equal(await rf.isDisabled(),true);
+  await rf.click({force:true,timeout:500}).catch(()=>{});
+  await p.waitForFunction(()=>typeof window.soltarVisualizacao==='function');
+  await p.evaluate(()=>window.soltarVisualizacao());
+  await p.locator('.sphubs-ctr[data-state=ok] .sphubs-ctr-sig[data-kind=no]').waitFor();
+  assert.match(await sig.innerText(),/^✖ Não assinado · \d{2}h\d{2}$/);
+  assert.equal(await p.evaluate(()=>leiturasContrato.filter(u=>/contracts\/contract\/59$/.test(u)).length),antes+1);
+  await noWrite(p);
+ },'2');
+ await test('Releitura do contrato que falha mantém a leitura anterior marcada',async p=>{
+  const sig=p.locator('.sphubs-ctr-sig'),rf=p.locator('.sphubs-ctr-refresh');
+  await p.locator('.sphubs-ctr[data-state=ok]').waitFor();
+  await p.evaluate(()=>{window.falharContrato=true;});
+  await rf.click();
+  await p.locator('.sphubs-ctr[data-state=error]').waitFor();
+  assert.equal(await sig.getAttribute('data-kind'),'yes');
+  assert.equal(await sig.getAttribute('data-stale'),'1');
+  assert.match(await sig.innerText(),/^✔ Contrato assinado · \d{2}h\d{2}$/);
+  assert.match(await sig.getAttribute('title'),/nova consulta falhou/);
+  assert.equal(await rf.innerText(),'Tentar de novo');
+  await p.evaluate(()=>{window.falharContrato=false;});
+  await rf.click();
+  await p.locator('.sphubs-ctr[data-state=ok]').waitFor();
+  assert.equal(await sig.getAttribute('data-stale'),null);
+  await noWrite(p);
+ },'2');
+ await test('Contrato trocado no mesmo card invalida a leitura guardada',async p=>{
+  await p.locator('.sphubs-ctr[data-state=ok]').waitFor();
+  await p.evaluate(()=>{const b=window.crm360CenterState.bootstrap;b.opportunity.renewal_contract_id=60;b.rnv_panel={...b.rnv_panel,contract_id:60,card_block:{contract_id:60}};document.querySelector('#crm360-opp-center-overlay').append(document.createElement('i'));});
+  await p.waitForFunction(()=>leiturasContrato.some(u=>/contracts\/contract\/60$/.test(u)),null,{timeout:5000});
+  await p.locator('.sphubs-ctr[data-state=ok]').waitFor();
+  assert.match(await p.locator('.sphubs-ctr-sig').getAttribute('title'),/Contrato #60/);
+  await noWrite(p);
+ },'2',undefined,()=>{window.estadoRnv=true;});
  await test('Funil de vendas não mostra o contrato da renovação',async p=>{
   assert.equal(await p.locator('[data-sphubs-contract]').count(),0);
   assert.deepEqual(await p.evaluate(()=>leiturasContrato),[]);
