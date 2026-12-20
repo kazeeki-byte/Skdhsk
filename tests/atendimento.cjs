@@ -51,6 +51,9 @@ async function run(browser){
  const abrirMenu=async(p,scope='')=>{await p.locator((scope?scope+' ':'')+'[data-sphubs-result] .sr-dots').first().waitFor();await p.evaluate(sc=>{for(const m of document.querySelectorAll((sc?sc+' ':'')+'[data-sphubs-result] .sr-menu'))if(m.hidden)m.parentElement.querySelector('.sr-dots').click();},scope);};
  const status=(p,text,timeout=6000)=>p.locator('.sr-state').filter({hasText:text}).waitFor({timeout});
  const noWrite=async p=>assert.deepEqual(await p.evaluate(()=>[abertos,gravados]),[['22'],[]]);
+ // 0.9.3.0: histórico de eventos comerciais no IndexedDB (banco sphubs-eventos).
+ const eventos=p=>p.evaluate(()=>new Promise((res,rej)=>{const q=indexedDB.open('sphubs-eventos');q.onerror=()=>rej(q.error);q.onsuccess=()=>{const db=q.result;if(!db.objectStoreNames.contains('eventos')){db.close();return res([]);}const g=db.transaction('eventos').objectStore('eventos').getAll();g.onsuccess=()=>{db.close();res(g.result);};g.onerror=()=>rej(g.error);};}));
+ const esperaEventos=async(p,n)=>{for(let i=0;i<40;i++){const l=await eventos(p);if(l.length>=n)return l;await p.waitForTimeout(100);}return eventos(p);};
  async function downloadDiag(p){
   const root=p.locator('#sphubs-carteira-v02');
   if(await root.getByText('Abrir',{exact:true}).isVisible())await root.getByText('Abrir',{exact:true}).click();
@@ -1457,6 +1460,12 @@ async function run(browser){
   assert.match(await p.innerText('.sr-cad'),/Próxima fase agendada: tentativa 3 em/);
   assert.equal(await p.locator('.sr-cad input[aria-label="Data da próxima tentativa"]').count(),0);
   await p.click('.sr-cad-toggle');assert.equal(await p.locator('.sr-cad input[aria-label="Data da próxima tentativa"]').count(),1);
+  // 0.9.3.0: início da cadência (informado) e a tentativa 2 (confirmada pelo CRM) no histórico comercial, sem tentativa avulsa repetida.
+  const ev=await esperaEventos(p,3);
+  const ini=ev.find(e=>e.eventType==='cadencia_iniciada'),tent=ev.filter(e=>e.eventType==='tentativa_realizada');
+  assert.deepEqual([ini.cadenceType,ini.attemptNumber,ini.confirmationStatus],['novo',1,'informado_usuario']);
+  assert.equal(tent.length,1);assert.deepEqual([tent[0].attemptNumber,tent[0].confirmationStatus,tent[0].cadenceType],[2,'confirmado_crm','novo']);
+  assert.ok(ev.some(e=>e.eventType==='compromisso_programado'));
  });
  await test('Incluir na cadência usa a data do último compromisso e só move o prazo após a prévia',async p=>{
   const [ontem,hoje]=await p.evaluate(()=>{const k=n=>{const d=new Date();d.setDate(d.getDate()-n);return d.toLocaleDateString('sv-SE');};
@@ -1533,6 +1542,10 @@ async function run(browser){
   assert.match(res,/1 encerradas · 1 responderam \(100%\) · 0 perdidos/);
   assert.match(res,/^6\s+14\s+WhatsApp\s+1\s+1\s+100%$/m);
   assert.match(res,/Poucos dados ainda/);
+  // 0.9.3.0: "Respondeu" marcado pelo usuário encerra a cadência e confirma a resposta.
+  const ev=await esperaEventos(p,2);
+  assert.deepEqual(ev.map(e=>e.eventType+':'+e.confirmationStatus).sort(),['cadencia_encerrada:informado_usuario','resposta_confirmada:informado_usuario']);
+  assert.equal(ev.find(e=>e.eventType==='cadencia_encerrada').result,'respondeu');
  },'1',['22','11'],()=>{
   const k=n=>{const d=new Date();d.setDate(d.getDate()-n);return d.toLocaleDateString('sv-SE');};
   localStorage['sphubs-cadencia-v085']=JSON.stringify({'1':{'11':{c:'proposta',n:1,start:k(5),next:k(2),st:'ativa',hist:[]},'22':{c:'novo',n:6,start:k(20),next:k(3),st:'ativa',hist:[]}}});
@@ -1544,6 +1557,10 @@ async function run(browser){
   const [cad,log]=await p.evaluate(()=>[JSON.parse(localStorage['sphubs-cadencia-v085'])['1']['22'],Object.values(JSON.parse(localStorage['sphubs-cadencia-resultados-v087']))]);
   assert.equal(cad.st,'respondeu');assert.equal(cad.resp,2);
   assert.equal(log.length,1);assert.equal(log[0].auto,true);assert.equal(log[0].c,'proposta');
+  // 0.9.3.0: proposta enviada não é prova de resposta: encerramento inferido e nenhuma resposta_confirmada.
+  const ev=await esperaEventos(p,2),tipos=ev.map(e=>e.eventType);
+  assert.ok(tipos.includes('proposta_enviada'));assert.ok(!tipos.includes('resposta_confirmada'));
+  assert.equal(ev.find(e=>e.eventType==='cadencia_encerrada').confirmationStatus,'inferido_local');
  },'1',['22','11'],()=>{
   const k=n=>{const d=new Date();d.setDate(d.getDate()-n);return d.toLocaleDateString('sv-SE');};
   localStorage['sphubs-cadencia-v085']=JSON.stringify({'1':{'22':{c:'proposta',n:2,start:k(4),next:k(0),st:'ativa',hist:[]}}});
@@ -1692,6 +1709,59 @@ async function run(browser){
   assert.equal(await sig.getAttribute('data-stale'),null);
   await noWrite(p);
  },'2');
+ await test('Eventos · WhatsApp confirmado grava tentativa e compromisso, sem dados do cliente',async p=>{
+  await p.click('[data-result=whatsapp]');await p.click('.sr-go');
+  await p.locator('.sr-position').filter({hasText:'2 de 2'}).waitFor({timeout:18000});
+  const l=await esperaEventos(p,2),day=await p.evaluate(()=>new Date().toLocaleDateString('sv-SE',{timeZone:'America/Sao_Paulo'}));
+  assert.deepEqual(l.map(e=>e.eventType).sort(),['compromisso_programado','tentativa_realizada']);
+  const t=l.find(e=>e.eventType==='tentativa_realizada');
+  assert.equal(t.eventId,'tentativa_realizada:1:22:'+day+'.whatsapp');
+  assert.deepEqual([t.channel,t.confirmationStatus,t.opportunityId,t.pipelineId,t.schemaVersion,t.scriptVersion],['whatsapp','confirmado_crm','22','1',1,'0.9.3.0']);
+  assert.match(l.find(e=>e.eventType==='compromisso_programado').dueAt,/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/);
+  // Nada do texto do card, do nome ou do telefone.
+  assert.ok(!JSON.stringify(l).match(/Fictício|Mensagem|\(\d{2}\)|@/));
+  assert.equal(await p.evaluate(()=>JSON.parse(localStorage.getItem('sphubs-eventos-meta-v1')).n),2);
+ });
+ await test('Eventos · confirmação repetida não duplica nem sobrescreve o evento já gravado',async p=>{
+  const day=await p.evaluate(()=>new Date().toLocaleDateString('sv-SE',{timeZone:'America/Sao_Paulo'}));
+  // Outra aba já gravou a mesma tentativa hoje.
+  await p.evaluate(day=>new Promise((res,rej)=>{const q=indexedDB.open('sphubs-eventos',1);q.onupgradeneeded=()=>{const s=q.result.createObjectStore('eventos',{keyPath:'eventId'});s.createIndex('ciclo','cycleId');s.createIndex('gravado','recordedAt');s.createIndex('tipo','eventType');};
+   q.onsuccess=()=>{const t=q.result.transaction('eventos','readwrite');t.objectStore('eventos').add({eventId:'tentativa_realizada:1:22:'+day+'.whatsapp',schemaVersion:1,scriptVersion:'outra-aba',opportunityId:'22',pipelineId:'1',cycleId:'1:22',eventType:'tentativa_realizada',occurredAt:null,recordedAt:new Date().toISOString(),source:'atendimento',confirmationStatus:'confirmado_crm',channel:'whatsapp'});t.oncomplete=()=>{q.result.close();res();};t.onerror=()=>rej(t.error);};q.onerror=()=>rej(q.error);}),day);
+  await p.click('[data-result=whatsapp]');await p.click('.sr-go');
+  await p.locator('.sr-position').filter({hasText:'2 de 2'}).waitFor({timeout:18000});
+  const l=await esperaEventos(p,2);
+  assert.equal(l.filter(e=>e.eventType==='tentativa_realizada').length,1);
+  assert.equal(l.find(e=>e.eventType==='tentativa_realizada').scriptVersion,'outra-aba');
+  // O repetido não é falha e não conta de novo.
+  assert.equal(await p.evaluate(()=>JSON.parse(localStorage.getItem('sphubs-eventos-meta-v1')).n),1);
+  assert.equal(await p.evaluate(()=>(JSON.parse(localStorage.getItem('sphubs-falhas-v1')||'[]')).filter(f=>f.module==='eventos').length),0);
+  const ui=panel(p);await ui.getByText('Ajustes',{exact:true}).click();await ui.getByText('Diagnóstico',{exact:true}).click();
+  await ui.getByText('Conferir histórico comercial',{exact:true}).click();
+  await ui.getByText(/^2 de 2 eventos íntegros · 1 card/).waitFor();
+  assert.match(await ui.getByText(/^Histórico comercial: 1 evento registrado desde/).innerText(),/neste navegador\.$/);
+ });
+ await test('Eventos · contrato assinado entra uma vez, com data da assinatura desconhecida',async p=>{
+  await p.locator('.sphubs-ctr[data-state=ok]').waitFor();
+  await p.locator('.sphubs-ctr-refresh').click();await p.locator('.sphubs-ctr[data-state=ok]').waitFor();
+  // O card 11 (próximo marcado) é lido antes e também entra, com a chave do contrato dele.
+  const l=(await esperaEventos(p,1)).filter(e=>e.eventType==='contrato_assinado'&&e.opportunityId==='22');
+  assert.equal(l.length,1);assert.equal(l[0].occurredAt,null);assert.equal(l[0].contractId,'59');assert.equal(l[0].confirmationStatus,'observado_crm');
+  await noWrite(p);
+ },'2');
+ await test('Eventos · Perdido e Ganho avisados pelo CRM entram uma vez como observados',async p=>{
+  await p.evaluate(()=>{const $=window.jQuery;for(let i=0;i<2;i++){$(document).trigger('crm360:opportunity:lost',[{status:'lost',opportunity_id:22}]);$(document).trigger('crm360:opportunity:won',[{opportunity_id:11}]);}
+   $(document).trigger('crm360:opportunity:lost',[{status:'open',opportunity_id:33}]);$(document).trigger('crm360:opportunity:won',[{opportunity_id:'x'}]);});
+  const ev=await esperaEventos(p,2);await p.waitForTimeout(300);
+  assert.deepEqual((await eventos(p)).map(e=>e.eventType+':'+e.opportunityId+':'+e.confirmationStatus).sort(),['oportunidade_perdida:22:observado_crm','venda_ganha:11:observado_crm']);
+  assert.ok(ev.every(e=>e.occurredAt));await noWrite(p);
+ });
+ await test('Eventos · falha do IndexedDB não bloqueia o registro no CRM e aparece no diagnóstico',async p=>{
+  await p.click('[data-result=whatsapp]');await p.click('.sr-go');
+  await p.locator('.sr-position').filter({hasText:'2 de 2'}).waitFor({timeout:18000});
+  assert.equal(await p.evaluate(()=>gravados.length),1);
+  await p.waitForFunction(()=>(JSON.parse(localStorage.getItem('sphubs-eventos-meta-v1')||'{}').fail||0)>0,null,{timeout:8000});
+  await p.waitForFunction(()=>(JSON.parse(localStorage.getItem('sphubs-falhas-v1')||'[]')).some(f=>f.module==='eventos'&&f.cat==='operacional'),null,{timeout:8000});
+ },'1',['22','11'],()=>{Object.defineProperty(window,'indexedDB',{value:{open(){throw Error('bloqueado no teste');}},configurable:true});});
  await test('Contrato trocado no mesmo card invalida a leitura guardada',async p=>{
   await p.locator('.sphubs-ctr[data-state=ok]').waitFor();
   await p.evaluate(()=>{const b=window.crm360CenterState.bootstrap;b.opportunity.renewal_contract_id=60;b.rnv_panel={...b.rnv_panel,contract_id:60,card_block:{contract_id:60}};document.querySelector('#crm360-opp-center-overlay').append(document.createElement('i'));});

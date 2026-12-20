@@ -65,6 +65,14 @@ el('h4','Compatibilidade com o CRM',sentinelBox);
 const sentinelStatus=el('p','',sentinelBox,'counter');sentinelStatus.setAttribute('role','status');
 const sentinelList=el('div',undefined,sentinelBox);sentinelList.style.cssText='display:grid;gap:3px';
 const faultLine=el('p','',sentinelBox,'muted');
+// 0.9.3.0: histórico comercial. A conferência lê os eventos gravados neste navegador e confere a estrutura de cada um.
+const evLine=el('p','',sentinelBox,'muted');evLine.dataset.sphubsEventos='';
+const evAuditOut=el('p','',sentinelBox,'muted');evAuditOut.hidden=true;
+btn(sentinelBox,'Conferir histórico comercial',async()=>{
+ evAuditOut.hidden=false;evAuditOut.textContent='Conferindo…';
+ try{const a=await evAudit();evAuditOut.textContent=a.total?a.valid+' de '+a.total+' eventos íntegros · '+a.cards+(a.cards===1?' card':' cards')+' · '+Object.entries(a.byType).map(([t,n])=>t.replace(/_/g,' ')+' '+n).join(' · ')+(a.invalid?' · ⚠ '+a.invalid+' com problema ('+Object.keys(a.bad).join(', ')+')':''):'Nenhum evento gravado ainda neste navegador.';}
+ catch(e){evAuditOut.textContent='Não consegui ler o histórico comercial: '+faultHint(e);fault('eventos','conferir','ler','operacional',e);}
+});
 btn(sentinelBox,'Conferir agora',()=>{sentinel.seen.clear();sentinelCheck();sentinelCheck();sentinelRender();say(sentinel.missing.length?sentinelText():'Todos os encaixes conferidos estão no lugar.');});
 el('p','O Gerenciador confere sozinho, a cada 4 s, os pontos do CRM de que depende: o quadro e as janelas no Kanban e, com um card aberto, o cabeçalho, as tags, o responsável e os formulários. Só olha a página.',sentinelBox,'muted');
 function sentinelRender(){
@@ -76,6 +84,7 @@ function sentinelRender(){
  if(n)areas.mais.dataset.sentinel='1';else delete areas.mais.dataset.sentinel;
  // 0.9.1.0: resumo do registro central de falhas. O detalhe vai no diagnóstico único.
  {const fl=faultList(),c=fl.filter(x=>x.cat==='critica').length,t=fl.length?fl.length+(fl.length===1?' tipo de falha registrado':' tipos de falha registrados')+(c?' · '+c+(c===1?' crítica':' críticas'):'')+' · detalhes no diagnóstico único':'Nenhuma falha registrada.';if(faultLine.textContent!==t)faultLine.textContent=t;}
+ {const t=evLineText();if(evLine.textContent!==t)evLine.textContent=t;}
 }
 // 0.9.1.0: com a aba em segundo plano a Sentinela não confere; ao voltar, a próxima volta (até 4 s) confere de novo.
 setInterval(()=>{if(document.hidden)return;try{sentinelCheck();if(!body.hidden&&currentTab==='diag')sentinelRender();}catch(e){fault('diagnostico','sentinela','conferir','operacional',e);}},4000);

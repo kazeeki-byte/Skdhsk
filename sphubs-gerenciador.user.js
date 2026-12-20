@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         SPHubs - Gerenciador de Carteira
 // @namespace    caio-sp-segmed
-// @version      0.9.2.0
+// @version      0.9.3.0
 // @description  Atendimento por card com cadência de retomadas, retomada de marcados, preservação do retorno, rascunhos e conferência financeira
 // @match        https://app.crmsphubs.com.br/admin/*
 // @run-at       document-idle
@@ -12,6 +12,7 @@
 // ==/UserScript==
 (() => {
 'use strict';
+// 0.9.3.0: Histórico de eventos comerciais no IndexedDB deste navegador (sphubs-eventos): cadência, tentativas, compromissos, reagendamentos, proposta, negociação, cobranças, contrato assinado, ganho e perdido, só com confirmação do CRM ou escolha do usuário. Id determinístico evita duplicar; falha não bloqueia o CRM. Linha e conferência em Ajustes → Diagnóstico.
 // 0.9.2.0: Código organizado em src/ (22 pedaços por área) e montado por tools/montar.cjs no mesmo arquivo de sempre. O arquivo publicado é a mesma concatenação, byte a byte, da 0.9.1.1 (só a versão muda). Nenhuma regra mudou.
 // 0.9.1.1: Reagendar num card com várias atividades confirma pelo servidor quando o reagendado fica depois de outro compromisso: resposta do CRM com a mesma atividade e leitura da Central com ela pendente, sua, no novo prazo (conferido no CRM real). Antes ficava como pendência para conferir, mesmo salvo. Uma leitura só, nunca repete a gravação.
 // 0.9.1.0: Estabilidade. Sentinela nota a troca de um encaixe ausente por outro (antes comparava objetos como texto). Selo do contrato com o horário da consulta, ↻ para consultar de novo só este contrato, leitura anterior mantida se a nova falhar, e releitura quando o contrato vinculado ao card muda. Registro central de falhas (sem dados do cliente) no diagnóstico único. Versão e identidade (137) num lugar só. Nenhuma regra de gravação mudou.
@@ -105,7 +106,7 @@
 // 0.6.8: leitura de agenda tolerante a transições do Kanban; observador de avisos só durante execuções;
 // rastreio nativo completo (rede, histórico após reabertura, atributos do card). Gravações e provas inalteradas.
 // 0.9.1.0: configuração central. Versão e identidade do usuário num lugar só; as conferências de identidade continuam onde estavam.
-const VERSION='0.9.2.0';
+const VERSION='0.9.3.0';
 const ME_ID='137',ME_NAME='Caio Nunes Amelotti';
 // 0.9.1.0: registro central de falhas. Guarda só o que ajuda a diagnosticar: quando, versão, módulo, operação, etapa,
 // categoria (critica | operacional | visual), um código técnico, se a operação pode ser recuperada e quantas vezes repetiu.
@@ -655,6 +656,151 @@ const activePipeline=()=>{const s=one('#crm360-pipeline-select');const a=id(s?.v
 const reviewKey=r=>pid+':'+r.id;
 const blank=()=>({owner:'unknown',advanced:'unknown',days:null,attempts:null,late:null,evidence:false});
 const review=r=>({...blank(),...(reviews[reviewKey(r)]||{})});
+// 0.9.3.0: histórico de eventos comerciais (seção 5 do plano). Só grava o que o CRM confirmou ou o que o usuário informou
+// no Gerenciador; abrir card, abrir proposta ou reler contrato nunca vira evento novo. Fica no IndexedDB deste navegador
+// (banco sphubs-eventos), sem sincronização externa. Cada evento tem um id determinístico (tipo:funil:card:chave): repetir a
+// mesma confirmação, recarregar a página ou processar de novo uma fila cai no mesmo id e o banco recusa a cópia (add, não put),
+// o que também resolve duas abas gravando ao mesmo tempo. Falha aqui nunca desfaz nem bloqueia uma gravação já confirmada no CRM:
+// vai para o registro de falhas (módulo eventos) e aparece em Ajustes → Diagnóstico.
+// <pure:eventos>
+const EV_SCHEMA=1;
+const EV_TYPES=['cadencia_iniciada','tentativa_realizada','compromisso_programado','compromisso_reagendado','resposta_confirmada','proposta_enviada','negociacao_iniciada','cobranca_assinatura','cobranca_pagamento','contrato_assinado','venda_ganha','oportunidade_perdida','cadencia_encerrada','atendimento_registrado'];
+// confirmado_crm: o CRM respondeu à gravação feita pelo Gerenciador. observado_crm: o CRM avisou (evento da página ou leitura).
+// informado_usuario: o usuário escolheu o resultado no Gerenciador. inferido_local: regra do Gerenciador (ex.: cadência encerrada por proposta).
+const EV_STATUS=['confirmado_crm','observado_crm','informado_usuario','inferido_local'];
+const EV_CHANNELS=['call','whatsapp','proposal','email','meeting','presencial'];
+function evIso(v){return typeof v==='string'&&/^\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:?\d{2})?)?$/.test(v)?v:null;}
+// Monta o evento só com os campos permitidos. Nada de nomes, telefones, documentos, textos de conversa ou respostas do servidor.
+function evBuild(x,ctx){
+ if(!x||!EV_TYPES.includes(x.type))return {ok:false,why:'tipo'};
+ const opp=String(x.opp??''),pipe=String(x.pipe??'');
+ if(!/^\d{1,12}$/.test(opp)||!/^\d{1,4}$/.test(pipe))return {ok:false,why:'ids'};
+ const key=String(x.key??'').replace(/[^\w:.\-]/g,'').slice(0,80);
+ if(!key)return {ok:false,why:'chave'};
+ if(!EV_STATUS.includes(x.status))return {ok:false,why:'status'};
+ const ev={eventId:x.type+':'+pipe+':'+opp+':'+key,schemaVersion:EV_SCHEMA,scriptVersion:String(ctx?.version||''),opportunityId:opp,pipelineId:pipe,cycleId:pipe+':'+opp,eventType:x.type,
+  occurredAt:evIso(x.occurredAt),recordedAt:new Date(ctx?.now??Date.now()).toISOString(),source:String(x.source||'gerenciador').replace(/[^\w]/g,'').slice(0,40)||'gerenciador',confirmationStatus:x.status};
+ if(x.activityId!=null&&/^\d{1,12}$/.test(String(x.activityId)))ev.activityId=String(x.activityId);
+ if(typeof x.cadenceType==='string'&&/^[a-z_]{1,24}$/.test(x.cadenceType))ev.cadenceType=x.cadenceType;
+ if(Number.isInteger(x.attemptNumber)&&x.attemptNumber>=0&&x.attemptNumber<=30)ev.attemptNumber=x.attemptNumber;
+ if(EV_CHANNELS.includes(x.channel))ev.channel=x.channel;
+ if(evIso(x.dueAt))ev.dueAt=x.dueAt;
+ if(['respondeu','perdido','removida'].includes(x.result))ev.result=x.result;
+ if(x.contractId!=null&&/^\d{1,12}$/.test(String(x.contractId)))ev.contractId=String(x.contractId);
+ return {ok:true,ev};
+}
+// Conferência de qualidade de um evento já gravado (usada em Diagnóstico → Conferir histórico comercial).
+function evCheck(e){
+ if(!e||typeof e!=='object')return 'formato';
+ if(e.schemaVersion!==EV_SCHEMA)return 'esquema';
+ if(!EV_TYPES.includes(e.eventType))return 'tipo';
+ if(!/^\d{1,12}$/.test(e.opportunityId||'')||!/^\d{1,4}$/.test(e.pipelineId||''))return 'ids';
+ if(!e.eventId?.startsWith(e.eventType+':'+e.pipelineId+':'+e.opportunityId+':'))return 'id';
+ if(!EV_STATUS.includes(e.confirmationStatus))return 'status';
+ if(!evIso(e.recordedAt)||e.occurredAt!==null&&!evIso(e.occurredAt))return 'datas';
+ const allowed=new Set(['eventId','schemaVersion','scriptVersion','opportunityId','pipelineId','cycleId','eventType','occurredAt','recordedAt','source','confirmationStatus','activityId','cadenceType','attemptNumber','channel','dueAt','result','contractId']);
+ if(Object.keys(e).some(k=>!allowed.has(k)))return 'campos';
+ return '';
+}
+// </pure:eventos>
+const EV_DB='sphubs-eventos',EV_STORE='eventos',EV_META_KEY='sphubs-eventos-meta-v1';
+const evState={db:null,opening:null,seen:new Set(),saved:0,dup:0,fail:0,warned:false};
+function evOpen(){
+ if(evState.db)return Promise.resolve(evState.db);
+ if(evState.opening)return evState.opening;
+ evState.opening=new Promise((res,rej)=>{
+  if(typeof indexedDB==='undefined'||!indexedDB)return rej(Error('IndexedDB indisponível neste navegador.'));
+  const q=indexedDB.open(EV_DB,EV_SCHEMA);
+  // Migrações incrementais: cada versão do esquema acrescenta o que falta a partir da versão anterior, sem apagar eventos.
+  q.onupgradeneeded=e=>{
+   const db=q.result;
+   if(e.oldVersion<1){const s=db.createObjectStore(EV_STORE,{keyPath:'eventId'});s.createIndex('ciclo','cycleId');s.createIndex('gravado','recordedAt');s.createIndex('tipo','eventType');}
+  };
+  q.onsuccess=()=>{const db=q.result;db.onversionchange=()=>{try{db.close();}catch{}evState.db=null;};evState.db=db;res(db);};
+  q.onerror=()=>rej(q.error||Error('IndexedDB não abriu.'));
+  q.onblocked=()=>rej(Error('IndexedDB bloqueado por outra aba.'));
+ });
+ evState.opening.then(()=>{evState.opening=null;},()=>{evState.opening=null;});
+ return evState.opening;
+}
+function evMeta(){try{const v=JSON.parse(localStorage.getItem(EV_META_KEY)||'null');return v&&typeof v==='object'&&v.byType&&typeof v.byType==='object'?v:{since:'',last:'',n:0,byType:{},fail:0,lastFail:''};}catch{return {since:'',last:'',n:0,byType:{},fail:0,lastFail:''};}}
+function evMetaPut(f){try{const m=evMeta();f(m);localStorage.setItem(EV_META_KEY,JSON.stringify(m));}catch{}}
+// Grava um evento. Nunca lança erro e nunca é aguardada por quem grava no CRM. Devolve gravado | repetido | invalido | falhou.
+function evRecord(x){
+ let ev;
+ try{
+  const b=evBuild(x,{now:Date.now(),version:VERSION});
+  if(!b.ok){fault('eventos','registrar','validar','operacional',Error('Evento inválido: '+b.why),{recoverable:false});return Promise.resolve('invalido');}
+  ev=b.ev;
+ }catch(e){fault('eventos','registrar','montar','operacional',e);return Promise.resolve('invalido');}
+ if(evState.seen.has(ev.eventId)){evState.dup++;return Promise.resolve('repetido');}
+ return evOpen().then(db=>new Promise((res,rej)=>{
+  let out='gravado';
+  const t=db.transaction(EV_STORE,'readwrite'),q=t.objectStore(EV_STORE).add(ev);
+  // ConstraintError = este id já existe (outra aba, recarga ou repetição): não é falha, é a deduplicação funcionando.
+  q.onerror=e=>{if(q.error?.name==='ConstraintError'){out='repetido';e.preventDefault();e.stopPropagation();}};
+  t.oncomplete=()=>res(out);
+  t.onabort=()=>out==='repetido'?res(out):rej(t.error||q.error||Error('Gravação do evento cancelada.'));
+ })).then(out=>{
+  evState.seen.add(ev.eventId);if(evState.seen.size>500)evState.seen.delete(evState.seen.values().next().value);
+  if(out==='repetido')evState.dup++;
+  else{evState.saved++;evMetaPut(m=>{const day=ev.recordedAt.slice(0,10);m.n=(m.n||0)+1;m.since=m.since||day;m.last=ev.recordedAt;m.byType[ev.eventType]=(m.byType[ev.eventType]||0)+1;});}
+  return out;
+ }).catch(err=>{
+  evState.fail++;fault('eventos','registrar','gravar','operacional',err,{recoverable:true});
+  evMetaPut(m=>{m.fail=(m.fail||0)+1;m.lastFail=new Date().toISOString();});
+  if(!evState.warned){evState.warned=true;try{say('O CRM já está salvo. Só o histórico comercial deste navegador não gravou o evento; detalhes em Ajustes → Diagnóstico.');}catch{}}
+  return 'falhou';
+ });
+}
+// Tudo o que está gravado, para a conferência de qualidade e para os painéis futuros. Só leitura.
+function evAll(){
+ return evOpen().then(db=>new Promise((res,rej)=>{const q=db.transaction(EV_STORE,'readonly').objectStore(EV_STORE).getAll();q.onsuccess=()=>res(q.result||[]);q.onerror=()=>rej(q.error);}));
+}
+async function evAudit(){
+ const list=await evAll(),bad={},byType={};let invalid=0;
+ for(const e of list){const w=evCheck(e);if(w){invalid++;bad[w]=(bad[w]||0)+1;}else byType[e.eventType]=(byType[e.eventType]||0)+1;}
+ const cards=new Set(list.map(e=>e.cycleId)).size,first=list.map(e=>e.recordedAt).sort()[0]||'';
+ return {total:list.length,valid:list.length-invalid,invalid,bad,byType,cards,first};
+}
+// Resumo para o diagnóstico único: só contagens, sem ids de card.
+function evSummary(){const m=evMeta();return {schema:EV_SCHEMA,since:m.since||'',recorded:m.n||0,byType:m.byType||{},fail:m.fail||0,lastFail:m.lastFail||'',tab:{saved:evState.saved,dup:evState.dup,fail:evState.fail}};}
+function evLineText(){
+ const m=evMeta();
+ const base=m.n?'Histórico comercial: '+m.n+(m.n===1?' evento registrado':' eventos registrados')+' desde '+m.since.slice(8,10)+'/'+m.since.slice(5,7)+' neste navegador.':'Histórico comercial: nenhum evento registrado ainda neste navegador.';
+ return base+(m.fail?' ⚠ '+m.fail+(m.fail===1?' gravação falhou':' gravações falharam')+' (última '+new Date(m.lastFail).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})+').':'');
+}
+// Tradução dos resultados do Gerenciador em eventos. O resultado "assinatura" é cobrança de assinatura, não contrato assinado;
+// "pagamento" é cobrança, não pagamento confirmado. Proposta enviada não conta como resposta do cliente.
+const EV_FROM_RESULT={sem_resposta:['tentativa_realizada','call'],whatsapp:['tentativa_realizada','whatsapp'],proposta:['proposta_enviada','proposal'],negociacao:['negociacao_iniciada','whatsapp'],assinatura:['cobranca_assinatura','whatsapp'],pagamento:['cobranca_pagamento','whatsapp']};
+// Chamada por resultTouch depois que o CRM confirmou a gravação e o resultado local foi salvo.
+function evFromResult(p,k,outcome,kindBefore){
+ try{
+  // Chave por dia: um tipo de tentativa por card por dia. Recuperar a confirmação, reprocessar a fila ou repetir no mesmo
+  // dia cai no mesmo evento (preferimos perder uma 2ª ligação no mesmo dia a contar em dobro).
+  const now=new Date(),day=followDate(0);
+  const kind=outcome?.kind||null,slot=outcome?.date?outcome.date+' '+(outcome.time||''):'';
+  const at=now.toISOString(),base={pipe:p,opp:k,occurredAt:at,status:'confirmado_crm',source:'atendimento'};
+  // A tentativa da cadência é registrada pela própria cadência (cadEvents), com o número da tentativa; aqui não repete.
+  if(kind&&EV_FROM_RESULT[kind]&&!outcome?.cad){const [type,channel]=EV_FROM_RESULT[kind];evRecord({...base,type,channel,key:day+'.'+kind});}
+  else if(!kind&&!kindBefore)evRecord({...base,type:'atendimento_registrado',key:day});
+  if(slot.trim())evRecord({...base,type:'compromisso_programado',dueAt:slot.trim().replace(' ','T'),key:day+'.'+(outcome.date||'')+'.'+String(outcome.time||'').replace(':','')});
+ }catch(e){fault('eventos','resultado','traduzir','operacional',e);}
+}
+// Mudanças da cadência local: início, tentativa (avanço de n) e encerramento. Chamada por cadPut depois de salvar.
+function evFromCadence(p,k,old,s,meta={}){
+ try{
+  if(!s||!s.c)return;const base={pipe:p,opp:k,cadenceType:s.c,occurredAt:new Date().toISOString(),source:'cadencia'},cyc=s.c+'.'+(s.start||'');
+  const wasActive=old?.st==='ativa'&&old.c===s.c&&old.start===s.start;
+  if(s.st==='ativa'&&!wasActive)evRecord({...base,type:'cadencia_iniciada',status:'informado_usuario',attemptNumber:s.n,key:cyc});
+  if(s.st==='ativa'&&wasActive&&Number.isInteger(s.n)&&s.n>old.n)evRecord({...base,type:'tentativa_realizada',status:'confirmado_crm',attemptNumber:s.n,key:cyc+'.'+s.n});
+  if(old?.st==='ativa'&&s.st!=='ativa'&&['respondeu','perdido','removida'].includes(s.st)){
+   evRecord({...base,type:'cadencia_encerrada',status:meta.auto?'inferido_local':s.st==='perdido'&&meta.crm?'confirmado_crm':'informado_usuario',result:s.st,attemptNumber:s.n,key:cyc});
+   // Resposta só quando o usuário marcou "respondeu"; o encerramento automático por proposta/negociação/cobrança não é prova de resposta.
+   if(s.st==='respondeu'&&!meta.auto)evRecord({...base,type:'resposta_confirmada',status:'informado_usuario',attemptNumber:s.n,key:cyc});
+  }
+ }catch(e){fault('eventos','cadencia','traduzir','operacional',e);}
+}
 // Dicas de leitura, nunca autorização para uma gravação.
 const ownerHints=new Map(),deltaCache=new Map();
 const hintOwner=(p,k)=>ownerHints.get(p+':'+k)?.owner;
@@ -1509,6 +1655,8 @@ function exportReport(){
  if(sentinel.missing.length)data.sentinel={checked:sentinel.checked,missing:sentinel.missing.map(x=>x.label)};
  // 0.9.1.0: falhas registradas (sem dados do cliente), as 30 mais recentes.
  {const fl=faultList().slice(-30).map(({k,...x})=>x);if(fl.length)data.faults=fl;}
+ // 0.9.3.0: histórico comercial só em contagens (sem ids de card).
+ data.events=evSummary();
  if(captures.length)data.captures=captures.map(c=>({...safeFields(c,'kind at drawerOpen ownerCategory'),controls:c.controls,menus:c.menus}));
  const url=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}));
  const a=el('a',undefined,document.body);a.href=url;a.download='SPHubs_DIAGNOSTICO_v'+VERSION+'_funil_'+p+'.json';
@@ -1712,6 +1860,14 @@ el('h4','Compatibilidade com o CRM',sentinelBox);
 const sentinelStatus=el('p','',sentinelBox,'counter');sentinelStatus.setAttribute('role','status');
 const sentinelList=el('div',undefined,sentinelBox);sentinelList.style.cssText='display:grid;gap:3px';
 const faultLine=el('p','',sentinelBox,'muted');
+// 0.9.3.0: histórico comercial. A conferência lê os eventos gravados neste navegador e confere a estrutura de cada um.
+const evLine=el('p','',sentinelBox,'muted');evLine.dataset.sphubsEventos='';
+const evAuditOut=el('p','',sentinelBox,'muted');evAuditOut.hidden=true;
+btn(sentinelBox,'Conferir histórico comercial',async()=>{
+ evAuditOut.hidden=false;evAuditOut.textContent='Conferindo…';
+ try{const a=await evAudit();evAuditOut.textContent=a.total?a.valid+' de '+a.total+' eventos íntegros · '+a.cards+(a.cards===1?' card':' cards')+' · '+Object.entries(a.byType).map(([t,n])=>t.replace(/_/g,' ')+' '+n).join(' · ')+(a.invalid?' · ⚠ '+a.invalid+' com problema ('+Object.keys(a.bad).join(', ')+')':''):'Nenhum evento gravado ainda neste navegador.';}
+ catch(e){evAuditOut.textContent='Não consegui ler o histórico comercial: '+faultHint(e);fault('eventos','conferir','ler','operacional',e);}
+});
 btn(sentinelBox,'Conferir agora',()=>{sentinel.seen.clear();sentinelCheck();sentinelCheck();sentinelRender();say(sentinel.missing.length?sentinelText():'Todos os encaixes conferidos estão no lugar.');});
 el('p','O Gerenciador confere sozinho, a cada 4 s, os pontos do CRM de que depende: o quadro e as janelas no Kanban e, com um card aberto, o cabeçalho, as tags, o responsável e os formulários. Só olha a página.',sentinelBox,'muted');
 function sentinelRender(){
@@ -1723,6 +1879,7 @@ function sentinelRender(){
  if(n)areas.mais.dataset.sentinel='1';else delete areas.mais.dataset.sentinel;
  // 0.9.1.0: resumo do registro central de falhas. O detalhe vai no diagnóstico único.
  {const fl=faultList(),c=fl.filter(x=>x.cat==='critica').length,t=fl.length?fl.length+(fl.length===1?' tipo de falha registrado':' tipos de falha registrados')+(c?' · '+c+(c===1?' crítica':' críticas'):'')+' · detalhes no diagnóstico único':'Nenhuma falha registrada.';if(faultLine.textContent!==t)faultLine.textContent=t;}
+ {const t=evLineText();if(evLine.textContent!==t)evLine.textContent=t;}
 }
 // 0.9.1.0: com a aba em segundo plano a Sentinela não confere; ao voltar, a próxima volta (até 4 s) confere de novo.
 setInterval(()=>{if(document.hidden)return;try{sentinelCheck();if(!body.hidden&&currentTab==='diag')sentinelRender();}catch(e){fault('diagnostico','sentinela','conferir','operacional',e);}},4000);
@@ -2472,7 +2629,9 @@ function ctrStart(k){
  const last=prev?.state==='ok'?{value:prev.value,okAt:prev.okAt||prev.at}:prev?.last||null;
  const e={at:Date.now(),state:'loading',last};ctrInfo.delete(k);ctrInfo.set(k,e);
  if(ctrInfo.size>30)ctrInfo.delete(ctrInfo.keys().next().value);
- e.promise=ctrLoad(k,(cid,signed)=>{if(e.state==='loading'){e.early={cid,signed};try{quickSync();}catch{}}}).then(v=>{e.state='ok';e.value=v;e.at=e.okAt=Date.now();e.last=null;},err=>{e.state='error';e.error=err?.message||'Falha ao ler o contrato.';e.at=Date.now();fault('financeiro','contrato','ler','operacional',err,{recoverable:true});})
+ e.promise=ctrLoad(k,(cid,signed)=>{if(e.state==='loading'){e.early={cid,signed};try{quickSync();}catch{}}}).then(v=>{e.state='ok';e.value=v;e.at=e.okAt=Date.now();e.last=null;
+  // 0.9.3.0: contrato assinado entra uma vez por contrato (a chave é o id do contrato); a data real da assinatura é desconhecida.
+  if(v?.signed===true)evRecord({pipe:'2',opp:k,type:'contrato_assinado',status:'observado_crm',source:'leitura_contrato',contractId:v.cid,occurredAt:null,key:String(v.cid)});},err=>{e.state='error';e.error=err?.message||'Falha ao ler o contrato.';e.at=Date.now();fault('financeiro','contrato','ler','operacional',err,{recoverable:true});})
   .finally(()=>{try{quickSync();}catch{}});
  return e;
 }
@@ -3260,6 +3419,7 @@ async function rescheduleRun(r,p,approved,date,time,expectedStage=stageOf(verify
  // Persist the confirmed write before any optional UI refresh. No retry on refresh failure.
  rescheduleHistoryChecks.set(p+':'+r.id,{activity:{key:approved.key,title:approved.title,link:approved.link},desired,stage});
  step.historyStatusAtConfirmation='pending';step.writeConfirmed=true;step.confirmationMode=step.liveProofSource;step.serverAccepted=rescheduleServerEvidence(trace?.finish(),desired);item.status='uncertain';sanPersist();lastScan.read=1;trace?.mark('reschedule_verified');rbLedgerPut(p,r.id,date);
+ evRecord({pipe:p,opp:r.id,type:'compromisso_reagendado',status:'confirmado_crm',source:'reagendar',activityId:/^\d+$/.test(String(approved.key))?approved.key:null,dueAt:String(desired).replace(' ','T'),occurredAt:new Date().toISOString(),key:String(approved.key).replace(/\D/g,'').slice(0,12)+'.'+String(desired).replace(/\D/g,'')});
  step.dirtyAfterPost=n.api.hasUnsavedChanges();step.scheduleEditModeAfterPost=n.s.scheduleEditMode;
  if(step.dirtyAfterPost!==false||step.scheduleEditModeAfterPost!==false||!rescheduleFormClean(n,verifyDrawer(r))){step.historyRefresh={result:'form_not_clean_preserved'};}
  else if(step.liveProof==='match'){step.historyRefresh={result:'match',source:'live_history'};}
@@ -4438,12 +4598,15 @@ function resultSave(v,deferHidden=false){
 }
 // Salva o resultado junto com o atendimento conferido, ainda sob a trava entre abas.
 function resultTouch(p,k,outcome=null){
+ const kindBefore=outcome?.kind||null;
  // 0.8.11.0: incluir/adiar na cadência criando compromisso não é tentativa nem resultado; a cadência local é gravada por quem chamou.
  if(outcome&&(outcome.kind==='cad_incluir'||outcome.kind==='cad_adiar'))outcome={...outcome,kind:null,cad:null};
  const v=resultAll(),day=followDate(0),result=outcome?.kind||null;
  (v[p]||(v[p]={}))[k]={day,attended:true,result,slot:outcome?.date?outcome.date+' '+outcome.time:'',misses:result==='sem_resposta'?Math.min(3,(v[p]?.[k]?.misses||0)+1):0,until:result==='retomar'?outcome.date:'',set:result?day:''};
  const saved=resultSave(v,true);
  if(saved&&outcome?.cad){try{if(!cadAdvance(p,k,outcome.cad,outcome.date))say('Atendimento conferido. A cadência deste card mudou em outra aba; confira a tentativa no card.');}catch(e){say('Atendimento conferido. '+e.message);}}
+ // 0.9.3.0: histórico comercial depois do resultado salvo. Não é aguardado e não muda o retorno.
+ if(saved)evFromResult(p,k,outcome,kindBefore);
  return saved;
 }
 function resultStamp(p,k){return JSON.stringify([followDate(0),resultGet(p,k)]);}
@@ -4548,6 +4711,8 @@ async function resultConfirm(ctx,prev){
     mutationContext(ctx.d,r,prev.stage,{pipeline:p});
     resultSet(p,r.id,prev.kind);
    });
+   // 0.9.3.0: só a classificação local, sem gravação no CRM: o evento fica como informado pelo usuário.
+   if(EV_FROM_RESULT[prev.kind]){const [type,channel]=EV_FROM_RESULT[prev.kind];evRecord({pipe:p,opp:r.id,type,channel,status:'informado_usuario',source:'classificacao',occurredAt:null,key:followDate(0)+'.'+prev.kind});}
    resultMsg={p,id:r.id,kind:'ok',text:'Classificação local atualizada · '+RESULT_LABEL[prev.kind]+'.'+cadAutoAnswer(p,r.id,prev.kind)};return true;
   }
   else if(prev.mode==='native'){await openLoss(r,p,prev.stage);}
@@ -4729,7 +4894,8 @@ function cadAll(){
 }
 function cadGet(p,k){return cadAll()[p]?.[k]||null;}
 function cadSave(v){try{persistChecked(localStorage,CAD_KEY,v);}catch{throw Error('Cadência local não salva. Confira o card sem repetir.');}if(currentTab==='day')try{dayRender();}catch{}if(currentTab==='cad')try{cadTabRender();}catch{}return true;}
-function cadPut(p,k,s){const v=cadAll();(v[p]||(v[p]={}))[k]=s;return cadSave(v);}
+// 0.9.3.0: cada mudança salva da cadência passa pelo histórico comercial (início, tentativa, encerramento).
+function cadPut(p,k,s,meta){const v=cadAll(),old=v[p]?.[k]||null;(v[p]||(v[p]={}))[k]=s;const ok=cadSave(v);if(ok)evFromCadence(p,k,old,s,meta);return ok;}
 function cadStepDate(c,start,i){const P=cadCfg()[c],dia=i<P.passos.length?P.passos[i][0]:P.perdido;let d=rbAddDays(start,dia);while(rbWeekend(d))d=rbAddDays(d,1);return d;}
 // Data do próximo compromisso depois de fazer a tentativa n+1 (ou da conferência final).
 function cadNextDate(s){const d=cadStepDate(s.c,s.start,s.n+1),min=quickDay(1);return d<min?min:d;}
@@ -4740,7 +4906,7 @@ function cadStart(p,k,c,step){
  const today=followDate(0),start=rbAddDays(today,-P.passos[step-1][0]);
  cadPut(p,k,{c,n:step-1,start,next:today,st:'ativa',fim:'',resp:null,hist:[],set:today});
 }
-function cadEnd(p,k,st){const s=cadGet(p,k);if(!s||s.st!=='ativa')return false;const x={...s,st,fim:followDate(0),resp:st==='respondeu'?s.n:s.resp};cadPut(p,k,x);if(st!=='removida')cadLogPut(p,k,x);return true;}
+function cadEnd(p,k,st,meta){const s=cadGet(p,k);if(!s||s.st!=='ativa')return false;const x={...s,st,fim:followDate(0),resp:st==='respondeu'?s.n:s.resp};cadPut(p,k,x,meta);if(st!=='removida')cadLogPut(p,k,x);return true;}
 // 0.8.7.0: registro dos resultados da cadência (só encerradas: respondeu ou perdido). Fica 400 dias, separado da carteira ativa.
 const CAD_LOG_KEY='sphubs-cadencia-resultados-v087',CAD_LOG_DAYS=400;
 function cadLogAll(){
@@ -4764,7 +4930,7 @@ function cadLogSeed(){
 const CAD_ANSWER_KINDS=['proposta','negociacao','assinatura','pagamento'];
 function cadAutoAnswer(p,k,kind){
  if(!CAD_ANSWER_KINDS.includes(kind))return '';
- try{const s=cadGet(p,k);if(!s||s.st!=='ativa')return '';const x={...s,st:'respondeu',fim:followDate(0),resp:s.n};cadPut(p,k,x);cadLogPut(p,k,x,true);return ' Cadência encerrada: respondeu depois da tentativa '+s.n+'.';}catch{return '';}
+ try{const s=cadGet(p,k);if(!s||s.st!=='ativa')return '';const x={...s,st:'respondeu',fim:followDate(0),resp:s.n};cadPut(p,k,x,{auto:true});cadLogPut(p,k,x,true);return ' Cadência encerrada: respondeu depois da tentativa '+s.n+'.';}catch{return '';}
 }
 // Números da cadência c no período (dias). Taxa da tentativa i = responderam depois dela ÷ chegaram a fazê-la.
 function cadStats(p,c,days){
@@ -6106,7 +6272,8 @@ async function openLoss(r,p,stage){
 function confirmLoss(w){
  if(!w||w!==resultLostWatch||activePipeline()!==w.p)return;
  resultLostWatch=null;
- try{cadEnd(w.p,w.id,'perdido');}catch(e){say(e.message);}
+ try{cadEnd(w.p,w.id,'perdido',{crm:true});}catch(e){say(e.message);}
+ evRecord({pipe:w.p,opp:w.id,type:'oportunidade_perdida',status:'confirmado_crm',source:'perdido',occurredAt:new Date().toISOString(),key:followDate(0)});
  resultSet(w.p,w.id,'perdido');
  resultMsg={p:w.p,id:w.id,kind:'ok',text:'Perdido confirmado pelo CRM.'};
  say('Card #'+w.id+' marcado como perdido em Meu dia.');
@@ -6133,7 +6300,17 @@ if(typeof window.jQuery==='function'){
   const d=drawer();
   if(d&&drawerIdentity(d).join(',')!==w.id)return;
   try{confirmLoss(w);}catch(e){say(e.message);}
- }).on('hidden.bs.modal.sphubsResult','#crm360-modal-lost',()=>{
+ });
+ // 0.9.3.0: Perdido e Ganho marcados direto no CRM (sem o Gerenciador) também entram no histórico, como observados.
+ // O payload do Ganho não foi conferido no CRM real: só grava se trouxer o id numérico do card.
+ window.jQuery(document).on('crm360:opportunity:lost.sphubsEventos crm360:opportunity:won.sphubsEventos',(event,data)=>{
+  const p=activePipeline(),k=String(data?.opportunity_id??data?.id??'');
+  if(!DEFAULTS[p]||!/^\d+$/.test(k))return;
+  const won=event.type==='crm360:opportunity:won'||data?.status==='won';
+  if(!won&&data?.status&&data.status!=='lost')return;
+  evRecord({pipe:p,opp:k,type:won?'venda_ganha':'oportunidade_perdida',status:'observado_crm',source:'evento_crm',occurredAt:new Date().toISOString(),key:followDate(0)});
+ });
+ window.jQuery(document).on('hidden.bs.modal.sphubsResult','#crm360-modal-lost',()=>{
   const w=resultLostWatch;
   if(w)setTimeout(()=>{if(resultLostWatch===w)endLossWatch(w);},400);
  });
