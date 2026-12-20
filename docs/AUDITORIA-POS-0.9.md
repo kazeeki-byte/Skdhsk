@@ -48,7 +48,15 @@ Revisão complementar:
 
 Conclusão: o cenário da auditoria (criar para daqui a 5 dias com outro para amanhã) **não acontece na criação**, porque o Gerenciador recusa criar com outro pendente. Ele **acontece no Reagendar com várias atividades**, e o efeito é conservador: nunca confirma uma atividade errada, nunca repete, mas deixa uma pendência que não precisava. Não foi encontrado caminho que conclua falha só porque a próxima atividade é outra.
 
-Não implementado nesta versão: a prova alternativa para "várias" depende de saber o que o CRM devolve no evento `next-step-saved` quando a próxima ação não é a reagendada. Isso só se vê no CRM real, com um reagendamento de teste. **Pendente no CRM real, precisa da sua autorização.**
+**Teste no CRM real (20/12/2026, autorizado pelo Caio, card 1848 de Renovações):** com o compromisso 4271 (21/12 09:00) pendente, foi criado o 4483 (22/12 09:00) por Registrar nota, reagendado para 09:10 e depois concluído. O card terminou como estava.
+
+- `save_interaction` devolve `activity_id` e `activity` (a atividade nova) separados de `next_activity` (a mais cedo). É a evidência nº 1 do plano para criação.
+- `postpone_activity` devolve `activity_id` (a reagendada), sem o novo prazo, e `next_activity` = a mais cedo.
+- O evento `crm360:opportunity:next-step-saved` traz sempre a próxima ação do card, não a atividade tocada.
+- O histórico da tela não mostra a atividade nova enquanto a Central não é recarregada (atualização parcial da interface).
+- O GET da Central (`opportunity_center/load`) traz em `timeline.items` cada atividade com `activity_id`, `opportunity_id`, `owner_id`, `status`, `completed_at` e `due_at`. É a evidência nº 2/3 do plano.
+
+**0.9.1.1:** no Reagendar com várias atividades, quando a prova normal falha, o Gerenciador aceita a resposta do POST com a mesma atividade e faz uma leitura do GET: confirma só se a atividade reagendada estiver pendente, sua, no card certo e no novo prazo, e a próxima ação for outra pendente anterior (`activityItemProof`, `otherHeaderProof`, testes em `tests/unit.cjs`). Qualquer outra resposta mantém a pendência como antes. Nunca repete a gravação. Ainda não testado pelo próprio Gerenciador no CRM real: confirmar no primeiro uso.
 
 ## 3.4 Falhas silenciosas · 91 `catch{}` classificados
 

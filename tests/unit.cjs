@@ -115,4 +115,32 @@ test('Contrato · idade da leitura',()=>{
  assert.equal(ctrAge(at,at+125*60000),'há 2 h');
  assert.equal(ctrAge(at,at-5000),'10h03');
 });
+// ---------- Prova de uma atividade pelo GET da Central (3.7) ----------
+// Formato conferido no CRM real em 20/12/2026 (card 1848): duas pendentes, a reagendada (4483) depois da próxima ação (4271).
+const {activityItemProof,otherHeaderProof}=pure('activityProof',['activityItemProof','otherHeaderProof']);
+const act=(id,due,extra={})=>({kind:'activity',id,activity_id:id,opportunity_id:1848,owner_id:137,status:'pending',completed_at:null,due_at:due,...extra});
+const boot=(items,next)=>({opportunity:{id:1848,owner_id:137},next_activity:next,timeline:{items:[{kind:'interaction',id:5299,activity_id:4483},...items]}});
+const real=boot([act(4483,'2026-12-22 09:10:00'),act(4271,'2026-12-21 09:00:00')],{id:4271,due_at:'2026-12-21 09:00:00'});
+const want={opp:'1848',key:'4483',due:'2026-12-22 09:10',owner:'137'};
+test('Prova 3.7 · reagendada depois de outro compromisso confirma pelo item da atividade',()=>{
+ assert.equal(activityItemProof(real,want),'match');assert.equal(otherHeaderProof(real,'4483','2026-12-22 09:10'),true);
+});
+test('Prova 3.7 · prazo antigo, outro dono, concluída ou outro card não confirmam',()=>{
+ assert.equal(activityItemProof(boot([act(4483,'2026-12-22 09:00:00')],null),want),'mismatch');
+ assert.equal(activityItemProof(boot([act(4483,'2026-12-22 09:10:00',{owner_id:25})],null),want),'mismatch');
+ assert.equal(activityItemProof(boot([act(4483,'2026-12-22 09:10:00',{status:'completed',completed_at:'2026-12-20 15:56:56'})],null),want),'mismatch');
+ assert.equal(activityItemProof(boot([act(4483,'2026-12-22 09:10:00',{opportunity_id:1849})],null),want),'mismatch');
+ assert.equal(activityItemProof({...real,opportunity:{id:1848,lost_at:'2026-12-20'}},want),'mismatch');
+});
+test('Prova 3.7 · mesma hora em outra atividade não confirma; ausência não é falha',()=>{
+ assert.equal(activityItemProof(boot([act(4484,'2026-12-22 09:10:00')],null),want),'missing');
+ assert.equal(activityItemProof({},want),'missing');
+ assert.equal(activityItemProof(boot([act(4483,'2026-12-22 09:10:00'),act(4483,'2026-12-22 09:10:00')],null),want),'ambiguous');
+});
+test('Prova 3.7 · próxima ação precisa ser outra pendente anterior',()=>{
+ assert.equal(otherHeaderProof(boot([act(4483,'2026-12-22 09:10:00')],{id:4483,due_at:'2026-12-22 09:10:00'}),'4483','2026-12-22 09:10'),false);
+ assert.equal(otherHeaderProof(boot([act(4483,'2026-12-22 09:10:00'),act(4271,'2026-12-23 09:00:00')],{id:4271,due_at:'2026-12-23 09:00:00'}),'4483','2026-12-22 09:10'),false);
+ assert.equal(otherHeaderProof(boot([act(4483,'2026-12-22 09:10:00')],{id:4271,due_at:'2026-12-21 09:00:00'}),'4483','2026-12-22 09:10'),false);
+ assert.equal(otherHeaderProof(boot([act(4483,'2026-12-22 09:10:00')],null),'4483','2026-12-22 09:10'),false);
+});
 console.log('unit: '+count+' testes aprovados');
