@@ -41,6 +41,8 @@ function montarCentral(){
   if(/\/admin\/contracts\/contract\/\d+$/.test(u)){
    leiturasContrato.push(u);
    if((opts?.method||'GET')!=='GET')throw Error('Operação não permitida');
+   // 0.9.1.0: window.falharContrato simula o admin fora do ar numa releitura.
+   if(window.falharContrato)return new Response('erro',{status:404});
    const n=u.split('/').pop();
    const sig=c.assinado===false?'<a href="/admin/contracts/mark_as_signed/'+n+'">Marcar como assinado</a>':'<a href="/admin/contracts/clear_signature/'+n+'">Assinatura Clara</a>';
    return new Response('<html><body><select name="client"><option value="'+(c.cliente||'42')+'" selected>Cliente</option></select>'+sig+'<a href="/contract/'+n+'/abc123">Visualizar contrato</a><div class="tc-content"><table><tr><td>CONTRATANTE.:</td><td>{client_company}</td></tr></table></div></body></html>',{headers:{'content-type':'text/html'}});
