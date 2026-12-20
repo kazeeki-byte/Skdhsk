@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         SPHubs - Gerenciador de Carteira
 // @namespace    caio-sp-segmed
-// @version      0.9.3.0
+// @version      0.9.3.1
 // @description  Atendimento por card com cadência de retomadas, retomada de marcados, preservação do retorno, rascunhos e conferência financeira
 // @match        https://app.crmsphubs.com.br/admin/*
 // @run-at       document-idle
@@ -12,6 +12,7 @@
 // ==/UserScript==
 (() => {
 'use strict';
+// 0.9.3.1: Histórico comercial abre também um banco que já existia vazio (sem a área de eventos), criando-a numa versão acima, em vez de falhar em todas as gravações.
 // 0.9.3.0: Histórico de eventos comerciais no IndexedDB deste navegador (sphubs-eventos): cadência, tentativas, compromissos, reagendamentos, proposta, negociação, cobranças, contrato assinado, ganho e perdido, só com confirmação do CRM ou escolha do usuário. Id determinístico evita duplicar; falha não bloqueia o CRM. Linha e conferência em Ajustes → Diagnóstico.
 // 0.9.2.0: Código organizado em src/ (22 pedaços por área) e montado por tools/montar.cjs no mesmo arquivo de sempre. O arquivo publicado é a mesma concatenação, byte a byte, da 0.9.1.1 (só a versão muda). Nenhuma regra mudou.
 // 0.9.1.1: Reagendar num card com várias atividades confirma pelo servidor quando o reagendado fica depois de outro compromisso: resposta do CRM com a mesma atividade e leitura da Central com ela pendente, sua, no novo prazo (conferido no CRM real). Antes ficava como pendência para conferir, mesmo salvo. Uma leitura só, nunca repete a gravação.
@@ -106,7 +107,7 @@
 // 0.6.8: leitura de agenda tolerante a transições do Kanban; observador de avisos só durante execuções;
 // rastreio nativo completo (rede, histórico após reabertura, atributos do card). Gravações e provas inalteradas.
 // 0.9.1.0: configuração central. Versão e identidade do usuário num lugar só; as conferências de identidade continuam onde estavam.
-const VERSION='0.9.3.0';
+const VERSION='0.9.3.1';
 const ME_ID='137',ME_NAME='Caio Nunes Amelotti';
 // 0.9.1.0: registro central de falhas. Guarda só o que ajuda a diagnosticar: quando, versão, módulo, operação, etapa,
 // categoria (critica | operacional | visual), um código técnico, se a operação pode ser recuperada e quantas vezes repetiu.
@@ -705,22 +706,36 @@ function evCheck(e){
 // </pure:eventos>
 const EV_DB='sphubs-eventos',EV_STORE='eventos',EV_META_KEY='sphubs-eventos-meta-v1';
 const evState={db:null,opening:null,seen:new Set(),saved:0,dup:0,fail:0,warned:false};
+// 0.9.3.1: a versão do banco é independente da versão do esquema do evento. Se o banco já existir sem a store (criado vazio
+// por outra ferramenta ou aberto por fora sem versão), reabre numa versão acima para criá-la, em vez de falhar para sempre.
+const EV_DB_VERSION=1;
+function evUpgrade(db){
+ if(!db.objectStoreNames.contains(EV_STORE)){const s=db.createObjectStore(EV_STORE,{keyPath:'eventId'});s.createIndex('ciclo','cycleId');s.createIndex('gravado','recordedAt');s.createIndex('tipo','eventType');}
+}
+function evOpenAt(ver){
+ return new Promise((res,rej)=>{
+  if(typeof indexedDB==='undefined'||!indexedDB)return rej(Error('IndexedDB indisponível neste navegador.'));
+  const q=ver?indexedDB.open(EV_DB,ver):indexedDB.open(EV_DB);
+  // Migrações: cada versão do banco só acrescenta o que falta, sem apagar eventos.
+  q.onupgradeneeded=()=>evUpgrade(q.result);
+  q.onsuccess=()=>res(q.result);
+  q.onerror=e=>{const err=q.error;if(err?.name==='VersionError'){e.preventDefault();res(null);}else rej(err||Error('IndexedDB não abriu.'));};
+  q.onblocked=()=>rej(Error('IndexedDB bloqueado por outra aba.'));
+ });
+}
+async function evOpenFresh(){
+ let db=await evOpenAt(EV_DB_VERSION);
+ if(!db)db=await evOpenAt(0);// banco já numa versão maior (de uma versão futura do Gerenciador): abre como está
+ if(!db.objectStoreNames.contains(EV_STORE)){const v=db.version+1;db.close();db=await evOpenAt(v);}
+ if(!db||!db.objectStoreNames.contains(EV_STORE))throw Error('Histórico comercial sem a área de eventos.');
+ db.onversionchange=()=>{try{db.close();}catch{}if(evState.db===db)evState.db=null;};
+ db.onclose=()=>{if(evState.db===db)evState.db=null;};
+ return db;
+}
 function evOpen(){
  if(evState.db)return Promise.resolve(evState.db);
  if(evState.opening)return evState.opening;
- evState.opening=new Promise((res,rej)=>{
-  if(typeof indexedDB==='undefined'||!indexedDB)return rej(Error('IndexedDB indisponível neste navegador.'));
-  const q=indexedDB.open(EV_DB,EV_SCHEMA);
-  // Migrações incrementais: cada versão do esquema acrescenta o que falta a partir da versão anterior, sem apagar eventos.
-  q.onupgradeneeded=e=>{
-   const db=q.result;
-   if(e.oldVersion<1){const s=db.createObjectStore(EV_STORE,{keyPath:'eventId'});s.createIndex('ciclo','cycleId');s.createIndex('gravado','recordedAt');s.createIndex('tipo','eventType');}
-  };
-  q.onsuccess=()=>{const db=q.result;db.onversionchange=()=>{try{db.close();}catch{}evState.db=null;};evState.db=db;res(db);};
-  q.onerror=()=>rej(q.error||Error('IndexedDB não abriu.'));
-  q.onblocked=()=>rej(Error('IndexedDB bloqueado por outra aba.'));
- });
- evState.opening.then(()=>{evState.opening=null;},()=>{evState.opening=null;});
+ evState.opening=evOpenFresh().then(db=>{evState.db=db;evState.opening=null;return db;},err=>{evState.opening=null;throw err;});
  return evState.opening;
 }
 function evMeta(){try{const v=JSON.parse(localStorage.getItem(EV_META_KEY)||'null');return v&&typeof v==='object'&&v.byType&&typeof v.byType==='object'?v:{since:'',last:'',n:0,byType:{},fail:0,lastFail:''};}catch{return {since:'',last:'',n:0,byType:{},fail:0,lastFail:''};}}

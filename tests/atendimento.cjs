@@ -1716,7 +1716,7 @@ async function run(browser){
   assert.deepEqual(l.map(e=>e.eventType).sort(),['compromisso_programado','tentativa_realizada']);
   const t=l.find(e=>e.eventType==='tentativa_realizada');
   assert.equal(t.eventId,'tentativa_realizada:1:22:'+day+'.whatsapp');
-  assert.deepEqual([t.channel,t.confirmationStatus,t.opportunityId,t.pipelineId,t.schemaVersion,t.scriptVersion],['whatsapp','confirmado_crm','22','1',1,'0.9.3.0']);
+  assert.deepEqual([t.channel,t.confirmationStatus,t.opportunityId,t.pipelineId,t.schemaVersion,t.scriptVersion],['whatsapp','confirmado_crm','22','1',1,'0.9.3.1']);
   assert.match(l.find(e=>e.eventType==='compromisso_programado').dueAt,/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/);
   // Nada do texto do card, do nome ou do telefone.
   assert.ok(!JSON.stringify(l).match(/Fictício|Mensagem|\(\d{2}\)|@/));
@@ -1755,6 +1755,15 @@ async function run(browser){
   assert.deepEqual((await eventos(p)).map(e=>e.eventType+':'+e.opportunityId+':'+e.confirmationStatus).sort(),['oportunidade_perdida:22:observado_crm','venda_ganha:11:observado_crm']);
   assert.ok(ev.every(e=>e.occurredAt));await noWrite(p);
  });
+ // 0.9.3.1: no Chrome real o banco já existia vazio (versão 1 sem a store) e toda gravação falhava.
+ await test('Eventos · banco existente sem a área de eventos é completado e grava',async p=>{
+  await p.click('[data-result=whatsapp]');await p.click('.sr-go');
+  await p.locator('.sr-position').filter({hasText:'2 de 2'}).waitFor({timeout:18000});
+  const l=await esperaEventos(p,2);
+  assert.ok(l.some(e=>e.eventType==='tentativa_realizada'));
+  assert.equal(await p.evaluate(()=>indexedDB.databases().then(d=>d.find(x=>x.name==='sphubs-eventos').version)),2);
+  assert.equal(await p.evaluate(()=>JSON.parse(localStorage.getItem('sphubs-eventos-meta-v1')).fail||0),0);
+ },'1',['22','11'],()=>new Promise(r=>{const q=indexedDB.open('sphubs-eventos');q.onsuccess=()=>{q.result.close();r();};}));
  await test('Eventos · falha do IndexedDB não bloqueia o registro no CRM e aparece no diagnóstico',async p=>{
   await p.click('[data-result=whatsapp]');await p.click('.sr-go');
   await p.locator('.sr-position').filter({hasText:'2 de 2'}).waitFor({timeout:18000});
