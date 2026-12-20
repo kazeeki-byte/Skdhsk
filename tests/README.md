@@ -1,4 +1,25 @@
-# SPHubs 0.8.14.0 · Atendimento no card
+# SPHubs 0.9.0.0 · Atendimento no card
+
+## Sentinela do CRM
+
+A cada 4 s o Gerenciador confere, só olhando a página, os pontos do CRM de que depende: no Kanban, o quadro, o sinal de agenda dos cards e as janelas Reagendar e Perdido; com um card aberto há 3 s, o cabeçalho, o formulário do card, a lista de tags, o formulário de atendimento, a data do próximo compromisso, o responsável e os dados do card. Um ponto só é dado como ausente depois de duas conferências seguidas. Quando algum falta, a faixa do card mostra um aviso amarelo com o que mudou e o que evitar, o painel recolhido mostra "⚠ CRM mudou", o botão Ajustes ganha ⚠ e **Ajustes → Diagnóstico → Compatibilidade com o CRM** lista cada ponto (com **Conferir agora**). O diagnóstico único leva `sentinel.missing`. Não clica, não consulta e não grava nada.
+
+## Faixa única no card
+
+A faixa fica mais baixa: **Card já é seu**, o selo do contrato e **Copiar dados** dividem a primeira linha com o status do responsável (o texto longo aparece ao passar o mouse; erros quebram a linha). Depois vêm a cadência, uma linha com o status do resultado e a fila (atendidos hoje, posição e **Próximo marcado**) e os botões do resultado. Nenhum botão saiu. Atalhos com o card em foco: **1–4** resultados, **F** Feito, sem resposta (cadência, abre a prévia), **P** Próximo marcado, **C** Copiar dados do contrato.
+
+## Painel enxuto
+
+O painel mostra **Meu dia**, **Ajustes** e **Mais ▾**. Cadência, Carteira e Lote ficam em **Mais ▾** e continuam à vista enquanto uma delas estiver aberta. **Menos ▴** volta ao Meu dia.
+
+## Leitura do contrato mais rápida
+
+Com o card de renovação aberto, o Gerenciador usa os dados que a Central do CRM já carregou, em vez de pedir o card de novo (no CRM real essa consulta levou de 0,4 a 10 s). A página do contrato no admin continua necessária: o JSON do card não traz o link de visualização, e o campo de assinatura do card vem preenchido também em contratos não assinados. O selo assinado/não assinado aparece assim que o admin responde, antes da visualização. A leitura fica 15 min na memória da aba.
+
+## Sem sincronização com o Google
+
+A sincronização com o Google Drive saiu (URL do Apps Script, registro de resultados, envio, JSON e importação). Ao abrir, o Gerenciador apaga do navegador o endereço salvo, o registro e a fila de envio; **Deixar para depois** continua valendo. **Analisar renovações** continua igual e local. **Parar análise** termina o card em leitura e guarda o que já foi lido; **Retomar análise** continua dali e **Reler só o que mudou** reaproveita os cards sem alteração há até 15 min.
+
 
 ## Reagendar pelo card não deixa o card preso
 
@@ -30,7 +51,7 @@ A faixa do card ficou mais baixa para sobrar espaço ao histórico. Na cadência
 
 ## Painel em 5 áreas
 
-O painel tem 5 áreas por objetivo. Onde há mais de uma tela, as subáreas aparecem em pílulas logo abaixo, e cada área lembra a última subárea aberta.
+O painel tem 5 áreas por objetivo (desde a 0.9.0.0, Cadência, Carteira e Lote ficam em **Mais ▾**). Onde há mais de uma tela, as subáreas aparecem em pílulas logo abaixo, e cada área lembra a última subárea aberta.
 
 - **Meu dia**: contadores clicáveis (retomadas, a classificar e retornos, vencidos, pendências), **Próximo da fila (N)**, Cadência · retomadas e o restante do dia.
 - **Cadência**: carteira ativa, resultados e dias de cada cadência.
@@ -63,7 +84,7 @@ A 0.8.2.9 apaga uma única vez, ao iniciar, as pausas de Conferência gravadas p
 
 O diagnóstico mostra as pausas em `traffic.holds`, os erros recentes em `traffic.recentErrors` e as novas tentativas de consulta em `traffic.proofRetries` e as pausas por 403 repetido em `traffic.deniedBursts`.
 
-Mantenha a aba aberta. Para continuar uma leitura interrompida após a espera, use **Meu dia → Google Drive → Retomar leitura**. Confira pendências de gravação antes de repetir qualquer ação. O modo silencioso prefere adiar por uma hora e protege contra avisos recriados pelo identificador ou, quando ausente, pelo texto na mesma aba por um minuto. Avisos indistinguíveis podem exigir intervenção manual.
+Mantenha a aba aberta. Para continuar uma leitura interrompida após a espera, use **Meu dia → Retomar análise**. Confira pendências de gravação antes de repetir qualquer ação. O modo silencioso prefere adiar por uma hora e protege contra avisos recriados pelo identificador ou, quando ausente, pelo texto na mesma aba por um minuto. Avisos indistinguíveis podem exigir intervenção manual.
 
 Use **Atualizar pagamentos** para consultar as listagens financeiras. A conferência de ganho continua verificando dados recentes. Na triagem de renovações, a ferramenta pode reutilizar por até cinco minutos a classificação do histórico quando a versão do card e a data de atualização conferem. A conferência ao abrir a sugestão consulta o CRM novamente.
 
@@ -111,26 +132,17 @@ Os códigos C1, C2 etc. associam operações do mesmo card somente dentro do arq
 - Se a resposta da tag não chegar, o atalho consulta os IDs vinculados. Se o CRM não os devolver e faltar a confirmação nativa, confira manualmente. Não crie outra tag.
 - Ao registrar um novo retorno, observe o histórico, o horário e o contador. Em caso de divergência, mantenha o card aberto e use **Pendências → Conferir retorno no servidor**. Essa opção aparece para retornos novos verificáveis da mesma sessão e dia. Exige que a atividade e o histórico coincidam. Não repete a gravação nem avança para outro card.
 - **Conferi este card · liberar** remove o bloqueio e as mensagens locais depois da sua conferência manual. A liberação por si só não comprova atendimento nem incrementa o contador.
-- A atualização não recupera contagens antigas automaticamente. O Apps Script continua compatível.
+- A atualização não recupera contagens antigas automaticamente.
 
-## Atualizar sem repetir a varredura
+## Meus vencidos em lote · conferência
 
-1. Guarde o JSON antes de atualizar o Tampermonkey. No funil original, carregue as páginas do Kanban para disponibilizar os cards. Isso não faz a análise individual.
-2. Em **Meu dia → Usar JSON já lido**, escolha o SPHubs-GOOGLE de uma leitura completa. O arquivo recupera a fila e os responsáveis informados naquela leitura. Não reenvia o lote, não confirma resultados nem altera o CRM. Arquivos de alterações podem ser parciais.
-3. SPHubs-retorno também recupera sugestões e confirma um lote pendente correspondente. O conector 0.8.1.0 permanece compatível. Seu retorno não inclui os responsáveis. Se necessário, importe primeiro o lote original.
-4. Para novas leituras de Renovações, **Analisar renovações** e **Ler localmente** já alimentam a mesma central e preparam o lote. Envie uma única vez. A opção de alterações só reaproveita registros confirmados na mesma aba, com versão, data de atualização e contrato estáveis, por até 15 minutos. Os arquivos antigos não têm assinatura de versão.
-5. Em **Reagendar lote → Meus vencidos**, confira a lista dos cards carregados. Se faltarem responsáveis, consulte os vencidos. Selecione um bloco e use **Conferir pelo servidor (sem gravar)**. Confira prazos e bloqueios. A opção **Conferir marcados (sem gravar)** permanece disponível para a conferência com abertura de cards. Uma prévia substitui a outra.
-6. Somente após aprovação, a execução usa a Central nativa do CRM. Confira o resultado antes do próximo bloco. O limite é de 20 por execução. Em caso de gravação incerta, consulte Pendências antes de repetir.
-
-
-## Google Drive
-
-Consulte integracao/LEIA-ME.txt. Use uma cópia sem clientes para validar a implantação. Rode também `node tests/drive.cjs` e `node tests/ponte.cjs`. Os testes locais simulam o serviço do Google. A integração real exige autorização privada na conta proprietária.
+1. Em **Reagendar lote → Meus vencidos**, confira a lista dos cards carregados. Se faltarem responsáveis, consulte os vencidos. Selecione um bloco e use **Conferir pelo servidor (sem gravar)**. Confira prazos e bloqueios. A opção **Conferir marcados (sem gravar)** permanece disponível para a conferência com abertura de cards. Uma prévia substitui a outra.
+2. Somente após aprovação, a execução usa a Central nativa do CRM. Confira o resultado antes do próximo bloco. O limite é de 20 por execução. Em caso de gravação incerta, consulte Pendências antes de repetir.
 
 ## Central de atendimento · Renovações
 
 1. No funil **Renovações**, confira os filtros. Se houver mais páginas, use **Carteira → Carregar carteira completa**. Feche o card aberto.
-2. Em **Meu dia**, clique em **Analisar renovações**. A análise usa o dia local do navegador. Confira o total lido e o aviso de Kanban parcial. **Parar análise** interrompe a varredura e permite retomar o lote na mesma aba pelo painel do Drive.
+2. Em **Meu dia**, clique em **Analisar renovações**. A análise usa o dia local do navegador. Confira o total lido e o aviso de Kanban parcial. **Parar análise** termina o card em leitura e permite continuar na mesma aba com **Retomar análise**.
 3. Compare com um contrato cuja data de término seja hoje. A análise considera o contrato vinculado pelo número e confere o cliente na listagem. Também lê campos explícitos de validade e datas rotuladas no card. Um compromisso atrasado ou uma fatura vencida não comprova o vencimento de um laudo.
 4. Para sugerir abordagem, o card precisa estar sem tag, sem compromisso e sem indício de contato na oportunidade de renovação. Um contato antigo nesse card também impede a sugestão. A análise separa casos com tags, compromissos, interações, pendências e dados inconclusivos em **Conferência manual**. Confira os contatos feitos fora do CRM.
 5. **Conferir card** relê o responsável e o histórico da sugestão antes de abrir. A análise não assume oportunidades, envia mensagens ou altera contratos. Refazer a análise atualiza a lista. Verifique também que a seção não aparece no Comercial.

@@ -45,7 +45,7 @@ function montarCentral(){
    const sig=c.assinado===false?'<a href="/admin/contracts/mark_as_signed/'+n+'">Marcar como assinado</a>':'<a href="/admin/contracts/clear_signature/'+n+'">Assinatura Clara</a>';
    return new Response('<html><body><select name="client"><option value="'+(c.cliente||'42')+'" selected>Cliente</option></select>'+sig+'<a href="/contract/'+n+'/abc123">Visualizar contrato</a><div class="tc-content"><table><tr><td>CONTRATANTE.:</td><td>{client_company}</td></tr></table></div></body></html>',{headers:{'content-type':'text/html'}});
   }
-  if(/\/contract\/\d+\/abc123$/.test(u)){leiturasContrato.push(u);return new Response('<html><body>'+contratoHtml({razao:'VIVACLIN EXEMPLO LTDA'})+'</body></html>',{headers:{'content-type':'text/html'}});}
+  if(/\/contract\/\d+\/abc123$/.test(u)){leiturasContrato.push(u);if(window.prenderVisualizacao)await new Promise(r=>window.soltarVisualizacao=r);return new Response('<html><body>'+contratoHtml({razao:'VIVACLIN EXEMPLO LTDA'})+'</body></html>',{headers:{'content-type':'text/html'}});}
   if(opts?.cache!=='no-store'&&/\/opportunity_center\/load\/\d+$/.test(u)&&new URL(location.href).searchParams.get('pipeline_id')==='2'){
    const id=u.split('/').pop();leiturasContrato.push(u);
    return Response.json({data:{bootstrap:{opportunity:{id,pipeline_id:2,client_id:42,renewal_contract_id:c.contrato??59,header_company_name:'Empresa '+id},rnv_panel:{contract_id:c.contrato??59,client_id:42,new_contract_id:0,contacts:[{name:'Outro Contato',is_primary:false},{name:'Samuel Exemplo',is_primary:true}],card_block:{contract_id:c.contrato??59,end_date:'2026-10-17',expires_line:'vence em 305 dias',value_display:'R$ 298,15',type:'Elaboração do POP',contact_name:'Samuel Exemplo'}}}}});
@@ -90,7 +90,10 @@ function montarCentral(){
    '<span class="crm360-card-task-signal crm360-card-task-signal--none" data-task-signal-status="none">Sem próxima atividade</span></div>').appendTo(board);
   card.find('a').on('click',()=>{
    const actual=window.diferente?'33':id;
-   state.oppId=actual;state.open=true;overlay.show();drawer.text('Carregando');abertos.push(actual);
+   state.oppId=actual;state.open=true;
+   // 0.9.0.0: como no CRM real, a Central guarda os dados do card aberto (window.estadoRnv liga o painel de renovação).
+   if(window.estadoRnv)state.bootstrap={...state.bootstrap,opportunity:{...state.bootstrap.opportunity,id:Number(actual),pipeline_id:2,client_id:42,renewal_contract_id:59,header_company_name:'Empresa '+actual},rnv_panel:{contract_id:59,client_id:42,new_contract_id:0,card_block:{contract_id:59}}};
+   overlay.show();drawer.text('Carregando');abertos.push(actual);
    setTimeout(()=>render(actual),40);
   });
  }
