@@ -1,3 +1,7 @@
+# SPHubs 0.9.2.0 · Código organizado
+
+O código agora fica em `src/`, separado por área, e `node tools/montar.cjs` monta o mesmo `sphubs-gerenciador.user.js` de sempre (mesma URL de atualização). Nada muda no uso: o arquivo publicado é igual ao da 0.9.1.1, fora o número da versão. Detalhes em `docs/ARCHITECTURE.md`.
+
 # SPHubs 0.9.1.1 · Reagendar com várias atividades
 
 Num card com mais de um compromisso, reagendar um deles para depois de outro deixava o Gerenciador sem prova (a próxima ação do card continua sendo a mais cedo), e o card ia para Pendências mesmo salvo. Agora, nesse caso, ele confere com uma leitura do card no servidor: a atividade reagendada tem que estar pendente, ser sua, estar no card certo e no novo prazo, e a próxima ação tem que ser outro compromisso anterior. Se algo não bater, continua como antes (Pendências, sem repetir).

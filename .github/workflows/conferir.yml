@@ -1,0 +1,20 @@
+# Só confere. Não publica, não altera a main e não mexe no arquivo que o Tampermonkey baixa.
+name: Conferir montagem e testes rápidos
+on:
+  pull_request:
+  push:
+    branches: [main]
+jobs:
+  conferir:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Arquivo publicado igual à montagem de src/
+        run: node tools/montar.cjs --check
+      - name: Sintaxe do arquivo publicado
+        run: node --check sphubs-gerenciador.user.js
+      - name: Testes rápidos (sem navegador)
+        run: node tests/unit.cjs

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         SPHubs - Gerenciador de Carteira
 // @namespace    caio-sp-segmed
-// @version      0.9.1.1
+// @version      0.9.2.0
 // @description  Atendimento por card com cadência de retomadas, retomada de marcados, preservação do retorno, rascunhos e conferência financeira
 // @match        https://app.crmsphubs.com.br/admin/*
 // @run-at       document-idle
@@ -12,6 +12,7 @@
 // ==/UserScript==
 (() => {
 'use strict';
+// 0.9.2.0: Código organizado em src/ (22 pedaços por área) e montado por tools/montar.cjs no mesmo arquivo de sempre. O arquivo publicado é a mesma concatenação, byte a byte, da 0.9.1.1 (só a versão muda). Nenhuma regra mudou.
 // 0.9.1.1: Reagendar num card com várias atividades confirma pelo servidor quando o reagendado fica depois de outro compromisso: resposta do CRM com a mesma atividade e leitura da Central com ela pendente, sua, no novo prazo (conferido no CRM real). Antes ficava como pendência para conferir, mesmo salvo. Uma leitura só, nunca repete a gravação.
 // 0.9.1.0: Estabilidade. Sentinela nota a troca de um encaixe ausente por outro (antes comparava objetos como texto). Selo do contrato com o horário da consulta, ↻ para consultar de novo só este contrato, leitura anterior mantida se a nova falhar, e releitura quando o contrato vinculado ao card muda. Registro central de falhas (sem dados do cliente) no diagnóstico único. Versão e identidade (137) num lugar só. Nenhuma regra de gravação mudou.
 // 0.9.0.0: Card no centro e menos quebras. Sentinela do CRM: confere sozinha, só olhando a página, os encaixes do CRM (quadro, janelas Reagendar e Perdido, cabeçalho, tags, responsável, formulários) e avisa no card, no painel recolhido e em Ajustes → Diagnóstico quando algum muda. Faixa única no card (responsável e contrato numa linha, status e fila na mesma linha) e atalhos F (Feito, sem resposta), P (Próximo marcado) e C (Copiar dados). Painel enxuto: Meu dia, Ajustes e Mais ▾ (Cadência, Carteira, Lote). Contrato mais rápido: usa os dados que a Central já carregou e mostra o selo antes de ler a visualização. Sincronização com o Google Drive retirada; a análise de renovações continua local, com Parar/Retomar e Reler só o que mudou.
@@ -104,7 +105,7 @@
 // 0.6.8: leitura de agenda tolerante a transições do Kanban; observador de avisos só durante execuções;
 // rastreio nativo completo (rede, histórico após reabertura, atributos do card). Gravações e provas inalteradas.
 // 0.9.1.0: configuração central. Versão e identidade do usuário num lugar só; as conferências de identidade continuam onde estavam.
-const VERSION='0.9.1.1';
+const VERSION='0.9.2.0';
 const ME_ID='137',ME_NAME='Caio Nunes Amelotti';
 // 0.9.1.0: registro central de falhas. Guarda só o que ajuda a diagnosticar: quando, versão, módulo, operação, etapa,
 // categoria (critica | operacional | visual), um código técnico, se a operação pode ser recuperada e quantas vezes repetiu.
