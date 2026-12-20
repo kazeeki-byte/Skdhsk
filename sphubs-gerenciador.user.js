@@ -1612,9 +1612,10 @@ el('p','Use Baixar diagnóstico único no topo. Inclui apenas o resumo das captu
 const SENTINEL=[
  ['kanban','#crm360-kanban-board','Quadro do Kanban','seleção, vencidos e lote'],
  ['kanban','.crm360-card-task-signal','Sinal de agenda nos cards','vencidos e leitura da agenda',()=>!!document.querySelector('#crm360-kanban-board .crm360-card')],
- ['kanban','#crm360-modal-postpone #crm360-postpone-date','Janela Reagendar','reagendar compromisso'],
- ['kanban','#crm360-modal-lost','Janela Perdido','marcar perdido'],
- ['kanban',()=>typeof window.Crm360Occ?.resetOpportunityCenterDirtyAfterActivitySave==='function','Limpeza do card após Reagendar','fechar o Reagendar sem prender o card'],
+ // As janelas e as funções da Central só existem depois que o CRM abre o primeiro card da página.
+ ['kanban','#crm360-modal-postpone #crm360-postpone-date','Janela Reagendar','reagendar compromisso',()=>!!window.crm360CenterState?.centerBooted],
+ ['kanban','#crm360-modal-lost','Janela Perdido','marcar perdido',()=>!!window.crm360CenterState?.centerBooted],
+ ['kanban',()=>typeof window.Crm360Occ?.resetOpportunityCenterDirtyAfterActivitySave==='function','Limpeza do card após Reagendar','fechar o Reagendar sem prender o card',()=>!!window.crm360CenterState?.centerBooted],
  ['card','header.crm360-center-header','Cabeçalho do card','faixa do SPHubs no card'],
  ['card','#crm360-occ-edit-form','Formulário do card','Assumir card e tag'],
  ['card','#crm360-occ-tag-select','Lista de tags','Assumir card e Corrigir minha tag'],
