@@ -1,5 +1,7 @@
 // node tests/atendimento.cjs com Playwright, Chromium e jQuery 3. Sem acesso ao CRM.
 const {chromium}=require('playwright');
+// 0.9.0.0: Cadência, Carteira e Lote ficam em Mais ▾ no painel.
+async function area(root,name){const b=root.locator('nav button',{hasText:name}).first();if(!await b.isVisible())await root.getByText('Mais ▾',{exact:true}).click();await b.click();}
 const path=require('node:path');
 const assert=require('node:assert/strict');
 const jquery=process.env.JQUERY_PATH||require.resolve('jquery/dist/jquery.min.js');
@@ -25,13 +27,16 @@ async function run(browser){
    if(before)await p.evaluate(before);
    for(const file of [jquery,fixture,script])await p.addScriptTag({path:file});
    const panel=p.locator('#sphubs-carteira-v02');
-   for(const name of ['Abrir','Carteira','Ativar seleção no Kanban'])await panel.getByText(name,{exact:true}).click();
+   await panel.getByText('Abrir',{exact:true}).click();await area(panel,'Carteira');await panel.getByText('Ativar seleção no Kanban',{exact:true}).click();
    for(const id of ids)await p.getByLabel('Marcar oportunidade '+id+' no SPHubs').check();
    await panel.getByText('Atender marcados',{exact:true}).click();
    await p.locator('.sr-position').filter({hasText:'1 de '+ids.length}).waitFor();
    assert.deepEqual(await p.evaluate(()=>abertos),[ids[0]]);
    // 0.8.6.0: no funil de renovações o card lê o contrato ao abrir. Esperar essa leitura terminar antes do cenário.
-   if(pipeline==='2')await p.locator('.sphubs-ctr-sig:not([data-kind=load])').waitFor({timeout:4000}).catch(()=>{});
+   // 0.9.0.0: o selo aparece antes do fim da leitura; espera a leitura inteira.
+   if(pipeline==='2')await p.locator('.sphubs-ctr[data-state=ok],.sphubs-ctr[data-state=error]').waitFor({timeout:4000}).catch(()=>{});
+   // 0.9.0.0: e a leitura antecipada do contrato do próximo marcado.
+   if(pipeline==='2')await p.locator('.sphubs-ctr:not([data-next=loading])').waitFor({timeout:4000}).catch(()=>{});
    await fn(p);
    assert.deepEqual(errors,[]);assert.deepEqual(externas,[]);
    console.log(++count,name);
@@ -55,7 +60,7 @@ async function run(browser){
   const [file]=await Promise.all([p.waitForEvent('download'),root.getByText('Baixar diagnóstico único',{exact:true}).click()]);
   const raw=require('node:fs').readFileSync(await file.path(),'utf8');
   // Volta para a área em que o teste estava.
-  if(antes[0]&&antes[0]!=='Ajustes'){await root.locator('nav button',{hasText:antes[0]}).first().click();if(antes[1])await root.locator('.subnav button',{hasText:antes[1]}).first().click();}
+  if(antes[0]&&antes[0]!=='Ajustes'){await area(root,antes[0]);if(antes[1])await root.locator('.subnav button',{hasText:antes[1]}).first().click();}
   assert.doesNotMatch(raw,/EXEMPLO_PRIVADO|999998871|987651231|TOKEN_PRIVADO|activityId|opportunityId|holdRun|@/);
   return JSON.parse(raw);
  }
@@ -284,7 +289,8 @@ async function run(browser){
    timeout:'sem resposta do servidor após 2 tentativas (tempo esgotado). Nada foi enviado',legit_pause:'Proteção ativa · Conferência · HTTP 503'}[mode];
   await p.locator('.sphubs-claim-status').filter({hasText:expected}).waitFor({timeout:8000});
   const d=await downloadDiag(p);
-  assert.equal(d.traffic.reads,3+({retry:2,timeout:2,legit_pause:0}[mode]??1));
+  // 0.9.0.0: +3 da leitura antecipada do contrato do próximo marcado (#11).
+  assert.equal(d.traffic.reads,6+({retry:2,timeout:2,legit_pause:0}[mode]??1));
   assert.equal(d.traffic.proofRetries,['retry','timeout'].includes(mode)?1:0);
   assert.equal(d.traffic.holds.length,['pending','legit_pause'].includes(mode)?1:0);
   assert.equal(await p.evaluate(()=>tagClicks),0);
@@ -501,7 +507,7 @@ async function run(browser){
  async function loadQueues(p,scenario){
   await p.click('.crm360-occ-close');
   if(await panel(p).getByText('Abrir',{exact:true}).isVisible())await panel(p).getByText('Abrir',{exact:true}).click();
-  await panel(p).getByText('Carteira',{exact:true}).click();
+  await area(panel(p),'Carteira');
   await p.evaluate(scenario=>{
    const board=document.querySelector('#crm360-kanban-board');
    window.logPages=[];window.double=false;
@@ -620,23 +626,23 @@ async function run(browser){
   await ui.getByText('Exemplo LTDA',{exact:true}).waitFor();
   await noWrite(p);
  });
- await test('Blocos de vencidos importados avançam de 20 para 3 sem consultar o CRM',async p=>{
+ await test('Blocos de vencidos avançam de 20 para 3 sem consultar o CRM',async p=>{
   await analyze(p,false);
   const ui=panel(p);
-  const data=await p.evaluate(()=>{
-   const base=document.querySelector('.crm360-card[data-opportunity-id="11"]'),cards=[];
+  await p.evaluate(()=>{
+   const base=document.querySelector('.crm360-card[data-opportunity-id="11"]');
    for(let n=100;n<123;n++){
     const card=base.cloneNode(true);card.dataset.opportunityId=n;
     card.querySelector('a').dataset.crm360OpenOpportunity=n;
     const sig=card.querySelector('.crm360-card-task-signal');
     sig.className='crm360-card-task-signal crm360-card-task-signal--overdue';sig.dataset.taskSignalStatus='overdue';
+    // 0.9.0.0: sem a importação do Google, o responsável vem do próprio card.
+    card.setAttribute('data-owner-id','137');card.dataset.nextDueAt='2020-01-01 09:00:00';
     base.parentElement.append(card);
-    cards.push({key:'2:'+n,owner:'Meu',next:45000,client:String(n),date:'',flag:'Fora da fila',reason:'Com compromisso',kind:'',state:'Aberto'});
    }
-   reads.length=0;return {v:1,p:'2',at:45001,mode:'sync',cards};
+   reads.length=0;
   });
-  await ui.getByLabel('Importar retorno da planilha').setInputFiles({name:'teste.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(data))});
-  await ui.getByText('Lote',{exact:true}).click();
+  await area(ui,'Lote');
   await ui.getByText('Reagendar lote',{exact:true}).click();
   await ui.getByText('Meus vencidos',{exact:true}).click();
   p.once('dialog',d=>d.accept());
@@ -665,7 +671,7 @@ async function run(browser){
     return new Response(JSON.stringify({data}));
    };
   });
-  await ui.getByText('Lote',{exact:true}).click();
+  await area(ui,'Lote');
   await ui.getByText('Reagendar lote',{exact:true}).click();
   await ui.getByText('Consultar responsáveis dos vencidos').click();
   await ui.getByText(/2 seus vencidos/).waitFor();
@@ -694,7 +700,7 @@ async function run(browser){
    const tag=document.createElement('span');tag.className='crm360-card-tag';tag.title='Caio';tag.textContent='Caio';c.append(tag);
    document.querySelector('.crm360-card[data-opportunity-id="11"]').parentElement.append(c);
   });
-  await ui.getByText('Lote',{exact:true}).click();
+  await area(ui,'Lote');
   await ui.getByText('Reagendar lote',{exact:true}).click();
   await ui.getByText('Meus vencidos',{exact:true}).click();
   await ui.getByText(/^3 seus vencidos · 4 vencidos no Kanban carregado · 1 de outros · 0 sem responsável identificado · 2 identificados pelo card · 1 pela tag Caio/).waitFor();
@@ -739,44 +745,17 @@ async function run(browser){
   }
   assert.deepEqual(await p.evaluate(()=>gravados),[]);
  },'1',['22','11','33']);
- await test('Leitura incremental usa versão estável somente depois do retorno e consulta versão alterada',async p=>{
+ await test('Reler só o que mudou reaproveita versão estável e consulta versão alterada',async p=>{
   await p.evaluate(()=>{const card=document.querySelector('[data-opportunity-id="22"]');card.dataset.lockVersion='4';card.dataset.updatedAt='2026-01-01 15:00:00';});
   await analyze(p);
   const ui=panel(p);
-  await ui.getByText('Google Drive · sincronização').click();
-  const dl=p.waitForEvent('download');
-  await ui.getByText('Baixar JSON para o Google').click();
-  const data=JSON.parse(require('node:fs').readFileSync(await (await dl).path(),'utf8'));
-  const ret={v:1,ack:data.run,cards:data.cards.map(c=>[c.key,c.client,data.at,c.flag,c.date,c.kind,c.reason,c.state]),prefs:[],rules:[7,1,2]};
-  await ui.getByLabel('Importar retorno da planilha').setInputFiles({name:'retorno.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(ret))});
-  await ui.getByText(/Recebimento confirmado/).waitFor();
-  await ui.getByText('Opções de leitura').click();
+  await ui.getByText(/Leitura completa às/).waitFor();
   for(const expected of [1,0]){
    await p.evaluate(n=>{reads.length=0;if(!n)document.querySelector('[data-opportunity-id="22"]').dataset.lockVersion='5';},expected);
-   p.once('dialog',d=>d.accept());
-   await ui.getByText('Nova leitura de alterações').click();
-   await ui.getByText(new RegExp('Pronta .*'+expected+' reaproveitados')).waitFor();
+   await ui.getByText('Reler só o que mudou',{exact:true}).click();
+   await ui.getByText(expected?/Leitura completa às .* 1 reaproveitados/:/Leitura completa às [^·]*· \d+ cards\./).waitFor();
    assert.equal(await p.evaluate(()=>reads.filter(([url])=>url.includes('/load/22')).length),1-expected);
   }
-  await noWrite(p);
- },'2');
- if(process.env.LOCAL_PACKET)await test('Restaurar lote e retorno locais sem ler cards nem gravar no CRM',async p=>{
-  await analyze(p,false);
-  const ui=panel(p);
-  await ui.getByText('Google Drive · sincronização').click();
-  const input=ui.getByLabel('Importar retorno da planilha');
-  await p.evaluate(()=>reads.length=0);
-  let totals=null;
-  for(const path of [process.env.LOCAL_PACKET,process.env.LOCAL_RETURN]){
-   await input.setInputFiles(path);
-   await ui.getByText(path===process.env.LOCAL_PACKET?/Arquivo local · sem envio/:/Conector 0.8.1.0/).waitFor();
-   const labels=await ui.getByText(/^(Fila sugerida|A vencer em 1–30 dias) \(\d+\)$/).allTextContents();
-   assert.equal(labels.length,2);
-   if(totals)assert.deepEqual(labels,totals);
-   totals=labels;
-   assert.equal(await ui.locator('.renewQueue').count(),1);
-  }
-  assert.equal(await p.evaluate(()=>reads.filter(([url])=>/\/(load|timeline)\//.test(url)).length),0);
   await noWrite(p);
  },'2');
  await test('Renovação confere contrato, laudo, dono, histórico e mudança antes de abrir',async p=>{
@@ -811,14 +790,7 @@ async function run(browser){
   const ui=panel(p),list=ui.locator('.renewQueue');
   assert.deepEqual(await list.locator('button:first-child').allTextContents(),['Conferir card #22']);
   assert.match(await list.innerText(),/Virgem.*Thiago/);
-  await ui.getByText('Google Drive · sincronização').click();
-  await ui.getByText(/Pronta · funil 2/).waitFor();
-  const dl=p.waitForEvent('download');
-  await ui.getByText('Baixar JSON').click();
-  const data=JSON.parse(require('node:fs').readFileSync(await (await dl).path(),'utf8'));
-  assert.deepEqual(data.cards.filter(c=>c.flag==='Sugerir').map(c=>c.key),['2:22']);
-  assert.equal(data.cards.find(c=>c.key==='2:22').owner,'Outro');
-  assert.match(data.cards.find(c=>c.key==='2:22').reason,/Virgem/);
+  await ui.getByText(/Leitura completa às .*7 cards/).waitFor();
   await p.evaluate(()=>window.ajustes[22].tag_ids=[4]);
   await list.getByText('Conferir card #22').click();
   await ui.getByText(/Card #22 mudou/).waitFor();
@@ -908,9 +880,9 @@ async function run(browser){
  const makeFuture=async p=>{
   await p.evaluate(()=>window.futuro());await p.locator('.sr-wait').waitFor();
  };
- await test('Lote local pausa após card em andamento e retoma sem reler',async p=>{
+ await test('Análise interrompida retoma sem reler os cards já lidos',async p=>{
   await analyze(p,false);
-  const ui=panel(p);await ui.getByText('Google Drive · sincronização').click();
+  const ui=panel(p);
   await p.evaluate(()=>{
    const real=fetch;window.calls=[];
    window.fetch=async(url,opts)=>{
@@ -921,21 +893,19 @@ async function run(browser){
     return real(url,opts);
    };
   });
-  p.once('dialog',d=>d.accept());
-  await ui.getByText('Ler localmente').click();
+  await ui.getByText('Analisar renovações',{exact:true}).click();
   await p.waitForFunction(()=>window.unblock);
-  await ui.getByText('Pausar leitura local').click();
+  await ui.getByText('Parar análise',{exact:true}).click();
   await p.evaluate(()=>unblock());
-  await ui.getByText(/Leitura pausada/).waitFor();
-  await ui.getByText('Retomar leitura',{exact:true}).click();
-  await ui.getByText(/Pronta · funil 2/).waitFor();
+  await ui.getByText(/Leitura interrompida · 1 de 3 cards/).waitFor();
+  await ui.getByText('Retomar análise',{exact:true}).click();
+  await ui.getByText(/Leitura completa às .*3 cards/).waitFor();
   assert.equal(await p.evaluate(()=>calls.length),3);
   await noWrite(p);
  },'2');
- await test('Lote local de 638 cards com aviso, abertura de card, redesenho e falha de rede',async p=>{
+ await test('Análise de 638 cards com aviso, abertura de card, redesenho e falha de rede',async p=>{
   await analyze(p,false);
   const ui=panel(p);
-  await ui.getByText('Google Drive · sincronização').click();
   await p.evaluate(()=>{
    const board=document.querySelector('#crm360-kanban-board');
    for(let i=1000;i<1635;i++){
@@ -958,69 +928,22 @@ async function run(browser){
     return real(url,opts);
    };
   });
-  p.once('dialog',d=>d.accept());
-  await ui.getByText('Ler localmente').click();
+  await ui.getByText('Analisar renovações',{exact:true}).click();
   await ui.getByText(/Falha de teste/).waitFor({timeout:45000});
-  assert.equal(await ui.getByText('Baixar JSON').isDisabled(),true);
-  await ui.getByText('Retomar leitura',{exact:true}).click();
-  await ui.getByText(/Pronta · funil 2 .*638 de 638/).waitFor({timeout:210000});
-  for(const label of ['Baixar JSON para o Google','Baixar JSON para o Google']){
-   assert.equal(await ui.getByText('Ler localmente').isVisible(),false);
-   const wait=p.waitForEvent('download');
-   await ui.getByText(label,{exact:true}).click();
-   const data=JSON.parse(require('node:fs').readFileSync(await (await wait).path(),'utf8'));
-   assert.equal(data.cards.length,638);
-   assert.equal(new Set(data.cards.map(c=>c.key)).size,638);
-   // 639 da leitura + 1 do contrato do card aberto no meio da leitura (0.8.6.0).
-   assert.equal(await p.evaluate(()=>calls.length),640);
-  }
+  await ui.getByText(/Leitura interrompida · \d+ de 638 cards/).waitFor();
+  await ui.getByText('Retomar análise',{exact:true}).click();
+  await ui.getByText(/Leitura completa às .*638 cards/).waitFor({timeout:210000});
+  // 639 da leitura. O card aberto no meio dela (#11) é o próximo marcado: desde a 0.9.0.0 o contrato dele já foi lido antes e não é pedido de novo.
+  assert.equal(await p.evaluate(()=>calls.length),639);
   assert.deepEqual(await p.evaluate(()=>[abertos.length,gravados.length]),[2,0]);
  },'2');
- await test('Drive exporta leitura mínima e importa retorno sem gravar no CRM',async p=>{
-  await analyze(p);
-  const ui=panel(p);
-  await ui.getByText('Google Drive · sincronização').click();
-  await ui.getByLabel('Registrar resultados neste navegador').check();
-  await ui.getByText('Deixar para depois').first().click();
-  const download=p.waitForEvent('download',{timeout:15000});
-  await ui.getByText('Baixar JSON para o Google').click();
-  const data=JSON.parse(require('node:fs').readFileSync(await (await download).path(),'utf8'));
-  assert.equal(data.cards.length,3);assert.equal(data.prefs.length,1);assert.equal(data.cards.filter(c=>c.flag==='Sugerir').length,2);
-  assert.doesNotMatch(JSON.stringify(data),/Exemplo|header_company_name|password|cnpj|contact_firstname/i);
-  const ret={v:1,ack:data.run,cards:data.cards.map(c=>[c.key,c.client,data.at,c.flag,c.date,c.kind]),prefs:data.prefs,rules:[6,1,3]};
-  await ui.getByLabel('Importar retorno da planilha').setInputFiles({name:'retorno.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(ret))});
-  await ui.getByText(/Recebimento confirmado.*1 possíveis/).waitFor();
-  const offer=ret.cards.find(c=>c[3]==='Sugerir'&&!ret.prefs.some(r=>r[0]===c[0]));
-  ret.cards.push(['2:991',Number(offer[1]),data.at,'Revisar',offer[4],'Contrato']);
-  ret.ack='';
-  await ui.getByLabel('Importar retorno da planilha').setInputFiles({name:'retorno.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(ret))});
-  await ui.getByText(/0 possíveis renovações/).waitFor();
-  const sibling=ret.cards.at(-1);
-  ret.connector="0.8.1.0";
-  sibling.splice(3,5,'Fora da fila',Math.floor(data.at)+10,'Contrato','Com tag · Sem indicação','Aberto');
-  const importAgain=()=>ui.getByLabel('Importar retorno da planilha').setInputFiles({name:'retorno.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(ret))});
-  await importAgain();
-  await ui.getByText('Conector 0.8.1.0',{exact:true}).waitFor();
-  await ui.getByText('Conferir outro card do cliente · 1').waitFor();
-  await ui.getByText(/0 possíveis renovações/).waitFor();
-  sibling[7]='Ganho';
-  await importAgain();
-  await ui.getByText(/1 possíveis renovações/).waitFor();
-  ret.cards.push(offer);
-  await ui.getByLabel('Importar retorno da planilha').setInputFiles({name:'retorno.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(ret))});
-  await ui.getByText(/Base com chaves repetidas/).waitFor();
-  await noWrite(p);
- },'2');
- await test('Drive registra o resultado confirmado sem armazenar texto da mensagem',async p=>{
+ await test('Sem sincronização Google: dados antigos apagados e resultado não fica em fila de envio',async p=>{
   const ui=panel(p);await ui.getByRole('button',{name:'Meu dia',exact:true}).click();
-  await ui.getByText('Google Drive · sincronização').click();
-  await ui.getByLabel('Registrar resultados neste navegador').check();
+  assert.equal(await ui.getByText(/Google Drive/).count(),0);
   await makeFuture(p);await p.click('[data-result=whatsapp]');await p.click('.sr-go');
   await pos(p,2);
-  const events=await p.evaluate(()=>Object.keys(localStorage).filter(k=>k.includes('sphubs-drive-v1:event:')).map(k=>JSON.parse(localStorage[k])));
-  assert.equal(events.length,1);assert.equal(events[0].result,'WhatsApp enviado');assert.equal(events[0].type,'Atendimento');assert.equal(events[0].key,'1:22');
-  assert.equal(events[0].note,undefined);
- });
+  assert.deepEqual(await p.evaluate(()=>Object.keys(localStorage).filter(k=>k.startsWith('sphubs-drive-v1:'))),['sphubs-drive-v1:pref:2:5']);
+ },'1',['22','11'],()=>{for(const [k,v] of [['url','https://script.google.com/macros/s/x/exec'],['ativo','sim'],['event:1','{}'],['pending:1','{}'],['pref:2:5','["2:5","Depois","",1]']])localStorage.setItem('sphubs-drive-v1:'+k,v);});
  await test('Contato preserva atividade futura, data e ID após releitura e avança uma vez',async p=>{
   await makeFuture(p);await p.click('[data-result=whatsapp]');
   assert.match(await p.innerText('.sr-preview'),/Mantém o retorno.*18:00/);
@@ -1041,7 +964,7 @@ async function run(browser){
  });
  await test('F5 preserva a ordem e requer continuação explícita',async p=>{
   await p.reload();for(const file of [jquery,fixture,script])await p.addScriptTag({path:file});
-  for(const name of ['Abrir','Carteira'])await panel(p).getByText(name,{exact:true}).click();
+  await panel(p).getByText('Abrir',{exact:true}).click();await area(panel(p),'Carteira');
   assert.deepEqual(await p.evaluate(()=>abertos),[]);
   await panel(p).getByText(/Continuar do #11/).click();await pos(p,2);
   assert.deepEqual(await p.evaluate(()=>abertos),['11']);
@@ -1219,9 +1142,8 @@ async function run(browser){
   const d=await downloadDiag(p);
   assert.ok(d.traffic.waitSeconds>100);
   assert.equal(d.traffic.limited,1);
-  await ui.getByText('Google Drive · sincronização').click();
-  await ui.getByText(/Em memória .*1 de 3 cards/).waitFor();
-  await ui.getByText('Retomar leitura',{exact:true}).click();
+  await ui.getByText(/1 de 3 cards/).waitFor();
+  if(await ui.getByText('Retomar análise',{exact:true}).isVisible())await ui.getByText('Retomar análise',{exact:true}).click();
   await p.waitForTimeout(400);
   assert.equal(await p.evaluate(()=>calls),4);
  },'2');
@@ -1341,6 +1263,13 @@ async function run(browser){
   await p.keyboard.press('3');assert.match(await p.innerText('.sr-preview'),/Proposta/);
   await p.keyboard.press('Escape');assert.equal(await p.isVisible('.sr-confirm'),false);
   await noWrite(p);
+ });
+ await test('Atalho P abre o próximo marcado e F só age com cadência na tela',async p=>{
+  await p.locator('.sr-next').waitFor();
+  await p.keyboard.press('f');assert.equal(await p.isVisible('.sr-confirm'),false);
+  await p.keyboard.press('p');
+  await p.locator('.sr-position').filter({hasText:'2 de 2'}).waitFor();
+  assert.deepEqual(await p.evaluate(()=>[abertos,gravados]),[['22','11'],[]]);
  });
  await test('Retornos relativos pulam fins de semana e o horário ocupado',async p=>{
   const [day,next]=await p.evaluate(()=>{
@@ -1597,7 +1526,7 @@ async function run(browser){
   await p.click('.sr-cad-ans');await status(p,'Fora da cadência');
   const cad=await p.evaluate(()=>JSON.parse(localStorage['sphubs-cadencia-v085'])['1']['22']);
   assert.equal(cad.st,'respondeu');assert.equal(cad.resp,6);await noWrite(p);
-  await panel.getByRole('button',{name:'Cadência',exact:true}).click();
+  await area(panel,'Cadência');
   const log=await p.evaluate(()=>Object.values(JSON.parse(localStorage['sphubs-cadencia-resultados-v087'])));
   assert.equal(log.length,1);assert.equal(log[0].st,'respondeu');assert.equal(log[0].resp,6);assert.equal(log[0].total,6);
   const res=await panel.locator('.cadStat').filter({hasText:'Novo Lead'}).innerText();
@@ -1661,7 +1590,7 @@ async function run(browser){
   const panel=p.locator('#sphubs-carteira-v02');
   await panel.getByRole('button',{name:'Meu dia',exact:true}).click();
   assert.match(await panel.locator('.section').filter({hasText:'Cadência · retomadas'}).innerText(),/Últimos 30 dias · Novo Lead: 7 responderam \(mais na 2ª\), 5 perdidos/);
-  await panel.getByRole('button',{name:'Cadência',exact:true}).click();
+  await area(panel,'Cadência');
   const res=await panel.locator('.cadStat').filter({hasText:'Novo Lead'}).innerText();
   assert.match(res,/12 encerradas · 7 responderam \(58%\) · 5 perdidos \(42%\)/);
   assert.match(res,/^2\s+1\s+Ligação\s+4\s+10\s+40%$/m);
@@ -1702,6 +1631,29 @@ async function run(browser){
   assert.equal(await p.locator('.sphubs-ctr-sig').getAttribute('data-kind'),'no');
   await noWrite(p);
  },'2',undefined,()=>{window.contratoTeste={assinado:false};});
+ await test('Contrato usa os dados do card que o CRM já carregou, sem pedir o card de novo',async p=>{
+  await p.locator('.sphubs-ctr[data-state=ok]').waitFor();
+  assert.equal(await p.locator('.sphubs-ctr-sig').getAttribute('data-kind'),'yes');
+  const urls=await p.evaluate(()=>leiturasContrato);
+  assert.equal(urls.filter(u=>u.includes('/opportunity_center/load/22')).length,0);
+  assert.deepEqual(urls.slice(0,2).map(u=>u.replace(/^.*?(\/admin\/contracts\/contract\/|\/contract\/)/,'$1')),['/admin/contracts/contract/59','/contract/59/abc123']);
+  await noWrite(p);
+ },'2',undefined,()=>{window.estadoRnv=true;});
+ await test('Selo do contrato aparece antes de terminar a leitura dos dados',async p=>{
+  await p.locator('.sphubs-ctr[data-state=loading] .sphubs-ctr-sig[data-kind=yes]').waitFor();
+  await p.evaluate(()=>window.soltarVisualizacao());
+  await p.locator('.sphubs-ctr[data-state=ok]').waitFor();
+  await noWrite(p);
+ },'2',undefined,()=>{window.prenderVisualizacao=true;});
+ await test('Contrato do próximo marcado já vem lido ao avançar',async p=>{
+  await p.locator('.sphubs-ctr[data-next=ok]').waitFor();
+  const antes=await p.evaluate(()=>leiturasContrato.length);
+  await p.click('.sr-next');
+  await p.locator('.sr-position').filter({hasText:'2 de 2'}).waitFor();
+  await p.locator('.sphubs-ctr[data-state=ok] .sphubs-ctr-sig[data-kind=yes]').waitFor();
+  assert.equal(await p.evaluate(()=>leiturasContrato.length),antes);
+  assert.deepEqual(await p.evaluate(()=>gravados),[]);
+ },'2');
  await test('Funil de vendas não mostra o contrato da renovação',async p=>{
   assert.equal(await p.locator('[data-sphubs-contract]').count(),0);
   assert.deepEqual(await p.evaluate(()=>leiturasContrato),[]);
