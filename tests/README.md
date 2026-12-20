@@ -1,5 +1,9 @@
 # SPHubs 0.8.14.0 · Atendimento no card
 
+## Painéis do card recolhem mais rápido
+
+Desde a 0.8.14.0, o WhatsApp e o Assistente Comercial recolhem no quadro seguinte a cada mudança do card, sem esperar o CRM terminar de montar a tela (antes podia levar até 0,75 s, e os painéis apareciam por um instante). Entre dois cliques no mesmo painel há uma pausa de 350 ms, para a seta do Assistente não reabrir antes de o CRM atualizar. Abrir um painel à mão continua valendo até trocar de card.
+
 ## Kanban mais leve quando o CRM atualiza os cards
 
 O CRM atualiza os cards do Kanban sozinho (sinal da agenda, card redesenhado depois de registrar, Carregar mais). Desde a 0.8.14.0, a seleção no Kanban lê os cards uma vez por atualização, em vez de duas ou três, e não se redispara ao colocar as próprias caixas **Selecionar**. A cor da caixa só é reescrita quando a marcação muda. Com a seleção desativada e sem o destaque de vencidos, o Gerenciador deixa de reagir às atualizações do Kanban. Com a aba em segundo plano, ele espera a aba voltar e sincroniza uma vez. Nada muda nas gravações.
