@@ -356,6 +356,8 @@ function exportReport(){
  if(sentinel.missing.length)data.sentinel={checked:sentinel.checked,missing:sentinel.missing.map(x=>x.label)};
  // 0.9.1.0: falhas registradas (sem dados do cliente), as 30 mais recentes.
  {const fl=faultList().slice(-30).map(({k,...x})=>x);if(fl.length)data.faults=fl;}
+ // 0.9.3.0: histórico comercial só em contagens (sem ids de card).
+ data.events=evSummary();
  if(captures.length)data.captures=captures.map(c=>({...safeFields(c,'kind at drawerOpen ownerCategory'),controls:c.controls,menus:c.menus}));
  const url=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}));
  const a=el('a',undefined,document.body);a.href=url;a.download='SPHubs_DIAGNOSTICO_v'+VERSION+'_funil_'+p+'.json';

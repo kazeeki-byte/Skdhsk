@@ -472,7 +472,8 @@ async function openLoss(r,p,stage){
 function confirmLoss(w){
  if(!w||w!==resultLostWatch||activePipeline()!==w.p)return;
  resultLostWatch=null;
- try{cadEnd(w.p,w.id,'perdido');}catch(e){say(e.message);}
+ try{cadEnd(w.p,w.id,'perdido',{crm:true});}catch(e){say(e.message);}
+ evRecord({pipe:w.p,opp:w.id,type:'oportunidade_perdida',status:'confirmado_crm',source:'perdido',occurredAt:new Date().toISOString(),key:followDate(0)});
  resultSet(w.p,w.id,'perdido');
  resultMsg={p:w.p,id:w.id,kind:'ok',text:'Perdido confirmado pelo CRM.'};
  say('Card #'+w.id+' marcado como perdido em Meu dia.');
@@ -499,7 +500,17 @@ if(typeof window.jQuery==='function'){
   const d=drawer();
   if(d&&drawerIdentity(d).join(',')!==w.id)return;
   try{confirmLoss(w);}catch(e){say(e.message);}
- }).on('hidden.bs.modal.sphubsResult','#crm360-modal-lost',()=>{
+ });
+ // 0.9.3.0: Perdido e Ganho marcados direto no CRM (sem o Gerenciador) também entram no histórico, como observados.
+ // O payload do Ganho não foi conferido no CRM real: só grava se trouxer o id numérico do card.
+ window.jQuery(document).on('crm360:opportunity:lost.sphubsEventos crm360:opportunity:won.sphubsEventos',(event,data)=>{
+  const p=activePipeline(),k=String(data?.opportunity_id??data?.id??'');
+  if(!DEFAULTS[p]||!/^\d+$/.test(k))return;
+  const won=event.type==='crm360:opportunity:won'||data?.status==='won';
+  if(!won&&data?.status&&data.status!=='lost')return;
+  evRecord({pipe:p,opp:k,type:won?'venda_ganha':'oportunidade_perdida',status:'observado_crm',source:'evento_crm',occurredAt:new Date().toISOString(),key:followDate(0)});
+ });
+ window.jQuery(document).on('hidden.bs.modal.sphubsResult','#crm360-modal-lost',()=>{
   const w=resultLostWatch;
   if(w)setTimeout(()=>{if(resultLostWatch===w)endLossWatch(w);},400);
  });

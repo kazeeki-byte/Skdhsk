@@ -288,6 +288,7 @@ async function rescheduleRun(r,p,approved,date,time,expectedStage=stageOf(verify
  // Persist the confirmed write before any optional UI refresh. No retry on refresh failure.
  rescheduleHistoryChecks.set(p+':'+r.id,{activity:{key:approved.key,title:approved.title,link:approved.link},desired,stage});
  step.historyStatusAtConfirmation='pending';step.writeConfirmed=true;step.confirmationMode=step.liveProofSource;step.serverAccepted=rescheduleServerEvidence(trace?.finish(),desired);item.status='uncertain';sanPersist();lastScan.read=1;trace?.mark('reschedule_verified');rbLedgerPut(p,r.id,date);
+ evRecord({pipe:p,opp:r.id,type:'compromisso_reagendado',status:'confirmado_crm',source:'reagendar',activityId:/^\d+$/.test(String(approved.key))?approved.key:null,dueAt:String(desired).replace(' ','T'),occurredAt:new Date().toISOString(),key:String(approved.key).replace(/\D/g,'').slice(0,12)+'.'+String(desired).replace(/\D/g,'')});
  step.dirtyAfterPost=n.api.hasUnsavedChanges();step.scheduleEditModeAfterPost=n.s.scheduleEditMode;
  if(step.dirtyAfterPost!==false||step.scheduleEditModeAfterPost!==false||!rescheduleFormClean(n,verifyDrawer(r))){step.historyRefresh={result:'form_not_clean_preserved'};}
  else if(step.liveProof==='match'){step.historyRefresh={result:'match',source:'live_history'};}

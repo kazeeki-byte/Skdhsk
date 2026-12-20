@@ -24,6 +24,7 @@ O Tampermonkey continua baixando **um arquivo só**, `sphubs-gerenciador.user.js
 | `core/10-configuracao-e-falhas.js` | ~80 | `VERSION`, `ME_ID`, `ME_NAME`, `DEFAULTS`, registro de falhas `fault()`, utilitários (`norm`, `fold`, `id`) |
 | `core/11-som-trafego-silencio.js` | ~340 | som do Agenda360, controle de tráfego (`traffic`), silêncio global |
 | `core/12-armazenamento-e-travas.js` | ~130 | `read`/`persistChecked`, `storageFault`, trava entre abas (`executionLock`) |
+| `core/13-eventos-comerciais.js` | ~150 | 0.9.3.0: histórico comercial no IndexedDB (`evBuild`/`evCheck` puros, `evRecord`, `evAudit`, `evFromResult`, `evFromCadence`). Ver `docs/COMMERCIAL_EVENTS.md` |
 | `crm/20-leitura-do-crm.js` | ~250 | painel base, leitura do card (`drawer`, `ownerOf`, `stageOf`, sinais do Kanban), esperas reativas |
 | `agenda/30-fila-e-provas.js` | ~245 | fila de execução (`journal`), provas por atividade (`activityRows`, `exactNew`, `reconciliationProof`), `runOne` |
 | `diagnostico/40-shadow-e-rastreio.js` | ~375 | Shadow Mode, rastreio nativo, diagnóstico único (`exportReport`) |

@@ -158,7 +158,9 @@ function ctrStart(k){
  const last=prev?.state==='ok'?{value:prev.value,okAt:prev.okAt||prev.at}:prev?.last||null;
  const e={at:Date.now(),state:'loading',last};ctrInfo.delete(k);ctrInfo.set(k,e);
  if(ctrInfo.size>30)ctrInfo.delete(ctrInfo.keys().next().value);
- e.promise=ctrLoad(k,(cid,signed)=>{if(e.state==='loading'){e.early={cid,signed};try{quickSync();}catch{}}}).then(v=>{e.state='ok';e.value=v;e.at=e.okAt=Date.now();e.last=null;},err=>{e.state='error';e.error=err?.message||'Falha ao ler o contrato.';e.at=Date.now();fault('financeiro','contrato','ler','operacional',err,{recoverable:true});})
+ e.promise=ctrLoad(k,(cid,signed)=>{if(e.state==='loading'){e.early={cid,signed};try{quickSync();}catch{}}}).then(v=>{e.state='ok';e.value=v;e.at=e.okAt=Date.now();e.last=null;
+  // 0.9.3.0: contrato assinado entra uma vez por contrato (a chave é o id do contrato); a data real da assinatura é desconhecida.
+  if(v?.signed===true)evRecord({pipe:'2',opp:k,type:'contrato_assinado',status:'observado_crm',source:'leitura_contrato',contractId:v.cid,occurredAt:null,key:String(v.cid)});},err=>{e.state='error';e.error=err?.message||'Falha ao ler o contrato.';e.at=Date.now();fault('financeiro','contrato','ler','operacional',err,{recoverable:true});})
   .finally(()=>{try{quickSync();}catch{}});
  return e;
 }

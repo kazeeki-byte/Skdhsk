@@ -1,3 +1,16 @@
+# SPHubs 0.9.3.0 · Histórico de eventos comerciais
+
+A partir desta versão o Gerenciador guarda, no próprio navegador, os acontecimentos comerciais de cada card:
+
+- tentativas;
+- cadência;
+- compromissos e reagendamentos;
+- proposta, negociação e cobranças;
+- contrato assinado;
+- ganho e perdido.
+
+Só entra o que o CRM confirmou ou o que você escolheu no Gerenciador. Abrir card ou reler contrato não conta. Repetir a mesma confirmação não duplica. Se o histórico falhar, o registro no CRM segue normal e o aviso aparece em Ajustes → Diagnóstico, onde também fica o botão **Conferir histórico comercial**. Detalhes em `docs/COMMERCIAL_EVENTS.md`.
+
 # SPHubs 0.9.2.0 · Código organizado
 
 O código agora fica em `src/`, separado por área, e `node tools/montar.cjs` monta o mesmo `sphubs-gerenciador.user.js` de sempre (mesma URL de atualização). Nada muda no uso: o arquivo publicado é igual ao da 0.9.1.1, fora o número da versão. Detalhes em `docs/ARCHITECTURE.md`.

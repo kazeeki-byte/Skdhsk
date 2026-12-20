@@ -143,4 +143,39 @@ test('Prova 3.7 · próxima ação precisa ser outra pendente anterior',()=>{
  assert.equal(otherHeaderProof(boot([act(4483,'2026-12-22 09:10:00')],{id:4271,due_at:'2026-12-21 09:00:00'}),'4483','2026-12-22 09:10'),false);
  assert.equal(otherHeaderProof(boot([act(4483,'2026-12-22 09:10:00')],null),'4483','2026-12-22 09:10'),false);
 });
+
+// ---------- Eventos comerciais (0.9.3.0) ----------
+{
+ const {evBuild,evCheck,EV_SCHEMA}=pure('eventos',['evBuild','evCheck','EV_SCHEMA','EV_TYPES']);
+ const ctx={now:Date.UTC(2026,11,20,15,0),version:'0.9.3.0'};
+ test('Eventos 1 · id determinístico: a mesma confirmação gera o mesmo id',()=>{
+  const x={pipe:'2',opp:'1848',type:'tentativa_realizada',channel:'whatsapp',status:'confirmado_crm',key:'2026-12-20.whatsapp',occurredAt:'2026-12-20T15:00:00.000Z'};
+  const a=evBuild(x,ctx),b=evBuild(x,{...ctx,now:ctx.now+60000});
+  assert.equal(a.ok,true);assert.equal(a.ev.eventId,b.ev.eventId);assert.equal(a.ev.eventId,'tentativa_realizada:2:1848:2026-12-20.whatsapp');
+  assert.equal(a.ev.schemaVersion,EV_SCHEMA);assert.equal(a.ev.cycleId,'2:1848');assert.equal(evCheck(a.ev),'');
+ });
+ test('Eventos 2 · recusa tipo, ids, chave e status inválidos',()=>{
+  const ok={pipe:'1',opp:'22',type:'proposta_enviada',status:'informado_usuario',key:'k'};
+  assert.equal(evBuild({...ok,type:'abriu_card'},ctx).why,'tipo');
+  assert.equal(evBuild({...ok,opp:'C1'},ctx).why,'ids');
+  assert.equal(evBuild({...ok,key:''},ctx).why,'chave');
+  assert.equal(evBuild({...ok,status:'talvez'},ctx).why,'status');
+ });
+ test('Eventos 3 · só campos permitidos; nada de nome, telefone ou documento',()=>{
+  const r=evBuild({pipe:'2',opp:'5',type:'contrato_assinado',status:'observado_crm',key:'2829',contractId:'2829',occurredAt:null,nome:'Fulano',phone:'11999999999',cnpj:'00.000.000/0001-00',html:'<b>x</b>'},ctx);
+  assert.deepEqual(Object.keys(r.ev).sort(),['confirmationStatus','contractId','cycleId','eventId','eventType','occurredAt','opportunityId','pipelineId','recordedAt','schemaVersion','scriptVersion','source']);
+  assert.equal(evCheck({...r.ev,phone:'x'}),'campos');
+ });
+ test('Eventos 4 · data desconhecida fica nula (não vira a data de hoje)',()=>{
+  const r=evBuild({pipe:'2',opp:'5',type:'contrato_assinado',status:'observado_crm',key:'1',occurredAt:null},ctx);
+  assert.equal(r.ev.occurredAt,null);assert.equal(r.ev.recordedAt,'2026-12-20T15:00:00.000Z');
+  assert.equal(evBuild({pipe:'2',opp:'5',type:'contrato_assinado',status:'observado_crm',key:'1',occurredAt:'ontem'},ctx).ev.occurredAt,null);
+ });
+ test('Eventos 5 · conferência de qualidade aponta esquema e id incoerentes',()=>{
+  const e=evBuild({pipe:'1',opp:'9',type:'cadencia_iniciada',status:'informado_usuario',key:'novo.2026-12-20',cadenceType:'novo',attemptNumber:0},ctx).ev;
+  assert.equal(evCheck(e),'');assert.equal(e.attemptNumber,0);assert.equal(e.cadenceType,'novo');
+  assert.equal(evCheck({...e,schemaVersion:99}),'esquema');
+  assert.equal(evCheck({...e,opportunityId:'10'}),'id');
+ });
+}
 console.log('unit: '+count+' testes aprovados');

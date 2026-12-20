@@ -31,7 +31,8 @@ function cadAll(){
 }
 function cadGet(p,k){return cadAll()[p]?.[k]||null;}
 function cadSave(v){try{persistChecked(localStorage,CAD_KEY,v);}catch{throw Error('Cadência local não salva. Confira o card sem repetir.');}if(currentTab==='day')try{dayRender();}catch{}if(currentTab==='cad')try{cadTabRender();}catch{}return true;}
-function cadPut(p,k,s){const v=cadAll();(v[p]||(v[p]={}))[k]=s;return cadSave(v);}
+// 0.9.3.0: cada mudança salva da cadência passa pelo histórico comercial (início, tentativa, encerramento).
+function cadPut(p,k,s,meta){const v=cadAll(),old=v[p]?.[k]||null;(v[p]||(v[p]={}))[k]=s;const ok=cadSave(v);if(ok)evFromCadence(p,k,old,s,meta);return ok;}
 function cadStepDate(c,start,i){const P=cadCfg()[c],dia=i<P.passos.length?P.passos[i][0]:P.perdido;let d=rbAddDays(start,dia);while(rbWeekend(d))d=rbAddDays(d,1);return d;}
 // Data do próximo compromisso depois de fazer a tentativa n+1 (ou da conferência final).
 function cadNextDate(s){const d=cadStepDate(s.c,s.start,s.n+1),min=quickDay(1);return d<min?min:d;}
@@ -42,7 +43,7 @@ function cadStart(p,k,c,step){
  const today=followDate(0),start=rbAddDays(today,-P.passos[step-1][0]);
  cadPut(p,k,{c,n:step-1,start,next:today,st:'ativa',fim:'',resp:null,hist:[],set:today});
 }
-function cadEnd(p,k,st){const s=cadGet(p,k);if(!s||s.st!=='ativa')return false;const x={...s,st,fim:followDate(0),resp:st==='respondeu'?s.n:s.resp};cadPut(p,k,x);if(st!=='removida')cadLogPut(p,k,x);return true;}
+function cadEnd(p,k,st,meta){const s=cadGet(p,k);if(!s||s.st!=='ativa')return false;const x={...s,st,fim:followDate(0),resp:st==='respondeu'?s.n:s.resp};cadPut(p,k,x,meta);if(st!=='removida')cadLogPut(p,k,x);return true;}
 // 0.8.7.0: registro dos resultados da cadência (só encerradas: respondeu ou perdido). Fica 400 dias, separado da carteira ativa.
 const CAD_LOG_KEY='sphubs-cadencia-resultados-v087',CAD_LOG_DAYS=400;
 function cadLogAll(){
@@ -66,7 +67,7 @@ function cadLogSeed(){
 const CAD_ANSWER_KINDS=['proposta','negociacao','assinatura','pagamento'];
 function cadAutoAnswer(p,k,kind){
  if(!CAD_ANSWER_KINDS.includes(kind))return '';
- try{const s=cadGet(p,k);if(!s||s.st!=='ativa')return '';const x={...s,st:'respondeu',fim:followDate(0),resp:s.n};cadPut(p,k,x);cadLogPut(p,k,x,true);return ' Cadência encerrada: respondeu depois da tentativa '+s.n+'.';}catch{return '';}
+ try{const s=cadGet(p,k);if(!s||s.st!=='ativa')return '';const x={...s,st:'respondeu',fim:followDate(0),resp:s.n};cadPut(p,k,x,{auto:true});cadLogPut(p,k,x,true);return ' Cadência encerrada: respondeu depois da tentativa '+s.n+'.';}catch{return '';}
 }
 // Números da cadência c no período (dias). Taxa da tentativa i = responderam depois dela ÷ chegaram a fazê-la.
 function cadStats(p,c,days){

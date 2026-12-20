@@ -4,6 +4,7 @@
  "core/10-configuracao-e-falhas.js",
  "core/11-som-trafego-silencio.js",
  "core/12-armazenamento-e-travas.js",
+ "core/13-eventos-comerciais.js",
  "crm/20-leitura-do-crm.js",
  "agenda/30-fila-e-provas.js",
  "diagnostico/40-shadow-e-rastreio.js",

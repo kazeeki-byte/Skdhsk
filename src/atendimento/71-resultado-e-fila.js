@@ -620,12 +620,15 @@ function resultSave(v,deferHidden=false){
 }
 // Salva o resultado junto com o atendimento conferido, ainda sob a trava entre abas.
 function resultTouch(p,k,outcome=null){
+ const kindBefore=outcome?.kind||null;
  // 0.8.11.0: incluir/adiar na cadência criando compromisso não é tentativa nem resultado; a cadência local é gravada por quem chamou.
  if(outcome&&(outcome.kind==='cad_incluir'||outcome.kind==='cad_adiar'))outcome={...outcome,kind:null,cad:null};
  const v=resultAll(),day=followDate(0),result=outcome?.kind||null;
  (v[p]||(v[p]={}))[k]={day,attended:true,result,slot:outcome?.date?outcome.date+' '+outcome.time:'',misses:result==='sem_resposta'?Math.min(3,(v[p]?.[k]?.misses||0)+1):0,until:result==='retomar'?outcome.date:'',set:result?day:''};
  const saved=resultSave(v,true);
  if(saved&&outcome?.cad){try{if(!cadAdvance(p,k,outcome.cad,outcome.date))say('Atendimento conferido. A cadência deste card mudou em outra aba; confira a tentativa no card.');}catch(e){say('Atendimento conferido. '+e.message);}}
+ // 0.9.3.0: histórico comercial depois do resultado salvo. Não é aguardado e não muda o retorno.
+ if(saved)evFromResult(p,k,outcome,kindBefore);
  return saved;
 }
 function resultStamp(p,k){return JSON.stringify([followDate(0),resultGet(p,k)]);}
@@ -730,6 +733,8 @@ async function resultConfirm(ctx,prev){
     mutationContext(ctx.d,r,prev.stage,{pipeline:p});
     resultSet(p,r.id,prev.kind);
    });
+   // 0.9.3.0: só a classificação local, sem gravação no CRM: o evento fica como informado pelo usuário.
+   if(EV_FROM_RESULT[prev.kind]){const [type,channel]=EV_FROM_RESULT[prev.kind];evRecord({pipe:p,opp:r.id,type,channel,status:'informado_usuario',source:'classificacao',occurredAt:null,key:followDate(0)+'.'+prev.kind});}
    resultMsg={p,id:r.id,kind:'ok',text:'Classificação local atualizada · '+RESULT_LABEL[prev.kind]+'.'+cadAutoAnswer(p,r.id,prev.kind)};return true;
   }
   else if(prev.mode==='native'){await openLoss(r,p,prev.stage);}
