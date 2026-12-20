@@ -54,6 +54,20 @@ function montarCentral(){
   }
   return originalFetch0(url,opts);
  };
+ // 0.9.4.0: perdas para a importação e a captura do motivo. window.perdasTeste = {id: opportunity}; window.leiturasPerdas anota as leituras.
+ const originalFetch1=window.fetch.bind(window);
+ window.fetch=async(url,opts)=>{
+  const u=String(url),P=window.perdasTeste;
+  if(P&&/\/admin\/crm_kanban360\/opportunities\?/.test(u)){
+   if((opts?.method||'GET')!=='GET')throw Error('Operação não permitida');
+   (window.leiturasPerdas=window.leiturasPerdas||[]).push(u);
+   const page=+new URL(u,location.href).searchParams.get('page')||1,ids=page===1?Object.keys(P):[];
+   return new Response('<html><body><table><tbody>'+ids.map(id=>'<tr><td><a href="/admin/crm_kanban360/kanban?pipeline_id='+P[id].pipeline_id+'&amp;opportunity_id='+id+'">Card '+id+'</a></td><td>Funil</td></tr>').join('')+'</tbody></table></body></html>',{headers:{'content-type':'text/html'}});
+  }
+  const m=/\/opportunity_center\/load\/(\d+)$/.exec(u);
+  if(P&&m&&P[m[1]]&&opts?.cache!=='no-store'){(window.leiturasPerdas=window.leiturasPerdas||[]).push(u);return Response.json({data:{bootstrap:{opportunity:{id:m[1],...P[m[1]]}}}});}
+  return originalFetch1(url,opts);
+ };
  window.futuro=(dias=2)=>{
   const id=state.oppId,dt=new Date();dt.setDate(dt.getDate()+dias);
   const date=dt.toLocaleDateString('sv-SE');

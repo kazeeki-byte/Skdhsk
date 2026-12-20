@@ -1716,7 +1716,7 @@ async function run(browser){
   assert.deepEqual(l.map(e=>e.eventType).sort(),['compromisso_programado','tentativa_realizada']);
   const t=l.find(e=>e.eventType==='tentativa_realizada');
   assert.equal(t.eventId,'tentativa_realizada:1:22:'+day+'.whatsapp');
-  assert.deepEqual([t.channel,t.confirmationStatus,t.opportunityId,t.pipelineId,t.schemaVersion,t.scriptVersion],['whatsapp','confirmado_crm','22','1',1,'0.9.3.1']);
+  assert.deepEqual([t.channel,t.confirmationStatus,t.opportunityId,t.pipelineId,t.schemaVersion,t.scriptVersion],['whatsapp','confirmado_crm','22','1',1,/@version\s+(\S+)/.exec(require('node:fs').readFileSync(script,'utf8'))[1]]);
   assert.match(l.find(e=>e.eventType==='compromisso_programado').dueAt,/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/);
   // Nada do texto do card, do nome ou do telefone.
   assert.ok(!JSON.stringify(l).match(/Fictício|Mensagem|\(\d{2}\)|@/));
@@ -1764,6 +1764,41 @@ async function run(browser){
   assert.equal(await p.evaluate(()=>indexedDB.databases().then(d=>d.find(x=>x.name==='sphubs-eventos').version)),2);
   assert.equal(await p.evaluate(()=>JSON.parse(localStorage.getItem('sphubs-eventos-meta-v1')).fail||0),0);
  },'1',['22','11'],()=>new Promise(r=>{const q=indexedDB.open('sphubs-eventos');q.onsuccess=()=>{q.result.close();r();};}));
+ // 0.9.4.0: motivos de perda.
+ const perdas={
+  '501':{pipeline_id:2,owner_id:137,status:'lost',lost_at:'2026-12-10 10:00:00',loss_reason_snapshot:'Outro',loss_reason_other:'EMPRESA EXEMPLO LTDA BAIXADA NA RECEITA',closing_notes:'',lost_value:'498.27',amount:'498.27'},
+  '502':{pipeline_id:1,owner_id:137,status:'lost',lost_at:'2026-12-12 09:00:00',loss_reason_snapshot:'Fechou com concorrente',loss_reason_other:'',closing_notes:'achou mais barato',lost_value:'449.75'},
+  '503':{pipeline_id:1,owner_id:99,status:'lost',lost_at:'2026-12-12 09:00:00',loss_reason_snapshot:'Preço',lost_value:'359'},
+  '504':{pipeline_id:1,owner_id:137,status:'lost',lost_at:'2026-12-14 09:00:00',loss_reason_snapshot:'Duplicidade',lost_value:'0'},
+ };
+ await test('Perdas · importação só leitura classifica, ignora outro dono e não lê de novo',async p=>{
+  await p.evaluate(P=>{window.perdasTeste=P;},perdas);
+  const ui=panel(p);await area(ui,'Perdas');
+  await ui.getByText('Importar perdas antigas (só leitura)',{exact:true}).click();
+  await ui.getByText(/^Importação concluída · 3 perdas lidas · 1 de outro responsável/).waitFor({timeout:15000});
+  await p.evaluate(()=>{const s=document.querySelector('#sphubs-carteira-v02').shadowRoot.querySelector('select[aria-label="Período das perdas"]');s.value='0';s.dispatchEvent(new Event('change'));});
+  await ui.locator('tr[data-cat=empresa_encerrada]').waitFor();
+  assert.match(await ui.locator('tr[data-cat=empresa_encerrada]').innerText(),/Empresa encerrada\s+0\s+1\s+1\s+50%/);
+  assert.match(await ui.locator('tr[data-cat=concorrente]').innerText(),/Fechou com concorrente\s+1\s+0\s+1\s+50%/);
+  assert.match(await ui.getByText(/^2 perdas · Comercial 1 · Renovação 1/).innerText(),/1 duplicidade/);
+  assert.match(await ui.getByText(/^Valor potencial/).innerText(),/Comercial R\$\s?449,75 em 1 · Renovação R\$\s?498,27 em 1/);
+  const l=await eventos(p);
+  assert.ok(!JSON.stringify(l).match(/EXEMPLO|BAIXADA|barato/i));
+  assert.deepEqual(l.filter(e=>e.eventType==='motivo_perda_identificado').map(e=>e.opportunityId+':'+e.lossCategory+':'+e.lossVia).sort(),['501:empresa_encerrada:texto','502:concorrente:nativo','504:duplicidade:nativo']);
+  assert.equal(l.find(e=>e.opportunityId==='501'&&e.eventType==='oportunidade_perdida').occurredAt,'2026-12-10 10:00:00');
+  const leituras=await p.evaluate(()=>leiturasPerdas.length);
+  await ui.getByText('Ler perdas novas (só leitura)',{exact:true}).click();
+  await ui.getByText(/^Importação concluída · 0 perdas lidas/).waitFor({timeout:10000});
+  assert.equal(await p.evaluate(()=>leiturasPerdas.length),leituras+1);// só a lista
+  await noWrite(p);
+ });
+ await test('Perdas · Perdido marcado no CRM grava o motivo lido do card',async p=>{
+  await p.evaluate(P=>{window.perdasTeste={'22':{...P['501'],pipeline_id:1,loss_reason_snapshot:'Sem retorno',loss_reason_other:''}};window.crm360CenterState.bootstrap={opportunity:{id:'22',owner_id:137,stage_id:5},stages:[{id:5,name:'Negociação'}]};window.jQuery(document).trigger('crm360:opportunity:lost',[{status:'lost',opportunity_id:22}]);},perdas);
+  const l=await esperaEventos(p,2);
+  const m=l.find(e=>e.eventType==='motivo_perda_identificado');
+  assert.deepEqual([m.opportunityId,m.lossCategory,m.stageName,m.amount,m.confirmationStatus],['22','sem_retorno','Negociação',498.27,'confirmado_crm']);
+  await noWrite(p);
+ });
  await test('Eventos · falha do IndexedDB não bloqueia o registro no CRM e aparece no diagnóstico',async p=>{
   await p.click('[data-result=whatsapp]');await p.click('.sr-go');
   await p.locator('.sr-position').filter({hasText:'2 de 2'}).waitFor({timeout:18000});

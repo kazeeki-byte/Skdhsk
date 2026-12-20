@@ -178,4 +178,51 @@ test('Prova 3.7 · próxima ação precisa ser outra pendente anterior',()=>{
   assert.equal(evCheck({...e,opportunityId:'10'}),'id');
  });
 }
+
+// ---------- Motivos de perda (0.9.4.0) ----------
+{
+ const {lossClassify,lossIndicators,LOSS_CATS}=pure('perdas',['lossClassify','lossIndicators','LOSS_CATS']);
+ const {evBuild,evCheck}=pure('eventos',['evBuild','evCheck']);
+ test('Perdas 1 · motivo da lista do CRM vale como está',()=>{
+  assert.deepEqual(lossClassify('Preço','',''),{cat:'preco',via:'nativo'});
+  assert.deepEqual(lossClassify('Sem retorno','',''),{cat:'sem_retorno',via:'nativo'});
+  // Concorrente escolhido com observação sobre preço continua concorrente (o motivo escolhido manda).
+  assert.deepEqual(lossClassify('Fechou com concorrente','','falou que achou um preço mais viavel'),{cat:'concorrente',via:'nativo'});
+  assert.equal(lossClassify('Duplicidade','','').cat,'duplicidade');
+ });
+ test('Perdas 2 · "Outro" é classificado pelo texto (casos reais da Renovação)',()=>{
+  assert.equal(lossClassify('Outro','EMPRESA BAIXADA NA RECEITA FEDERAL','').cat,'empresa_encerrada');
+  assert.equal(lossClassify('Outro','Cliente afirmou que a empresa ja não funcionava mais, consultei o CNPJ e se encontra Baixado.','').cat,'empresa_encerrada');
+  assert.equal(lossClassify('Outro','informou que já renovou com outra empresa','').cat,'concorrente');
+  assert.equal(lossClassify('Outro','CLIENTE COM LAUDO VÁLIDO VENCENDO SÓ EM 2027','').cat,'sem_necessidade');
+  assert.equal(lossClassify('Outro','lixo','').cat,'contato_invalido');
+  assert.deepEqual(lossClassify('Outro','renovação de PGR/PCMSO da empresa (contrato encerrado em 10/10)',''),{cat:'outros',via:'texto'});
+  assert.deepEqual(lossClassify('Outro','',''),{cat:'nao_identificado',via:'sem_texto'});
+  assert.deepEqual(lossClassify('Desistência','','cliente disse que vai deixar para o ano que vem'),{cat:'decisao_adiada',via:'texto'});
+  assert.deepEqual(lossClassify('Desistência','',''),{cat:'sem_necessidade',via:'nativo'});
+  for(const c of ['empresa_encerrada','concorrente','sem_necessidade','contato_invalido','outros','nao_identificado','decisao_adiada'])assert.ok(LOSS_CATS[c]);
+ });
+ const now=Date.UTC(2026,11,20,15);
+ const ev=(type,opp,pipe,daysAgo,extra={})=>evBuild({type,opp,pipe,status:'confirmado_crm',key:type+daysAgo,occurredAt:new Date(now-daysAgo*864e5).toISOString(),...extra},{now,version:'t'}).ev;
+ test('Perdas 3 · evento guarda motivo e categoria, nunca o texto livre',()=>{
+  const e=ev('motivo_perda_identificado','10','2',1,{lossReason:'Outro',lossCategory:'empresa_encerrada',lossVia:'texto',amount:398.274,stageName:'Ag. Ass./PAG',other:'EMPRESA X LTDA BAIXADA',notes:'ligar 11 99999-9999'});
+  assert.equal(evCheck(e),'');assert.equal(e.amount,398.27);assert.equal(e.lossReason,'Outro');assert.equal(e.stageName,'Ag. Ass./PAG');
+  assert.ok(!JSON.stringify(e).includes('LTDA'));assert.ok(!JSON.stringify(e).includes('9999'));
+ });
+ test('Perdas 4 · indicadores por motivo, funil, período, proposta, cadência e valor potencial',()=>{
+  const L=(opp,pipe,d,cat,extra={})=>ev('motivo_perda_identificado',opp,pipe,d,{lossCategory:cat,lossReason:'x',lossVia:'nativo',...extra});
+  const list=[
+   ev('proposta_enviada','1','1',20),L('1','1',10,'preco',{amount:449.75,stageName:'Negociação'}),
+   ev('cadencia_iniciada','2','1',30),L('2','1',5,'sem_retorno',{amount:359}),
+   L('3','2',3,'concorrente',{amount:1000}),L('3','2',3,'concorrente',{amount:1000}),// mesma perda lida duas vezes
+   L('4','2',2,'duplicidade'),L('5','1',120,'preco'),L('6','2',50,'sem_retorno')
+  ];
+  const x=lossIndicators(list,{now,days:30});
+  assert.equal(x.total,3);assert.equal(x.dup,1);assert.deepEqual([x.p1,x.p2],[2,1]);
+  assert.equal(x.cats.preco.total,1);assert.equal(x.cats.concorrente.p2,1);assert.equal(x.cats.sem_retorno.prev,1);assert.equal(x.prevTotal,1);
+  assert.equal(x.afterProposal,1);assert.equal(x.noReply,1);assert.equal(x.noReplyCadence,1);assert.equal(x.competitor,1);
+  assert.deepEqual(x.stages,{'Negociação':1});assert.deepEqual(x.value,{p1:808.75,p2:1000,n1:2,n2:1});
+  assert.equal(lossIndicators(list,{now,days:0}).total,5);
+ });
+}
 console.log('unit: '+count+' testes aprovados');

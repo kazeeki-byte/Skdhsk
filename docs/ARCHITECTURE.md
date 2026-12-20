@@ -41,6 +41,7 @@ O Tampermonkey continua baixando **um arquivo só**, `sphubs-gerenciador.user.js
 | `financeiro/61-pagamentos-e-ganho.js` | ~430 | Pagamentos e contratos, Conferir Ganho |
 | `ui/52-faixa-e-tema.js` | ~27 | CSS da faixa única e tema |
 | `comercial/81-renovacoes.js` | ~565 | análise de renovações, perda confirmada, observação do CRM |
+| `comercial/82-perdas.js` | ~170 | 0.9.4.0: motivos de perda (`lossClassify`/`lossIndicators` puros, captura, importação só leitura, área Perdas). Ver `docs/LOSS_REASONS.md` |
 | `crm/22-paineis-e-reagendar-nativo.js` | ~120 | recolher painéis do CRM, correções da janela Reagendar nativa, inicialização |
 
 Os cortes respeitam a ordem original. Como tudo roda no mesmo escopo, a ordem importa para `const`/`let` usados durante a carga (não para chamadas dentro de funções).

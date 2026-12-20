@@ -21,5 +21,6 @@
  "financeiro/61-pagamentos-e-ganho.js",
  "ui/52-faixa-e-tema.js",
  "comercial/81-renovacoes.js",
+ "comercial/82-perdas.js",
  "crm/22-paineis-e-reagendar-nativo.js"
 ]
