@@ -2449,6 +2449,8 @@ function ctrSync(ctx,host){
  else if(e.state==='error'){kind='unk';text='? Contrato não lido';title=e.error+' Clique em Copiar para tentar de novo.';}
  if(sig.dataset.kind!==kind)sig.dataset.kind=kind;
  const state=e?.state||'wait';if(box.dataset.state!==state)box.dataset.state=state;
+ // 0.9.0.0: com a fila de marcados, lê já o contrato do próximo card (a página do contrato no admin chegou a levar 18 s no CRM real).
+ {let next='';if(state==='ok'&&!paused){try{const q=currentRound(ctx),nk=q&&q.keys[q.i+1];if(nk&&nk!==k&&!ctrInfo.has(nk))ctrStart(nk);next=nk&&ctrInfo.get(nk)?.state||'';}catch{}}if((box.dataset.next||'')!==next)box.dataset.next=next;}
  if(sig.textContent!==text)sig.textContent=text;
  if(sig.title!==title)sig.title=title;
 }
@@ -5472,6 +5474,7 @@ const resultStyle=document.createElement('style');resultStyle.textContent=`
 const stripStyle=document.createElement('style');stripStyle.textContent=`
 .sphubs-quick-claim{gap:5px 7px!important;padding:5px 14px!important}
 .sphubs-quick-claim>.sphubs-claim-btn{order:0;padding:3px 9px!important;font-size:11.5px!important}
+.sphubs-quick-claim>[data-sphubs-company-link]{order:1}
 .sphubs-quick-claim>.sphubs-ctr{order:1}
 .sphubs-quick-claim>.sphubs-claim-status{order:2;flex:1 1 120px;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .sphubs-quick-claim>.sphubs-claim-status:not([data-kind=""]):not(:empty)[data-kind]{white-space:normal}
@@ -5482,7 +5485,7 @@ const stripStyle=document.createElement('style');stripStyle.textContent=`
 .sphubs-result{gap:3px 8px!important}
 .sphubs-result>*{order:6}
 .sphubs-result>.sr-cad{order:0}
-.sphubs-result>.sr-sentinel{order:1}
+.sphubs-result>.sr-sentinel{order:1;flex:0 0 100%}
 .sphubs-result>.sr-state{order:2;flex:1 1 180px!important}
 .sphubs-result>.sr-tools{order:3;flex:0 1 auto!important;margin-left:auto;font-size:11px}
 .sphubs-result>.sr-tools .sr-next{padding:2px 8px!important}

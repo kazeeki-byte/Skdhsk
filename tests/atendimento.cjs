@@ -35,6 +35,8 @@ async function run(browser){
    // 0.8.6.0: no funil de renovações o card lê o contrato ao abrir. Esperar essa leitura terminar antes do cenário.
    // 0.9.0.0: o selo aparece antes do fim da leitura; espera a leitura inteira.
    if(pipeline==='2')await p.locator('.sphubs-ctr[data-state=ok],.sphubs-ctr[data-state=error]').waitFor({timeout:4000}).catch(()=>{});
+   // 0.9.0.0: e a leitura antecipada do contrato do próximo marcado.
+   if(pipeline==='2')await p.locator('.sphubs-ctr:not([data-next=loading])').waitFor({timeout:4000}).catch(()=>{});
    await fn(p);
    assert.deepEqual(errors,[]);assert.deepEqual(externas,[]);
    console.log(++count,name);
@@ -623,22 +625,22 @@ async function run(browser){
   await ui.getByText('Exemplo LTDA',{exact:true}).waitFor();
   await noWrite(p);
  });
- await test('Blocos de vencidos importados avançam de 20 para 3 sem consultar o CRM',async p=>{
+ await test('Blocos de vencidos avançam de 20 para 3 sem consultar o CRM',async p=>{
   await analyze(p,false);
   const ui=panel(p);
-  const data=await p.evaluate(()=>{
-   const base=document.querySelector('.crm360-card[data-opportunity-id="11"]'),cards=[];
+  await p.evaluate(()=>{
+   const base=document.querySelector('.crm360-card[data-opportunity-id="11"]');
    for(let n=100;n<123;n++){
     const card=base.cloneNode(true);card.dataset.opportunityId=n;
     card.querySelector('a').dataset.crm360OpenOpportunity=n;
     const sig=card.querySelector('.crm360-card-task-signal');
     sig.className='crm360-card-task-signal crm360-card-task-signal--overdue';sig.dataset.taskSignalStatus='overdue';
+    // 0.9.0.0: sem a importação do Google, o responsável vem do próprio card.
+    card.setAttribute('data-owner-id','137');card.dataset.nextDueAt='2020-01-01 09:00:00';
     base.parentElement.append(card);
-    cards.push({key:'2:'+n,owner:'Meu',next:45000,client:String(n),date:'',flag:'Fora da fila',reason:'Com compromisso',kind:'',state:'Aberto'});
    }
-   reads.length=0;return {v:1,p:'2',at:45001,mode:'sync',cards};
+   reads.length=0;
   });
-  await ui.getByLabel('Importar retorno da planilha').setInputFiles({name:'teste.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(data))});
   await area(ui,'Lote');
   await ui.getByText('Reagendar lote',{exact:true}).click();
   await ui.getByText('Meus vencidos',{exact:true}).click();
@@ -930,8 +932,8 @@ async function run(browser){
   await ui.getByText(/Leitura interrompida · \d+ de 638 cards/).waitFor();
   await ui.getByText('Retomar análise',{exact:true}).click();
   await ui.getByText(/Leitura completa às .*638 cards/).waitFor({timeout:210000});
-  // 639 da leitura + 1 do contrato do card aberto no meio da leitura (0.8.6.0).
-  assert.equal(await p.evaluate(()=>calls.length),640);
+  // 639 da leitura. O card aberto no meio dela (#11) é o próximo marcado: desde a 0.9.0.0 o contrato dele já foi lido antes e não é pedido de novo.
+  assert.equal(await p.evaluate(()=>calls.length),639);
   assert.deepEqual(await p.evaluate(()=>[abertos.length,gravados.length]),[2,0]);
  },'2');
  await test('Sem sincronização Google: dados antigos apagados e resultado não fica em fila de envio',async p=>{
@@ -1625,8 +1627,8 @@ async function run(browser){
   await p.locator('.sphubs-ctr[data-state=ok]').waitFor();
   assert.equal(await p.locator('.sphubs-ctr-sig').getAttribute('data-kind'),'yes');
   const urls=await p.evaluate(()=>leiturasContrato);
-  assert.equal(urls.filter(u=>u.includes('/opportunity_center/load/')).length,0);
-  assert.deepEqual(urls.map(u=>u.replace(/^.*?(\/admin\/contracts\/contract\/|\/contract\/)/,'$1')),['/admin/contracts/contract/59','/contract/59/abc123']);
+  assert.equal(urls.filter(u=>u.includes('/opportunity_center/load/22')).length,0);
+  assert.deepEqual(urls.slice(0,2).map(u=>u.replace(/^.*?(\/admin\/contracts\/contract\/|\/contract\/)/,'$1')),['/admin/contracts/contract/59','/contract/59/abc123']);
   await noWrite(p);
  },'2',undefined,()=>{window.estadoRnv=true;});
  await test('Selo do contrato aparece antes de terminar a leitura dos dados',async p=>{
@@ -1635,6 +1637,15 @@ async function run(browser){
   await p.locator('.sphubs-ctr[data-state=ok]').waitFor();
   await noWrite(p);
  },'2',undefined,()=>{window.prenderVisualizacao=true;});
+ await test('Contrato do próximo marcado já vem lido ao avançar',async p=>{
+  await p.locator('.sphubs-ctr[data-next=ok]').waitFor();
+  const antes=await p.evaluate(()=>leiturasContrato.length);
+  await p.click('.sr-next');
+  await p.locator('.sr-position').filter({hasText:'2 de 2'}).waitFor();
+  await p.locator('.sphubs-ctr[data-state=ok] .sphubs-ctr-sig[data-kind=yes]').waitFor();
+  assert.equal(await p.evaluate(()=>leiturasContrato.length),antes);
+  assert.deepEqual(await p.evaluate(()=>gravados),[]);
+ },'2');
  await test('Funil de vendas não mostra o contrato da renovação',async p=>{
   assert.equal(await p.locator('[data-sphubs-contract]').count(),0);
   assert.deepEqual(await p.evaluate(()=>leiturasContrato),[]);
