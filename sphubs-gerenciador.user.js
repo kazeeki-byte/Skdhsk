@@ -12,7 +12,7 @@
 // ==/UserScript==
 (() => {
 'use strict';
-// 0.8.14.0: Reagendar pelo card não deixa mais o card preso: ao fechar a janela Reagendar (reagendando ou cancelando), se nada foi digitado no formulário, o Gerenciador fecha o bloco Programar próximo passo e limpa o "alterações não salvas" com a limpeza do próprio CRM. Painéis novos do card (WhatsApp e Assistente) recolhem logo que aparecem, no quadro seguinte à mudança do card, em vez de esperar o CRM parar de mexer (até 0,75 s); entre dois cliques no mesmo painel há uma pausa de 350 ms. Atualização dos cards do Kanban mais leve. Quando o CRM atualiza ou redesenha cards, a seleção no Kanban lê os cards uma vez por atualização (antes eram duas ou três, com o destaque de vencidos e as etapas do saneamento), não se redispara com as próprias caixas Selecionar e só reescreve a cor da caixa quando a marcação muda. Com a seleção desativada e sem destaque de vencidos, o Gerenciador não reage mais às atualizações do Kanban. Com a aba em segundo plano, sincroniza uma vez ao voltar. Nenhuma regra de gravação mudou.
+// 0.8.14.0: A janela Reagendar abre com a data e a hora do compromisso clicado (o CRM às vezes preenchia hoje às 09:00); o Gerenciador confere e corrige ao abrir. Reagendar pelo card não deixa mais o card preso: ao fechar a janela Reagendar (reagendando ou cancelando), se nada foi digitado no formulário, o Gerenciador fecha o bloco Programar próximo passo e limpa o "alterações não salvas" com a limpeza do próprio CRM. Painéis novos do card (WhatsApp e Assistente) recolhem logo que aparecem, no quadro seguinte à mudança do card, em vez de esperar o CRM parar de mexer (até 0,75 s); entre dois cliques no mesmo painel há uma pausa de 350 ms. Atualização dos cards do Kanban mais leve. Quando o CRM atualiza ou redesenha cards, a seleção no Kanban lê os cards uma vez por atualização (antes eram duas ou três, com o destaque de vencidos e as etapas do saneamento), não se redispara com as próprias caixas Selecionar e só reescreve a cor da caixa quando a marcação muda. Com a seleção desativada e sem destaque de vencidos, o Gerenciador não reage mais às atualizações do Kanban. Com a aba em segundo plano, sincroniza uma vez ao voltar. Nenhuma regra de gravação mudou.
 // 0.8.13.2: Responsável reconhecido com o resumo do cabeçalho oculto. O CRM passou a esconder a linha "Responsável pela oportunidade" do cabeçalho do card; o Gerenciador lê essa linha mesmo oculta, e o registro, o Assumir card e a leitura voltam a funcionar.
 // 0.8.13.1: Painéis continuam recolhidos depois de registrar uma atividade: cada redesenho do card recolhe de novo e, se o WhatsApp ficar travado pela metade, faz o mesmo reset de Atender pelo WhatsApp e recolhe.
 // 0.8.13.0: Card como antes. Ao abrir um card, os painéis novos do CRM (Atendimento WhatsApp e Assistente Comercial) são recolhidos com os botões do próprio CRM. Abrir um deles manualmente vale até trocar de card. Nada é gravado.
@@ -6208,6 +6208,27 @@ function postponeFixRun(){
  if(s.scheduleEditMode!==true||!postponeFormEmpty())return;
  try{api.resetOpportunityCenterDirtyAfterActivitySave();postponeFix.resets++;}catch{}
 }
+// 0.8.14.0: a janela Reagendar do CRM às vezes abre com hoje às 09:00 em vez da data do compromisso clicado (o cabeçalho
+// "Próxima ação" chega com data-due-date vazio). Ao abrir, o Gerenciador confere com o compromisso que o CRM marcou para
+// reagendar (crm360CenterState.pendingActivityId): data e hora vêm do item do histórico desse compromisso ou, se for a próxima
+// ação, do texto do cabeçalho. Se a janela veio diferente, corrige os dois campos e avisa na própria janela. Não salva nada.
+function postponeDueOf(actId){
+ const k=id(actId);if(!k)return null;
+ for(const e of all('#crm360-opp-center-overlay [data-activity-id="'+k+'"][data-due-date]')){const d=e.getAttribute('data-due-date')||'',t=(e.getAttribute('data-due-time')||'').slice(0,5);if(/^\d{4}-\d{2}-\d{2}$/.test(d)&&/^\d{2}:\d{2}$/.test(t))return {date:d,time:t};}
+ const n=one('#crm360-opp-center-overlay .crm360-occ-next[data-activity-id="'+k+'"]'),m=n&&/(\d{2})\/(\d{2})\/(\d{4})\s+(\d{2}):(\d{2})/.exec(n.innerText||'');
+ return m?{date:m[3]+'-'+m[2]+'-'+m[1],time:m[4]+':'+m[5]}:null;
+}
+function postponePrefillCheck(modal,fresh){
+ if(fresh)for(const h of all('[data-sphubs-postpone-hint]',modal))h.remove();
+ if(scanning||busy||quickRunning||followRunning||resultRunning)return;
+ const due=postponeDueOf(window.crm360CenterState?.pendingActivityId);const date=one('#crm360-postpone-date',modal),time=one('#crm360-postpone-time',modal);
+ if(!due||!date||!time||date.value===due.date&&time.value===due.time)return;
+ const was=(date.value?date.value.split('-').reverse().join('/'):'sem data')+' '+(time.value||'');
+ for(const [e,v] of [[date,due.date],[time,due.time]]){e.value=v;e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));}
+ const h=document.createElement('p');h.dataset.sphubsPostponeHint='';h.style.cssText='margin:6px 0 0;font:12px/1.35 Arial,sans-serif;color:#245579';h.textContent='SPHubs: data do compromisso conferida ('+due.date.split('-').reverse().join('/')+' '+due.time+'). O CRM tinha preenchido '+was.trim()+'.';
+ for(const o of all('[data-sphubs-postpone-hint]',modal))o.remove();(time.closest('.form-group')||time.parentElement).after(h);
+}
+try{window.jQuery?.(document).on('show.bs.modal.sphubsPostpone shown.bs.modal.sphubsPostpone','#crm360-modal-postpone',function(e){if(e.target===this)try{postponePrefillCheck(this,e.type==='show');}catch{}});}catch{}
 try{window.jQuery?.(document).on('hidden.bs.modal.sphubsPostpone','#crm360-modal-postpone',()=>{postponeFix.until=Date.now()+15000;clearTimeout(postponeFix.timer);postponeFix.timer=setTimeout(postponeFixRun,200);});}catch{}
 observeCRM();setInterval(()=>{if(!document.hidden){observeCRM();panelFoldSync();}},750);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden){observeCRM();if(boardSyncLate&&boardNeedsSync())boardSyncNow();else boardSyncLate=false;if(!body.hidden&&currentTab==='day'){dayRender();}}});

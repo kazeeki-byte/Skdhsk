@@ -2,7 +2,9 @@
 
 ## Reagendar pelo card não deixa o card preso
 
-No CRM, **Reagendar** (menu ⋮ da próxima ação) abre também o bloco **Programar próximo passo** em modo de edição do compromisso. Depois de reagendar ou cancelar, o CRM não desfaz isso: o bloco fica aberto, o card fica com "alterações não salvas" e o Gerenciador recusa o card. Desde a 0.8.14.0, quando a janela Reagendar fecha, o Gerenciador espera o CRM terminar e, se nada foi digitado no formulário (texto ou anexo), usa a mesma limpeza que o próprio CRM faz depois de registrar uma atividade. Se houver algo digitado, ele não mexe. Nada é enviado ao CRM.
+No CRM, **Reagendar** (menu ⋮ da próxima ação) abre também o bloco **Programar próximo passo** em modo de edição do compromisso. Depois de reagendar ou cancelar, o CRM não desfaz isso: o bloco fica aberto, o card fica com "alterações não salvas" e o Gerenciador recusa o card. A janela Reagendar às vezes vinha com hoje às 09:00 em vez da data do compromisso clicado. Desde a 0.8.14.0, ao abrir a janela, o Gerenciador confere o compromisso que o CRM marcou para reagendar (pelo histórico ou pela Próxima ação) e, se a data ou a hora vier diferente, corrige os dois campos e mostra na janela o que o CRM tinha preenchido. Ainda não salva nada: você ajusta e confirma.
+
+Desde a 0.8.14.0, quando a janela Reagendar fecha, o Gerenciador espera o CRM terminar e, se nada foi digitado no formulário (texto ou anexo), usa a mesma limpeza que o próprio CRM faz depois de registrar uma atividade. Se houver algo digitado, ele não mexe. Nada é enviado ao CRM.
 
 ## Painéis do card recolhem mais rápido
 

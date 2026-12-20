@@ -69,6 +69,23 @@ async function run(browser){
   $('#crm360-modal-postpone').removeClass('in').trigger('hidden.bs.modal');
   await new Promise(r=>setTimeout(r,900));return {limpezas,edicao:st.scheduleEditMode,corpo:$('#crm360-occ-body').val()};
  },texto);
+ await test('Reagendar do CRM abre com a data do compromisso clicado, não hoje às 09:00',async p=>{
+  const r=await p.evaluate(async()=>{
+   const st=window.crm360CenterState;st.pendingActivityId=4283;
+   $('#crm360-opp-center-content').append('<div class="crm360-occ-next" data-activity-id="4283" data-due-date="" data-due-time="">Próxima ação: Retorno · 21/12/2026 11:00:00</div><ul><li class="crm360-occ-timeline-item" data-activity-id="4283" data-due-date="2026-12-21" data-due-time="11:00">Atividade agendada</li></ul>');
+   $('body').append('<div class="modal fade crm360-occ-modal" id="crm360-modal-postpone"><div class="form-group"><input type="date" id="crm360-postpone-date"></div><div class="form-group"><input type="time" id="crm360-postpone-time"></div><input type="text" id="crm360-postpone-note"></div>');
+   $('#crm360-postpone-date').val('2026-12-20');$('#crm360-postpone-time').val('09:00');
+   $('#crm360-modal-postpone').trigger('show.bs.modal').addClass('in').trigger('shown.bs.modal');
+   const a=[$('#crm360-postpone-date').val(),$('#crm360-postpone-time').val(),$('[data-sphubs-postpone-hint]').text()];
+   // Só o item do histórico sem data: vale o texto do cabeçalho.
+   $('li[data-activity-id=4283]').attr('data-due-date','');$('#crm360-postpone-time').val('08:00');
+   $('#crm360-modal-postpone').trigger('show.bs.modal');
+   return [...a,$('#crm360-postpone-time').val(),$('[data-sphubs-postpone-hint]').length];
+  });
+  assert.deepEqual(r.slice(0,2),['2026-12-21','11:00']);assert.match(r[2],/21\/12\/2026 11:00.*20\/12\/2026 09:00/);
+  assert.deepEqual(r.slice(3),['11:00',1]);
+  await noWrite(p);
+ });
  await test('Fechar o Reagendar do CRM desfaz o modo edição do próximo passo',async p=>{
   assert.deepEqual(await reagendarNativo(p,''),{limpezas:1,edicao:false,corpo:''});
   await noWrite(p);
