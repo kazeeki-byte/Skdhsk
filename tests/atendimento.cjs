@@ -59,6 +59,24 @@ async function run(browser){
   assert.doesNotMatch(raw,/EXEMPLO_PRIVADO|999998871|987651231|TOKEN_PRIVADO|activityId|opportunityId|holdRun|@/);
   return JSON.parse(raw);
  }
+ // 0.8.14.0: Reagendar do CRM abre "Programar próximo passo" em modo edição e não desfaz ao fechar a janela.
+ const reagendarNativo=async(p,texto)=>p.evaluate(async texto=>{
+  const st=window.crm360CenterState;window.limpezas=0;
+  Crm360Occ.resetOpportunityCenterDirtyAfterActivitySave=()=>{limpezas++;st.scheduleEditMode=false;$('#crm360-occ-body').val('');};
+  if(!$('#crm360-modal-postpone').length)$('body').append('<div class="modal fade crm360-occ-modal" id="crm360-modal-postpone"></div>');
+  st.scheduleEditMode=true;$('#crm360-occ-body').val(texto);
+  $('#crm360-modal-postpone').addClass('in');await new Promise(r=>setTimeout(r,50));
+  $('#crm360-modal-postpone').removeClass('in').trigger('hidden.bs.modal');
+  await new Promise(r=>setTimeout(r,900));return {limpezas,edicao:st.scheduleEditMode,corpo:$('#crm360-occ-body').val()};
+ },texto);
+ await test('Fechar o Reagendar do CRM desfaz o modo edição do próximo passo',async p=>{
+  assert.deepEqual(await reagendarNativo(p,''),{limpezas:1,edicao:false,corpo:''});
+  await noWrite(p);
+ });
+ await test('Fechar o Reagendar do CRM com texto digitado não limpa o formulário',async p=>{
+  assert.deepEqual(await reagendarNativo(p,'anotação em andamento'),{limpezas:0,edicao:true,corpo:'anotação em andamento'});
+  await noWrite(p);
+ });
  // 0.8.14.0: o CRM redesenha um card do Kanban; a caixa Selecionar volta no card novo com a marcação preservada.
  await test('Card redesenhado pelo CRM recebe de novo a caixa Selecionar marcada',async p=>{
   await p.evaluate(()=>{const c=document.querySelector('.crm360-kanban-card[data-opportunity-id="11"]');const n=c.cloneNode(false);n.innerHTML=[...c.children].filter(x=>!x.matches('[data-sphubs-board-mark]')).map(x=>x.outerHTML).join('');c.replaceWith(n);n.querySelector('.crm360-card-task-signal').setAttribute('data-task-signal-status','ok');});

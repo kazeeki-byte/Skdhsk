@@ -12,7 +12,7 @@
 // ==/UserScript==
 (() => {
 'use strict';
-// 0.8.14.0: Painéis novos do card (WhatsApp e Assistente) recolhem logo que aparecem, no quadro seguinte à mudança do card, em vez de esperar o CRM parar de mexer (até 0,75 s); entre dois cliques no mesmo painel há uma pausa de 350 ms. Atualização dos cards do Kanban mais leve. Quando o CRM atualiza ou redesenha cards, a seleção no Kanban lê os cards uma vez por atualização (antes eram duas ou três, com o destaque de vencidos e as etapas do saneamento), não se redispara com as próprias caixas Selecionar e só reescreve a cor da caixa quando a marcação muda. Com a seleção desativada e sem destaque de vencidos, o Gerenciador não reage mais às atualizações do Kanban. Com a aba em segundo plano, sincroniza uma vez ao voltar. Nenhuma regra de gravação mudou.
+// 0.8.14.0: Reagendar pelo card não deixa mais o card preso: ao fechar a janela Reagendar (reagendando ou cancelando), se nada foi digitado no formulário, o Gerenciador fecha o bloco Programar próximo passo e limpa o "alterações não salvas" com a limpeza do próprio CRM. Painéis novos do card (WhatsApp e Assistente) recolhem logo que aparecem, no quadro seguinte à mudança do card, em vez de esperar o CRM parar de mexer (até 0,75 s); entre dois cliques no mesmo painel há uma pausa de 350 ms. Atualização dos cards do Kanban mais leve. Quando o CRM atualiza ou redesenha cards, a seleção no Kanban lê os cards uma vez por atualização (antes eram duas ou três, com o destaque de vencidos e as etapas do saneamento), não se redispara com as próprias caixas Selecionar e só reescreve a cor da caixa quando a marcação muda. Com a seleção desativada e sem destaque de vencidos, o Gerenciador não reage mais às atualizações do Kanban. Com a aba em segundo plano, sincroniza uma vez ao voltar. Nenhuma regra de gravação mudou.
 // 0.8.13.2: Responsável reconhecido com o resumo do cabeçalho oculto. O CRM passou a esconder a linha "Responsável pela oportunidade" do cabeçalho do card; o Gerenciador lê essa linha mesmo oculta, e o registro, o Assumir card e a leitura voltam a funcionar.
 // 0.8.13.1: Painéis continuam recolhidos depois de registrar uma atividade: cada redesenho do card recolhe de novo e, se o WhatsApp ficar travado pela metade, faz o mesmo reset de Atender pelo WhatsApp e recolhe.
 // 0.8.13.0: Card como antes. Ao abrir um card, os painéis novos do CRM (Atendimento WhatsApp e Assistente Comercial) são recolhidos com os botões do próprio CRM. Abrir um deles manualmente vale até trocar de card. Nada é gravado.
@@ -6192,6 +6192,23 @@ document.addEventListener('click',e=>{if(!e.isTrusted||!panelFold.card)return;co
  else if(t.matches('[data-zpro-collapse]'))panelFold.userWa=false;
  else if(t.matches('[data-crm360-zpro-attend],[data-zpro-expand],[data-zpro-phone],.crm360-zpro-phone-link'))panelFold.userWa=true;},true);
 try{window.jQuery?.(document).on('crm360:opportunity-center:loaded crm360:opportunityCenterLoaded crm360OpportunityCenterLoaded',()=>{panelFoldArm();setTimeout(panelFoldSync,50);setTimeout(panelFoldSync,600);});}catch{}
+// 0.8.14.0: Reagendar do próprio CRM deixava o card preso. Ao abrir Reagendar, o CRM abre o bloco "Programar próximo passo" em modo
+// de edição do compromisso (scheduleEditMode) e, depois de reagendar ou cancelar, não desfaz: o card fica com "alterações não salvas",
+// o bloco aberto e as rotinas do Gerenciador recusam o card. Quando a janela Reagendar fecha, o Gerenciador espera o CRM terminar e,
+// se o formulário de interação está vazio (nada digitado, nenhum anexo), chama a limpeza do próprio CRM usada depois de registrar
+// uma atividade (Crm360Occ.resetOpportunityCenterDirtyAfterActivitySave). Com algo digitado, não mexe. Não envia nada ao CRM.
+const postponeFix={until:0,timer:0,resets:0};
+function postponeFormEmpty(){const f=one('#crm360-occ-interaction-form');if(!f)return false;if(all('input[type=file]',f).some(i=>i.files?.length))return false;return all('textarea,input',f).filter(i=>!['hidden','button','submit','reset','search','date','time','file','checkbox','radio'].includes(i.type)).every(i=>!String(i.value||'').trim());}
+function postponeFixRun(){
+ clearTimeout(postponeFix.timer);postponeFix.timer=0;if(Date.now()>postponeFix.until)return;
+ const s=window.crm360CenterState,api=window.Crm360Occ;if(!s||typeof api?.resetOpportunityCenterDirtyAfterActivitySave!=='function')return;
+ if(all('#crm360-modal-postpone.in,#crm360-modal-postpone.show').length)return;
+ if(s.processing||s.saving||!occIdle()){postponeFix.timer=setTimeout(postponeFixRun,250);return;}
+ if(scanning||busy||quickRunning||followRunning||resultRunning)return;
+ if(s.scheduleEditMode!==true||!postponeFormEmpty())return;
+ try{api.resetOpportunityCenterDirtyAfterActivitySave();postponeFix.resets++;}catch{}
+}
+try{window.jQuery?.(document).on('hidden.bs.modal.sphubsPostpone','#crm360-modal-postpone',()=>{postponeFix.until=Date.now()+15000;clearTimeout(postponeFix.timer);postponeFix.timer=setTimeout(postponeFixRun,200);});}catch{}
 observeCRM();setInterval(()=>{if(!document.hidden){observeCRM();panelFoldSync();}},750);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden){observeCRM();if(boardSyncLate&&boardNeedsSync())boardSyncNow();else boardSyncLate=false;if(!body.hidden&&currentTab==='day'){dayRender();}}});
 document.addEventListener('change',e=>{if(e.target?.id==='crm360-pipeline-select'){endLossWatch(resultLostWatch);resultPending=null;payClientCache.clear();setTimeout(()=>syncBoardMarks(),250);setTimeout(()=>{if(!body.hidden&&currentTab==='day'){dayRender();}},200);}});
