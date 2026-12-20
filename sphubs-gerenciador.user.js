@@ -4938,8 +4938,8 @@ document.addEventListener('keydown',e=>{
  if(document.querySelector('dialog.sphubs-sale[open]'))return;
  if(e.defaultPrevented||e.isComposing||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey||document.hidden)return;
  // 0.9.0.0: F = Feito, sem resposta (cadência, abre a prévia) · P = Próximo marcado · C = Copiar dados do contrato.
- const letter=e.key.length===1?e.key.toLowerCase():'';
- if(!['1','2','3','4','Escape','Enter'].includes(e.key)&&!['f','p','c'].includes(letter))return;
+ const letter=['f','p','c'].includes(String(e.key).toLowerCase())?String(e.key).toLowerCase():'';
+ if(!['1','2','3','4','Escape','Enter'].includes(e.key)&&!letter)return;
  const target=e.composedPath()[0];
  if(!(target instanceof Element)||target.isContentEditable||target.closest('input,select,textarea,[role=textbox],form,[contenteditable]'))return;
  if(e.key==='Enter'){

@@ -289,7 +289,8 @@ async function run(browser){
    timeout:'sem resposta do servidor após 2 tentativas (tempo esgotado). Nada foi enviado',legit_pause:'Proteção ativa · Conferência · HTTP 503'}[mode];
   await p.locator('.sphubs-claim-status').filter({hasText:expected}).waitFor({timeout:8000});
   const d=await downloadDiag(p);
-  assert.equal(d.traffic.reads,3+({retry:2,timeout:2,legit_pause:0}[mode]??1));
+  // 0.9.0.0: +3 da leitura antecipada do contrato do próximo marcado (#11).
+  assert.equal(d.traffic.reads,6+({retry:2,timeout:2,legit_pause:0}[mode]??1));
   assert.equal(d.traffic.proofRetries,['retry','timeout'].includes(mode)?1:0);
   assert.equal(d.traffic.holds.length,['pending','legit_pause'].includes(mode)?1:0);
   assert.equal(await p.evaluate(()=>tagClicks),0);
@@ -1262,6 +1263,13 @@ async function run(browser){
   await p.keyboard.press('3');assert.match(await p.innerText('.sr-preview'),/Proposta/);
   await p.keyboard.press('Escape');assert.equal(await p.isVisible('.sr-confirm'),false);
   await noWrite(p);
+ });
+ await test('Atalho P abre o próximo marcado e F só age com cadência na tela',async p=>{
+  await p.locator('.sr-next').waitFor();
+  await p.keyboard.press('f');assert.equal(await p.isVisible('.sr-confirm'),false);
+  await p.keyboard.press('p');
+  await p.locator('.sr-position').filter({hasText:'2 de 2'}).waitFor();
+  assert.deepEqual(await p.evaluate(()=>[abertos,gravados]),[['22','11'],[]]);
  });
  await test('Retornos relativos pulam fins de semana e o horário ocupado',async p=>{
   const [day,next]=await p.evaluate(()=>{
