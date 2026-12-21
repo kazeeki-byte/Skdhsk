@@ -721,7 +721,7 @@ async function run(browser){
   await area(ui,'Lote');
   await ui.getByText('Reagendar lote',{exact:true}).click();
   await ui.getByText('Meus vencidos',{exact:true}).click();
-  await ui.getByText(/^3 seus vencidos · 4 vencidos no Kanban carregado · 1 de outros · 0 sem responsável identificado · 2 identificados pelo card · 1 pela tag Caio/).waitFor();
+  await ui.getByText(/^3 seus vencidos \(3 fora da cadência · 0 em cadência, não marcados\) · 4 vencidos no Kanban carregado · 1 de outros · 0 sem responsável identificado · 2 identificados pelo card · 1 pela tag Caio/).waitFor();
   await ui.getByText(/Vencido há 4 dias .*Seu \(pela tag Caio\)/).waitFor();
   await ui.getByText('Vencido há 10 dias',{exact:false}).waitFor();
   await ui.getByLabel('Atraso mínimo').selectOption('7');
@@ -738,6 +738,39 @@ async function run(browser){
   assert.deepEqual(await p.evaluate(()=>[...document.querySelectorAll('[data-sphubs-board-mark] input:checked')].map(x=>x.closest('.crm360-card').dataset.opportunityId)),['22']);
   await ui.getByText(/Destacar meus vencidos no Kanban/).click();
   assert.equal(await p.evaluate(()=>document.querySelectorAll('[data-sphubs-due-focus]').length),0);
+  assert.equal(await p.evaluate(()=>calls.length),0);
+  await noWrite(p);
+ },'2');
+ // 0.9.5.1: em cadência fica fora da marcação automática; o Meu dia abre direto a lista dos atrasados fora da cadência.
+ await test('Meus vencidos separa os cards em cadência e o Meu dia abre a lista pronta',async p=>{
+  await analyze(p,false);
+  const ui=panel(p);
+  await p.evaluate(()=>{
+   window.calls=[];window.fetch=async url=>{calls.push(url);throw Error('sem rede');};
+   const pad=n=>String(n).padStart(2,'0'),day=n=>{const d=new Date();d.setDate(d.getDate()-n);return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());};
+   for(const [k,late] of [['11',10],['22',2]]){
+    const c=document.querySelector('.crm360-card[data-opportunity-id="'+k+'"]'),sig=c.querySelector('.crm360-card-task-signal');
+    sig.className='crm360-card-task-signal crm360-card-task-signal--overdue';sig.dataset.taskSignalStatus='overdue';
+    c.setAttribute('data-owner-id','137');c.dataset.nextDueAt=day(late)+' 09:00:00';
+   }
+   localStorage.setItem('sphubs-cadencia-v085',JSON.stringify({'2':{'11':{c:'renovacao',n:1,start:day(12),next:day(10),st:'ativa'}}}));
+  });
+  await area(ui,'Meu dia');
+  const chip=ui.locator('.dayChip',{hasText:'fora da cadência'});
+await chip.getByText(/2 seus · 1 fora da cadência/).waitFor();
+  await chip.click();
+  await ui.getByText(/^2 seus vencidos \(1 fora da cadência · 1 em cadência, não marcados\)/).waitFor();
+  assert.equal(await ui.getByLabel('Mostrar').inputValue(),'free');
+  assert.equal(await ui.getByLabel('Selecionar vencido 11').count(),0);
+  assert.equal(await ui.getByLabel('Selecionar vencido 22').isChecked(),true);
+  await ui.getByLabel('Mostrar').selectOption('mine');
+  await ui.getByText(/em cadência: reagendar aqui tira o card do ritmo/).waitFor();
+  assert.equal(await ui.getByLabel('Selecionar vencido 11').isChecked(),false);
+  await ui.getByText('Marcar todos do filtro',{exact:true}).click();
+  assert.equal(await ui.getByLabel('Selecionar vencido 11').isChecked(),false);
+  await ui.getByText('1 selecionados',{exact:true}).waitFor();
+  await ui.getByLabel('Selecionar vencido 11').check();
+  await ui.getByText('2 selecionados',{exact:true}).waitFor();
   assert.equal(await p.evaluate(()=>calls.length),0);
   await noWrite(p);
  },'2');

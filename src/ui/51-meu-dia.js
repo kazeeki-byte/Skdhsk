@@ -6,7 +6,10 @@ const dayView=views.day;let dayUI=null;
  u.chips=el('div',undefined,hero,'dayChips');u.nextBtn=btn(actions,'Próximo da fila',()=>dayNext());u.nextBtn.classList.add('primary');hero.insertBefore(u.chips,actions);
  btn(actions,'Mandar marcados para o lote',()=>dayToBatch());
  u.queue=el('p','',hero,'muted');u.due=el('details',undefined,v,'section');
- u.dueHead=el('summary','Compromissos vencidos',u.due);u.dueList=el('div',undefined,u.due,'sanList');
+ u.dueHead=el('summary','Compromissos vencidos',u.due);
+ // 0.9.5.1: atalho direto para reagendar em lote os seus vencidos que não estão em cadência.
+ u.dueGo=btn(u.due,'Reagendar meus atrasados fora da cadência',()=>myOverdue());u.dueGo.classList.add('primary');
+ u.dueList=el('div',undefined,u.due,'sanList');
  u.idle=el('details',undefined,v,'section');u.idleHead=el('summary','Sem atendimento recente',u.idle);
  u.days=field(u.idle,'Dias desde o último atendimento local','number');u.days.min=1;u.days.max=45;u.days.value=5;u.days.onchange=dayRender;
  u.idleList=el('div',undefined,u.idle,'sanList');
@@ -47,12 +50,12 @@ function dayRender(){
  const due=[];
  for(const [k,c] of live){
   const signals=all('.crm360-card-task-signal',c);
-  if(signals.length===1&&classify(signals[0])==='overdue')due.push({id:k,day:(c.dataset.nextDueAt||'').slice(0,10),mine:dueOwner(p,k,c).owner==='mine'});
+  if(signals.length===1&&classify(signals[0])==='overdue')due.push({id:k,day:(c.dataset.nextDueAt||'').slice(0,10),mine:dueOwner(p,k,c).owner==='mine',cad:dueInCadence(p,k)});
  }
  due.sort((a,b)=>a.day.localeCompare(b.day));
  const idle=list.filter(x=>x.attended&&x.result!=='perdido'&&x.day<=followDate(-Math.min(45,Math.max(1,+u.days.value||5)))).sort((a,b)=>a.day.localeCompare(b.day));
  const blocked=holdEntries().filter(e=>e.pipeline===p&&e.blocked);
- const assigned=due.filter(x=>x.mine);
+ const assigned=due.filter(x=>x.mine),free=assigned.filter(x=>!x.cad);
  let cadIds=[];try{cadIds=cadDueIds(p);}catch{}
  const ids=new Set([...cadIds,...todo,...resume,...assigned,...wait].map(x=>typeof x==='string'?x:x.id));
  const queued=dayQueue.filter(x=>x.p===p&&ids.delete(x.id));
@@ -65,11 +68,12 @@ function dayRender(){
  const to=e=>{if(!e)return;if(e.tagName==='DETAILS')e.open=true;e.scrollIntoView({block:'start',behavior:'smooth'});};
  chip(cadIds.length,'retomadas',()=>to(cadDayUI?.box));
  chip(todo.length+resume.length,'a classificar / retornos',()=>to(todo.length||!resume.length?u.fc:u.resume.parentElement));
- chip(due.length,'vencidos'+(due.length?' ('+assigned.length+' seus)':''),()=>to(u.due));
+ chip(due.length,'vencidos'+(due.length?' ('+assigned.length+' seus · '+free.length+' fora da cadência)':''),()=>{if(free.length)myOverdue();else to(u.due);});
  chip(blocked.length,'pendências',()=>showTab('holds'),true);
- u.dueHead.textContent=due.length+' vencidos no Kanban carregado · '+assigned.length+' seus na última leitura';
+ u.dueHead.textContent=due.length+' vencidos no Kanban carregado · '+assigned.length+' seus na última leitura · '+free.length+' fora da cadência';
+ u.dueGo.textContent='Reagendar meus atrasados fora da cadência ('+free.length+')';u.dueGo.disabled=!free.length;
  u.idleHead.textContent=idle.length+' sem atendimento recente no gerenciador';
- fill(u.dueList,due,x=>(validDay(x.day)?dm(x.day)+' · ':'')+(x.mine?'Seu na última leitura':'Confira o responsável no CRM'),'Sem vencidos visíveis.');
+ fill(u.dueList,due,x=>(validDay(x.day)?dm(x.day)+' · ':'')+(x.mine?'Seu na última leitura'+(x.cad?' · em cadência':''):'Confira o responsável no CRM'),'Sem vencidos visíveis.');
  fill(u.idleList,idle,x=>'Último atendimento local em '+dm(x.day),'Sem cards neste intervalo.');
  try{payRender();}catch{/* seção de pagamentos ainda não montada */}
  try{cadDayRender();}catch(e){console.warn('SPHubs cadência',e);}

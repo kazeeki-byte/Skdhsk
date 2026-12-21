@@ -164,6 +164,8 @@ function dueOwner(p,k,card){
  if(card&&all('.crm360-card-tag',card).some(t=>t.getAttribute('data-tag-id')==='11'||fold(t.getAttribute('title')||t.textContent)==='caio'))return {owner:'mine',src:'tag'};
  return {owner:'',src:''};
 }
+// 0.9.5.1: card com cadência ativa no Gerenciador. Reagendar pelo lote tiraria o card do ritmo da cadência.
+function dueInCadence(p,k){try{return cadGet(p,k)?.st==='ativa';}catch{return false;}}
 function dueItems(p){
  const live=liveMarkMap(),now=driveTime(),out=[];
  for(const r of rows){
@@ -171,21 +173,23 @@ function dueItems(p){
   const c=live.get(r.id),o=dueOwner(p,r.id,c),raw=norm(c.dataset.nextDueAt);
   const at=driveDate(raw)||ownerHints.get(p+':'+r.id)?.next||'';
   out.push({id:r.id,name:r.name,stage:r.stage,owner:o.owner,src:o.src,at,day:/^\d{4}-\d\d-\d\d/.test(raw)?raw.slice(0,10):'',
-   late:at?Math.max(0,Math.floor(now-at)):null,blocked:!!cardBlocked(p,r.id)});
+   late:at?Math.max(0,Math.floor(now-at)):null,blocked:!!cardBlocked(p,r.id),cad:dueInCadence(p,r.id)});
  }
  return out.sort((a,b)=>(a.at||Infinity)-(b.at||Infinity)||+a.id- +b.id);
 }
 const dueSelectable=x=>x.owner==='mine'&&!x.blocked;
+// Marcação automática (Meus vencidos e Marcar todos): só os seus fora da cadência. Os em cadência você ainda pode marcar à mão.
+const dueAuto=x=>dueSelectable(x)&&!x.cad;
 function dueVisible(q){
  const u=rbUI,min=+u.dueMin.value||0,who=u.dueWho.value;
  return q.items.filter(x=>!q.sent.has(x.id)&&(min?x.late!=null&&x.late>=min:true)&&
-  (who==='all'||who==='mine'&&x.owner==='mine'||who==='unknown'&&!x.owner));
+  (who==='all'||who==='mine'&&x.owner==='mine'||who==='free'&&x.owner==='mine'&&!x.cad||who==='unknown'&&!x.owner));
 }
 function myOverdue(){
- ensureBoardIdle();scan();sanGuard();
+ ensureBoardIdle();if(!DEFAULTS[activePipeline()])throw Error('Abra o Kanban de um funil para ler os vencidos.');scan();sanGuard();
  const p=pid,items=dueItems(p),old=overdueQueue&&overdueQueue.p===p&&overdueQueue.today===followDate(0)?overdueQueue:null;
  const sent=new Set(old?[...old.sent].filter(k=>items.some(x=>x.id===k)):[]);
- const picked=new Set(items.filter(x=>dueSelectable(x)&&!sent.has(x.id)&&(!old||old.picked.has(x.id)||!old.items.some(y=>y.id===x.id))).map(x=>x.id));
+ const picked=new Set(items.filter(x=>dueAuto(x)&&!sent.has(x.id)&&(!old||old.picked.has(x.id)||!old.items.some(y=>y.id===x.id))).map(x=>x.id));
  overdueQueue={p,today:followDate(0),items,picked,sent};
  showTab('resched');dueRender();applyDueFocus();
 }
@@ -194,8 +198,8 @@ function dueRender(){
  if(!q||q.p!==activePipeline()){u.dueInfo.textContent='Clique em Meus vencidos para ler o Kanban carregado. Vencidos de outros responsáveis não entram no lote.';u.selectDue.hidden=true;u.dueTools.hidden=true;return;}
  for(const k of [...q.picked])if(!q.items.some(x=>x.id===k&&dueSelectable(x))||q.sent.has(k))q.picked.delete(k);
  const mine=q.items.filter(x=>x.owner==='mine'),unknown=q.items.filter(x=>!x.owner),others=q.items.length-mine.length-unknown.length;
- const fromBoard=mine.filter(x=>x.src==='kanban').length,fromTag=mine.filter(x=>x.src==='tag').length;
- u.dueInfo.textContent=mine.length+' seus vencidos · '+q.items.length+' vencidos no Kanban carregado · '+others+' de outros · '+unknown.length+' sem responsável identificado'+(fromBoard?' · '+fromBoard+' identificados pelo card':'')+(fromTag?' · '+fromTag+' pela tag Caio':'')+(q.sent.size?' · '+q.sent.size+' já levados ao lote':'')+'.'+(unknown.length?' Use Consultar responsáveis para incluir os não identificados.':'');
+ const inCad=mine.filter(x=>x.cad).length,fromBoard=mine.filter(x=>x.src==='kanban').length,fromTag=mine.filter(x=>x.src==='tag').length;
+ u.dueInfo.textContent=mine.length+' seus vencidos ('+(mine.length-inCad)+' fora da cadência · '+inCad+' em cadência, não marcados) · '+q.items.length+' vencidos no Kanban carregado · '+others+' de outros · '+unknown.length+' sem responsável identificado'+(fromBoard?' · '+fromBoard+' identificados pelo card':'')+(fromTag?' · '+fromTag+' pela tag Caio':'')+(q.sent.size?' · '+q.sent.size+' já levados ao lote':'')+'.'+(unknown.length?' Use Consultar responsáveis para incluir os não identificados.':'');
  u.dueTools.hidden=false;u.lookupDue.textContent='Consultar responsáveis dos vencidos ('+unknown.length+' sem identificação)';
  const shown=dueVisible(q),label={mine:'Seu',other:'Outro responsável',unassigned:'Sem responsável','':'Responsável não identificado'};
  for(const x of shown){
@@ -203,7 +207,7 @@ function dueRender(){
   cb.checked=q.picked.has(x.id);cb.disabled=!dueSelectable(x);cb.setAttribute('aria-label','Selecionar vencido '+x.id);
   cb.onchange=()=>{if(cb.checked)q.picked.add(x.id);else q.picked.delete(x.id);dueCount();};
   l.append(document.createTextNode(' '+x.name+' #'+x.id));
-  el('p',(x.late!=null?'Vencido há '+x.late+(x.late===1?' dia':' dias'):'Vencido')+(x.day?' ('+dm(x.day)+')':'')+' · '+(x.blocked?'pendência de execução':label[x.owner]||label[''])+(x.src==='kanban'?' (pelo card)':x.src==='tag'?' (pela tag Caio)':''),card,x.blocked||x.owner&&x.owner!=='mine'?'warn':'muted');
+  el('p',(x.late!=null?'Vencido há '+x.late+(x.late===1?' dia':' dias'):'Vencido')+(x.day?' ('+dm(x.day)+')':'')+' · '+(x.blocked?'pendência de execução':label[x.owner]||label[''])+(x.src==='kanban'?' (pelo card)':x.src==='tag'?' (pela tag Caio)':'')+(x.cad?' · em cadência: reagendar aqui tira o card do ritmo':''),card,x.blocked||x.cad||x.owner&&x.owner!=='mine'?'warn':'muted');
  }
  if(!shown.length)el('p','Nenhum vencido neste filtro.',u.dueList,'muted');
  dueCount();
@@ -215,7 +219,7 @@ function dueCount(){
 }
 function duePick(on){
  const q=overdueQueue;if(!q)throw Error('Clique em Meus vencidos.');
- for(const x of dueVisible(q))if(dueSelectable(x)){if(on)q.picked.add(x.id);else q.picked.delete(x.id);}
+ for(const x of dueVisible(q))if(on?dueAuto(x):dueSelectable(x)){if(on)q.picked.add(x.id);else q.picked.delete(x.id);}
  dueRender();
 }
 function markOverdueBlock(){
@@ -237,7 +241,7 @@ function applyDueFocus(getLive=liveMarkMap){
  const on=!!rbUI?.dueFocus?.checked,q=overdueQueue,p=activePipeline();
  if(!one('#sphubs-due-focus-style')){const st=document.createElement('style');st.id='sphubs-due-focus-style';st.textContent='[data-sphubs-due-focus="dim"]{opacity:.28;transition:opacity .15s}[data-sphubs-due-focus="dim"]:hover{opacity:.7}[data-sphubs-due-focus="mine"]{outline:2px solid #c0392b;outline-offset:-2px}[data-sphubs-due-focus="picked"]{outline:3px solid #326c9d;outline-offset:-2px}';document.head.append(st);}
  const mine=new Set(),picked=new Set();
- if(on&&q&&q.p===p)for(const x of q.items)if(x.owner==='mine'&&!q.sent.has(x.id))(q.picked.has(x.id)?picked:mine).add(x.id);
+ if(on&&q&&q.p===p)for(const x of q.items)if(x.owner==='mine'&&!x.cad&&!q.sent.has(x.id))(q.picked.has(x.id)?picked:mine).add(x.id);
  const live=on?getLive():new Map(),seen=new Set();
  for(const [k,c] of live){const v=picked.has(k)?'picked':mine.has(k)?'mine':boardSelection.has(k)?'':'dim';seen.add(c);if(v){if(c.getAttribute('data-sphubs-due-focus')!==v)c.setAttribute('data-sphubs-due-focus',v);}else if(c.hasAttribute('data-sphubs-due-focus'))c.removeAttribute('data-sphubs-due-focus');}
  for(const c of all('[data-sphubs-due-focus]'))if(!seen.has(c))c.removeAttribute('data-sphubs-due-focus');
@@ -504,7 +508,7 @@ async function rbExecute(){
  u.dueInfo=el('p','Clique em Meus vencidos para ler o Kanban carregado. Vencidos de outros responsáveis não entram no lote.',dueBox,'muted');
  u.dueTools=el('div',undefined,dueBox);u.dueTools.hidden=true;
  const df=el('div',undefined,u.dueTools,'row');
- u.dueWho=field(df,'Mostrar','select',[['mine','Só os meus'],['unknown','Sem responsável identificado'],['all','Todos os vencidos']]);
+ u.dueWho=field(df,'Mostrar','select',[['free','Meus fora da cadência'],['mine','Todos os meus (inclui cadência)'],['unknown','Sem responsável identificado'],['all','Todos os vencidos']]);
  u.dueMin=field(df,'Atraso mínimo','select',[['0','Qualquer atraso'],['1','1 dia ou mais'],['3','3 dias ou mais'],['7','7 dias ou mais'],['15','15 dias ou mais'],['30','30 dias ou mais']]);
  u.dueWho.onchange=u.dueMin.onchange=()=>dueRender();
  const fl=el('label',undefined,u.dueTools);u.dueFocus=el('input',undefined,fl);u.dueFocus.type='checkbox';fl.append(document.createTextNode(' Destacar meus vencidos no Kanban (esmaece os demais)'));
