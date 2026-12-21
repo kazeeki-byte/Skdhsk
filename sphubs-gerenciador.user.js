@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         SPHubs - Gerenciador de Carteira
 // @namespace    caio-sp-segmed
-// @version      0.9.4.0
+// @version      0.9.4.1
 // @description  Atendimento por card com cadência de retomadas, retomada de marcados, preservação do retorno, rascunhos e conferência financeira
 // @match        https://app.crmsphubs.com.br/admin/*
 // @run-at       document-idle
@@ -12,6 +12,7 @@
 // ==/UserScript==
 (() => {
 'use strict';
+// 0.9.4.1: Conferir ganho e Preparar venda saem do menu ⋯ da faixa e ficam no cabeçalho do card, logo depois do botão Ganho do CRM. Se o CRM tirar o botão Ganho do cabeçalho, os dois voltam ao menu ⋯. Nenhuma regra de gravação mudou.
 // 0.9.4.0: Motivos de perda. O motivo escolhido na janela Perdido do CRM é lido logo depois (só leitura), classificado nas categorias comerciais (o Outro pelo texto, que é descartado) e entra no histórico comercial. Área Perdas em Mais ▾: motivos por funil e período, depois de proposta, sem retorno, etapa antes da perda e valor potencial; importação das perdas antigas só leitura.
 // 0.9.3.1: Histórico comercial abre também um banco que já existia vazio (sem a área de eventos), criando-a numa versão acima, em vez de falhar em todas as gravações.
 // 0.9.3.0: Histórico de eventos comerciais no IndexedDB deste navegador (sphubs-eventos): cadência, tentativas, compromissos, reagendamentos, proposta, negociação, cobranças, contrato assinado, ganho e perdido, só com confirmação do CRM ou escolha do usuário. Id determinístico evita duplicar; falha não bloqueia o CRM. Linha e conferência em Ajustes → Diagnóstico.
@@ -108,7 +109,7 @@
 // 0.6.8: leitura de agenda tolerante a transições do Kanban; observador de avisos só durante execuções;
 // rastreio nativo completo (rede, histórico após reabertura, atributos do card). Gravações e provas inalteradas.
 // 0.9.1.0: configuração central. Versão e identidade do usuário num lugar só; as conferências de identidade continuam onde estavam.
-const VERSION='0.9.4.0';
+const VERSION='0.9.4.1';
 const ME_ID='137',ME_NAME='Caio Nunes Amelotti';
 // 0.9.1.0: registro central de falhas. Guarda só o que ajuda a diagnosticar: quando, versão, módulo, operação, etapa,
 // categoria (critica | operacional | visual), um código técnico, se a operação pode ser recuperada e quantas vezes repetiu.
@@ -4754,6 +4755,13 @@ async function resultConfirm(ctx,prev){
   }
  }finally{resultRunning=false;quickSync();}
 }
+// 0.9.4.1: põe Conferir ganho e Preparar venda logo depois do botão Ganho do cabeçalho do CRM.
+// Se o CRM redesenhar o cabeçalho, volta a pôr; se o botão Ganho sumir, os dois voltam para o menu ⋯.
+function headSync(d,h){
+ const head=h._head,won=one('header .crm360-occ-mark-won[data-id]',d);
+ if(won){if(head.previousElementSibling!==won)won.after(head);head.classList.remove('sphubs-head-menu');}
+ else{const box=h.querySelector('.sr-menu-card');if(box&&head.parentElement!==box)box.prepend(head);head.classList.add('sphubs-head-menu');}
+}
 function resultSync(ctx,host){
  const {d,r,p}=ctx;let h=host.querySelector(':scope > [data-sphubs-result]');
  if(!h){h=document.createElement('div');h.dataset.sphubsResult='';h.className='sphubs-result';
@@ -4769,16 +4777,20 @@ function resultSync(ctx,host){
   mk('Mais ▸','sr-more');
   // 0.8.9.0: faixa compacta. Perdido fica na linha do resultado; o que se usa pouco vai para o menu ⋯.
   mk('Perdido…','sr-btn sr-lost');
-  const dots=mk('⋯','sr-dots');dots.title='Mais ações: Adiar, Sair da cadência, Preparar venda, Mensagens, Conferir Ganho';dots.setAttribute('aria-expanded','false');dots.setAttribute('aria-label','Mais ações');
+  const dots=mk('⋯','sr-dots');dots.title='Mais ações: Adiar, Sair da cadência, Mensagens';dots.setAttribute('aria-expanded','false');dots.setAttribute('aria-label','Mais ações');
   const menu=el('div',undefined,h,'sr-menu');menu.hidden=true;
   el('div',undefined,menu,'sr-menu-cad');
   const menuCard=el('div',undefined,menu,'sr-menu-card');
   dots.onclick=()=>{menu.hidden=!menu.hidden;dots.setAttribute('aria-expanded',String(!menu.hidden));};
   menuCard.addEventListener('click',e=>{if(e.target.closest('button')){menu.hidden=true;dots.setAttribute('aria-expanded','false');}});
   const tools=el('div',undefined,h,'sr-row sr-tools');
-  mk('Preparar venda','sr-sale',menuCard).onclick=()=>openSale(ctx,h);
+  // 0.9.4.1: Conferir ganho e Preparar venda saem do menu ⋯ e ficam no cabeçalho do CRM, ao lado do Ganho original (headSync).
+  const head=document.createElement('span');head.className='sphubs-head';head.dataset.sphubsHead='';head.dataset.card=String(r.id);head.setAttribute('role','group');head.setAttribute('aria-label','Venda pelo Gerenciador');
+  const won=mk('✓ Conferir ganho','sr-won',head);won.title='Confere contrato e faturas e mostra a prévia do Ganho na faixa do Gerenciador. Só grava depois de Confirmar.';
+  const sale=mk('Preparar venda','sr-sale',head);sale.title='Monta itens, pagamento e textos do contrato e das cobranças. Não grava no CRM.';sale.onclick=()=>openSale(ctx,h);
+  for(const ev of ['pointerdown','mousedown','dblclick','keydown','click'])head.addEventListener(ev,e=>e.stopPropagation());
+  h._head=head;
   mk('Mensagens','sr-templates',menuCard).setAttribute('aria-expanded','false');
-  mk('Conferir Ganho','sr-btn sr-won',menuCard);
   const badge=mk('','sr-receipt',tools);badge.hidden=true;badge.onclick=()=>openSale(ctx,h,5);
   badge.style.cssText='white-space:normal;max-width:100%;font-weight:bold';
   const count=el('span','',tools,'sr-count');count.title='Cards distintos atendidos hoje pelo gerenciador neste funil e navegador. A contagem é local e não inclui outros dispositivos.';
@@ -4802,6 +4814,7 @@ function resultSync(ctx,host){
   lab.textContent='Resultado';for(const ev of ['pointerdown','mousedown','dblclick','keydown','click'])h.addEventListener(ev,e=>e.stopPropagation());
   const actions=host.querySelector(':scope > .sphubs-quick-actions');if(actions)host.insertBefore(h,actions);else host.append(h);
  }
+ headSync(d,h);
  receiptBadge(ctx,h);
  {const sen=h.querySelector('.sr-sentinel'),t=sentinelText('card')||sentinelText('kanban');if(sen&&sen.textContent!==t){sen.textContent=t;sen.hidden=!t;}}
  const results=resultAll()[p]||{},rec=results[r.id],today=followDate(0),attended=rec?.attended&&rec.day===today;
@@ -4815,7 +4828,7 @@ function resultSync(ctx,host){
  const labelText=attended?'Classificar':rec?'Atualizar':'Resultado';if(lab.textContent!==labelText)lab.textContent=labelText;
  const m=mine(resultMsg)?resultMsg:null;const text=resultRunning||followRunning?'Gravando e conferindo. Não troque de card.':blocked?(rescheduleHistoryPending(p,r.id)?RESCHEDULE_HISTORY_PENDING:'Pendência deste card · confira na aba Pendências.'):m?.text||resultStatusText(rec);
  if(st.textContent!==text)st.textContent=text;const kind=m?.kind||(rec&&!rec.result&&attended?'warn':'');if(st.dataset.kind!==kind)st.dataset.kind=kind;
- for(const b of h.querySelectorAll('.sr-btn:not(.sr-ok),.sr-preset'))b.disabled=running||blocked;dt.disabled=running||blocked;
+ for(const b of [...h.querySelectorAll('.sr-btn:not(.sr-ok),.sr-preset'),h._head.querySelector('.sr-won')])b.disabled=running||blocked;dt.disabled=running||blocked;
  for(const b of h.querySelectorAll('.sr-btn:not(.sr-ok)'))b.classList.toggle('sr-current',!!rec?.result&&(b.dataset.result===rec.result||b.classList.contains({aguardando:'sr-wait',retomar:'sr-resume',perdido:'sr-lost'}[rec.result])));
  pre.hidden=!resultResumeOpen;dt.min=followDate(1);dt.max=followDate(FOLLOW_MAX_DAYS);
  cf.hidden=!resultPending;if(resultPending){if(pv.textContent!==resultPending.text)pv.textContent=resultPending.text;pv.dataset.kind=resultPending.ok?'':'error';ok.hidden=!resultPending.ok;ok.disabled=running||blocked||!resultPending.ok;}
@@ -4859,7 +4872,7 @@ function resultSync(ctx,host){
  h.querySelector('.sr-wait').onclick=()=>{resultResumeOpen=null;ask('aguardando');};
  h.querySelector('.sr-resume').onclick=()=>{resultPending=null;resultResumeOpen=resultResumeOpen?null:{p,id:r.id};quickSync();};
  h.querySelector('.sr-lost').onclick=()=>{resultResumeOpen=null;ask('perdido');};
- h.querySelector('.sr-won').onclick=async()=>{resultResumeOpen=null;resultMsg=null;resultPending={p,id:r.id,ok:false,text:'Conferindo contrato e faturas…'};const request=resultPending;quickSync();let pv;try{pv={...await wonPreview(ctx),mode:'won'};}catch(e){pv={p,id:r.id,ok:false,text:'Não foi possível conferir: '+e.message};}if(resultPending===request&&activePipeline()===p&&drawer()===d&&drawerIdentity(d)[0]===r.id)resultPending=pv;quickSync();};
+ h._head.querySelector('.sr-won').onclick=async()=>{resultResumeOpen=null;resultMsg=null;resultPending={p,id:r.id,ok:false,text:'Conferindo contrato e faturas…'};const request=resultPending;quickSync();let pv;try{pv={...await wonPreview(ctx),mode:'won'};}catch(e){pv={p,id:r.id,ok:false,text:'Não foi possível conferir: '+e.message};}if(resultPending===request&&activePipeline()===p&&drawer()===d&&drawerIdentity(d)[0]===r.id)resultPending=pv;quickSync();};
  for(const b of pre.querySelectorAll('.sr-preset')){
   b.disabled=running||blocked||quickDay(+b.dataset.days)>followDate(FOLLOW_MAX_DAYS);
   b.onclick=()=>{const v=quickDay(+b.dataset.days);dt.value=v;ask('retomar',v);};
@@ -5728,7 +5741,7 @@ function payRender(){
     await wait(150);const ctx=quickContext();
     if(!ctx)continue;
     if(ctx.r.id!==x.id||ctx.p!==p)throw Error('O card mudou.');
-    quickSync();const button=one('[data-sphubs-result] .sr-won',ctx.d);
+    quickSync();const button=one('[data-sphubs-head] .sr-won',ctx.d);
     if(button&&!button.disabled){button.click();return;}
    }
    throw Error('Confira o botão Ganho na faixa Resultado do card.');
@@ -5747,6 +5760,13 @@ const resultStyle=document.createElement('style');resultStyle.textContent=`
 .sphubs-result button.sr-current{background:#dbeafe!important;border-color:#2563eb!important}
 .sphubs-result button.sr-lost{color:#a42626!important}
 .sphubs-result button.sr-won{color:#17743e!important}
+.sphubs-head{display:inline-flex;align-items:center;gap:4px;margin:0 4px;vertical-align:middle}
+.sphubs-head button{font:600 12px/1.25 Arial,sans-serif!important;border:1px solid #87bf9c!important;border-radius:5px!important;padding:5px 9px!important;background:#effaf3!important;color:#17743e!important;cursor:pointer;margin:0!important;min-height:28px;white-space:nowrap}
+.sphubs-head button.sr-sale{border-color:#b7c8db!important;background:#fff!important;color:#1f5a82!important}
+.sphubs-head button:hover:not(:disabled){filter:brightness(.95)}
+.sphubs-head button:disabled{opacity:.5;cursor:default}
+.sphubs-head button:focus-visible{outline:2px solid #1d6595;outline-offset:2px}
+.sphubs-head.sphubs-head-menu{display:flex;margin:0}
 .sphubs-result button.sr-ok{background:#286b98!important;color:#fff!important;border-color:#246492!important}
 .sphubs-result button:disabled{opacity:.5;cursor:default}
 .sphubs-result .sr-presets input{font:12px Arial,sans-serif;border:1px solid #b7c8db;border-radius:4px;padding:3px 5px;width:auto}
