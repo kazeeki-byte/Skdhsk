@@ -1,5 +1,6 @@
 (() => {
 'use strict';
+// 0.9.4.1: Conferir ganho e Preparar venda saem do menu ⋯ da faixa e ficam no cabeçalho do card, logo depois do botão Ganho do CRM. Se o CRM tirar o botão Ganho do cabeçalho, os dois voltam ao menu ⋯. Nenhuma regra de gravação mudou.
 // 0.9.4.0: Motivos de perda. O motivo escolhido na janela Perdido do CRM é lido logo depois (só leitura), classificado nas categorias comerciais (o Outro pelo texto, que é descartado) e entra no histórico comercial. Área Perdas em Mais ▾: motivos por funil e período, depois de proposta, sem retorno, etapa antes da perda e valor potencial; importação das perdas antigas só leitura.
 // 0.9.3.1: Histórico comercial abre também um banco que já existia vazio (sem a área de eventos), criando-a numa versão acima, em vez de falhar em todas as gravações.
 // 0.9.3.0: Histórico de eventos comerciais no IndexedDB deste navegador (sphubs-eventos): cadência, tentativas, compromissos, reagendamentos, proposta, negociação, cobranças, contrato assinado, ganho e perdido, só com confirmação do CRM ou escolha do usuário. Id determinístico evita duplicar; falha não bloqueia o CRM. Linha e conferência em Ajustes → Diagnóstico.

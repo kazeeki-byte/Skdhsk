@@ -419,9 +419,24 @@ async function run(browser){
  const venda=p=>p.locator('dialog.sphubs-sale');
  const tocar=(p,name)=>venda(p).getByRole('button',{name,exact:true}).click();
  const valor=(p,name,value)=>venda(p).getByLabel(name,{exact:true}).fill(value);
+ await test('Cabeçalho · Conferir ganho e Preparar venda ao lado do Ganho do CRM, voltam ao menu sem ele',async p=>{
+  // 0.9.4.1: os dois ficam logo depois do botão Ganho original; o menu ⋯ não os repete.
+  const ordem=()=>p.evaluate(()=>[...document.querySelector('header.crm360-center-header').children].map(x=>x.dataset.sphubsHead!==undefined?[...x.querySelectorAll('button')].map(b=>b.textContent).join('+'):x.textContent.trim()).filter(Boolean));
+  await p.locator('header [data-sphubs-head] .sr-won').waitFor();
+  const o=await ordem(),i=o.indexOf('Ganho');assert.equal(o[i+1],'✓ Conferir ganho+Preparar venda');
+  assert.equal(await p.locator('[data-sphubs-result] .sr-menu .sr-won').count(),0);
+  // O CRM redesenha o cabeçalho: os botões voltam ao lugar.
+  await p.evaluate(()=>{const h=document.querySelector('header.crm360-center-header');document.querySelector('[data-sphubs-head]').remove();h.replaceWith(h.cloneNode(true));});
+  await p.locator('header [data-sphubs-head] .sr-sale').waitFor();
+  // Sem o botão Ganho no cabeçalho, ficam no menu ⋯.
+  await p.evaluate(()=>document.querySelector('header .crm360-occ-mark-won').remove());
+  await p.locator('[data-sphubs-result] .sr-menu [data-sphubs-head] .sr-won').waitFor({state:'attached'});
+  await abrirMenu(p);await p.click('.sr-menu .sr-sale');await venda(p).waitFor();
+  await noWrite(p);
+ });
  await test('Venda 50/50 exige quitação, permite reversão e separa usuários',async p=>{
   await p.evaluate(()=>{crm360CenterState.bootstrap.current_staff_id=137;});
-  await abrirMenu(p).then(()=>p.click('.sr-sale'));await tocar(p,'Adicionar');await valor(p,'Unitário (R$)','999,99');
+  await p.click('.sr-sale');await tocar(p,'Adicionar');await valor(p,'Unitário (R$)','999,99');
   await tocar(p,'50% + 50%');await tocar(p,'Contrato');
   const text=await venda(p).locator('pre').innerText();
   assert.match(text,/contratação.*500,00/);assert.match(text,/conclusão.*499,99/);assert.match(text,/quitação integral/);
@@ -441,13 +456,13 @@ async function run(browser){
   await badge.click();await venda(p).getByText('Desfazer confirmação').first().click();await tocar(p,'Fechar');
   assert.match(await badge.innerText(),/500,00.*Reter/);
   await p.evaluate(()=>{crm360CenterState.bootstrap.current_staff_id=221;});
-  await abrirMenu(p).then(()=>p.click('.sr-sale'));await tocar(p,'Recebimentos');
+  await p.click('.sr-sale');await tocar(p,'Recebimentos');
   assert.equal(await venda(p).getByText('Desfazer confirmação').count(),0);
   await noWrite(p);
  });
  await test('Venda pessoal, desconto, escopo e parcelas com ajuste de centavos',async p=>{
   await p.evaluate(()=>{crm360CenterState.bootstrap.current_staff_id=137;});
-  await abrirMenu(p).then(()=>p.click('.sr-sale'));await tocar(p,'Meus preços');
+  await p.click('.sr-sale');await tocar(p,'Meus preços');
   await venda(p).getByLabel('Preço (R$)').first().fill('1.300,00');
   await tocar(p,'Salvar meus preços');await tocar(p,'Serviços');await tocar(p,'Adicionar');
   await valor(p,'Qtd.','2');await valor(p,'Desconto (R$)','100');
@@ -461,14 +476,14 @@ async function run(browser){
   assert.doesNotMatch(await p.evaluate(()=>copias.at(-1)),/2\.500,00|1\.300,00/);
   assert.equal((await p.evaluate(()=>copias.at(-1))).match(/ESCOPO FICTÍCIO/g).length,3);
   assert.equal(await p.evaluate(()=>JSON.stringify([localStorage,sessionStorage]).includes('ESCOPO FICTÍCIO')),false);
-  await tocar(p,'Fechar');await p.click('.sr-next');await abrirMenu(p,'[data-card="11"]').then(()=>p.locator('[data-card="11"] .sr-sale').click());
+  await tocar(p,'Fechar');await p.click('.sr-next');await p.locator('[data-sphubs-head][data-card="11"] .sr-sale').click();
   assert.equal(await venda(p).getByLabel('Escopo adicional e condições do contrato').inputValue(),'');
   await tocar(p,'Adicionar');assert.equal(await venda(p).getByLabel('Unitário (R$)').inputValue(),'1300,00');
   assert.deepEqual(await p.evaluate(()=>gravados),[]);
  });
  await test('Venda à vista, entrada e isolamento da tabela entre usuários',async p=>{
   await p.evaluate(()=>{crm360CenterState.bootstrap.current_staff_id=137;});
-  await abrirMenu(p).then(()=>p.click('.sr-sale'));await tocar(p,'Adicionar');
+  await p.click('.sr-sale');await tocar(p,'Adicionar');
   await valor(p,'Unitário (R$)','100,01');await tocar(p,'Faturas');
   assert.match(await venda(p).locator('strong').innerText(),/À vista.*100,01/);
   await tocar(p,'Serviços');await tocar(p,'Parcelado');await valor(p,'Entrada (R$)','10');
@@ -478,11 +493,11 @@ async function run(browser){
   await tocar(p,'Meus preços');await venda(p).getByLabel('Preço (R$)').first().fill('662,20');
   await tocar(p,'Salvar meus preços');await tocar(p,'Fechar');
   await p.evaluate(()=>{crm360CenterState.bootstrap.current_staff_id=222;});
-  await abrirMenu(p).then(()=>p.click('.sr-sale'));await tocar(p,'Adicionar');assert.equal(await venda(p).getByLabel('Unitário (R$)').inputValue(),'');
+  await p.click('.sr-sale');await tocar(p,'Adicionar');assert.equal(await venda(p).getByLabel('Unitário (R$)').inputValue(),'');
   await noWrite(p);
  });
  await test('Venda limita a quatro pagamentos incluindo entrada na minuta e nas faturas',async p=>{
-  await abrirMenu(p).then(()=>p.click('.sr-sale'));await tocar(p,'Adicionar');await valor(p,'Unitário (R$)','400');
+  await p.click('.sr-sale');await tocar(p,'Adicionar');await valor(p,'Unitário (R$)','400');
   await tocar(p,'Parcelado');await valor(p,'1º vencimento','2032-01-31');
   for(const [entry,n,valid] of [['','4',true],['','5',false],['100','4',false],['100','3',true]]){
    await valor(p,'Entrada (R$)',entry);await valor(p,'Parcelas após entrada',n);
@@ -497,7 +512,7 @@ async function run(browser){
   await noWrite(p);
  });
  await test('Venda bloqueia preço inválido, desconto excessivo e saldo insuficiente',async p=>{
-  await abrirMenu(p).then(()=>p.click('.sr-sale'));await tocar(p,'Adicionar');await valor(p,'Unitário (R$)','10.50');
+  await p.click('.sr-sale');await tocar(p,'Adicionar');await valor(p,'Unitário (R$)','10.50');
   await tocar(p,'Contrato');assert.equal(await venda(p).locator('pre').count(),0);
   await tocar(p,'Serviços');await valor(p,'Unitário (R$)','10,50');await valor(p,'Desconto (R$)','11');
   await tocar(p,'Faturas');assert.equal(await venda(p).locator('strong').count(),0);
@@ -1315,7 +1330,7 @@ async function run(browser){
   const note='valor do card diferente do contrato';
   await panel(p).getByText(new RegExp(note)).waitFor();
   await abrirMenu(p).then(()=>p.click('.sr-templates'));assert.equal(await p.inputValue('.sr-message select'),'pagamento');
-  await abrirMenu(p).then(()=>p.click('.sr-templates'));await abrirMenu(p).then(()=>p.click('.sr-won'));
+  await abrirMenu(p).then(()=>p.click('.sr-templates'));await p.click('[data-sphubs-head] .sr-won');
   await p.locator('.sr-preview').filter({hasText:note}).waitFor();
   assert.match(await p.innerText('.sr-preview'),/leitura de 0 min/);
   assert.equal(await p.evaluate(()=>financeiro.filter(x=>x.includes('invoices/table')).length),1);

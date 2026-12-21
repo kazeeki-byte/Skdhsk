@@ -361,7 +361,7 @@ function payRender(){
     await wait(150);const ctx=quickContext();
     if(!ctx)continue;
     if(ctx.r.id!==x.id||ctx.p!==p)throw Error('O card mudou.');
-    quickSync();const button=one('[data-sphubs-result] .sr-won',ctx.d);
+    quickSync();const button=one('[data-sphubs-head] .sr-won',ctx.d);
     if(button&&!button.disabled){button.click();return;}
    }
    throw Error('Confira o botão Ganho na faixa Resultado do card.');
@@ -380,6 +380,13 @@ const resultStyle=document.createElement('style');resultStyle.textContent=`
 .sphubs-result button.sr-current{background:#dbeafe!important;border-color:#2563eb!important}
 .sphubs-result button.sr-lost{color:#a42626!important}
 .sphubs-result button.sr-won{color:#17743e!important}
+.sphubs-head{display:inline-flex;align-items:center;gap:4px;margin:0 4px;vertical-align:middle}
+.sphubs-head button{font:600 12px/1.25 Arial,sans-serif!important;border:1px solid #87bf9c!important;border-radius:5px!important;padding:5px 9px!important;background:#effaf3!important;color:#17743e!important;cursor:pointer;margin:0!important;min-height:28px;white-space:nowrap}
+.sphubs-head button.sr-sale{border-color:#b7c8db!important;background:#fff!important;color:#1f5a82!important}
+.sphubs-head button:hover:not(:disabled){filter:brightness(.95)}
+.sphubs-head button:disabled{opacity:.5;cursor:default}
+.sphubs-head button:focus-visible{outline:2px solid #1d6595;outline-offset:2px}
+.sphubs-head.sphubs-head-menu{display:flex;margin:0}
 .sphubs-result button.sr-ok{background:#286b98!important;color:#fff!important;border-color:#246492!important}
 .sphubs-result button:disabled{opacity:.5;cursor:default}
 .sphubs-result .sr-presets input{font:12px Arial,sans-serif;border:1px solid #b7c8db;border-radius:4px;padding:3px 5px;width:auto}
