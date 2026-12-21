@@ -98,7 +98,7 @@ function cadDefer(p,k,date){const s=cadGet(p,k);if(!s||s.st!=='ativa')return fal
 // "Próximo passo" e "Previsto para" são do compromisso seguinte e não contam (antes viravam a data da tentativa).
 function cadHistDay(text){
  const t=String(text||'').replace(/(?:Próximo passo|Previsto para)\s*:?\s*\d{2}\/\d{2}\/\d{4}(?:\s+(?:às\s+)?\d{2}:\d{2}(?::\d{2})?)?/gi,' ');
- const stamps=[...t.matchAll(/(\d{2})\/(\d{2})\/(\d{4})\s+(?:às\s+)?\d{2}:\d{2}/g)].map(m=>m[3]+'-'+m[2]+'-'+m[1]).filter(validDay);
+ const stamps=reAll(t,/(\d{2})\/(\d{2})\/(\d{4})\s+(?:às\s+)?\d{2}:\d{2}/g).map(m=>m[3]+'-'+m[2]+'-'+m[1]).filter(validDay);
  if(stamps.length)return stamps.at(-1);
  const f=/tentativa \d{1,2} feita em (\d{2})\/(\d{2})(?:\/(\d{4}))?/i.exec(t);
  if(f){const today=followDate(0);let d=(f[3]||today.slice(0,4))+'-'+f[2]+'-'+f[1];if(!f[3]&&d>today)d=(+today.slice(0,4)-1)+'-'+f[2]+'-'+f[1];if(validDay(d))return d;}

@@ -1,5 +1,5 @@
 // 0.9.1.0: configuração central. Versão e identidade do usuário num lugar só; as conferências de identidade continuam onde estavam.
-const VERSION='0.9.6.0';
+const VERSION='0.9.6.1';
 const ME_ID='137',ME_NAME='Caio Nunes Amelotti';
 // 0.9.1.0: registro central de falhas. Guarda só o que ajuda a diagnosticar: quando, versão, módulo, operação, etapa,
 // categoria (critica | operacional | visual), um código técnico, se a operação pode ser recuperada e quantas vezes repetiu.
@@ -69,6 +69,8 @@ function parseOwner(text){
 }
 function advancedStage(text){return /^(quente|ag\.?\s*ass\.?\s*\/\s*pag\.?|aguardando (assinatura|pagamento))$/i.test(fold(text));}
 function summarizeHistory(texts){const counts={notes:0,scheduled:0,other:0};for(const t of texts){const first=fold(String(t||'').split(/\r?\n/).find(x=>norm(x))||'');if(first.startsWith('nota registrada'))counts.notes++;else if(first.startsWith('atividade agendada:'))counts.scheduled++;else counts.other++;}return counts;}
+// 0.9.6.1: o CRM troca String.prototype.matchAll por uma versão que não funciona; todas as buscas repetidas usam este laço com exec.
+function reAll(text,re){const out=[],g=new RegExp(re.source,re.flags.includes('g')?re.flags:re.flags+'g');let m;while((m=g.exec(String(text??'')))!==null){out.push(m);if(m[0]==='')g.lastIndex++;}return out;}
 function dateKey(d){return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;}
 function planSlots(count,start,first,cap,interval,now=new Date(),skip=[]){
  if(!validInt(count,1,2000)||!validInt(cap,1,100)||!validInt(interval,1,120)||!/^\d{4}-\d{2}-\d{2}$/.test(start)||!/^\d{2}:\d{2}$/.test(first))throw Error('Configuração de distribuição inválida.');

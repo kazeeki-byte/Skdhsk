@@ -94,7 +94,7 @@ function lossListIds(html){
   let k='';
   for(const a of tr.querySelectorAll('[data-opportunity-id],[data-id],a[href]')){
    k=a.getAttribute('data-opportunity-id')||'';
-   if(!k){const h=a.getAttribute('href')||'';try{const u=new URL(h,location.origin);k=u.searchParams.get('opportunity_id')||'';if(!k){const m=[...u.pathname.matchAll(/\/(\d+)(?=\/|$)/g)].map(x=>x[1]).filter(x=>x!=='360');k=m.at(-1)||'';}}catch{}}
+   if(!k){const h=a.getAttribute('href')||'';try{const u=new URL(h,location.origin);k=u.searchParams.get('opportunity_id')||'';if(!k){const m=reAll(u.pathname,/\/(\d+)(?=\/|$)/g).map(x=>x[1]).filter(x=>x!=='360');k=m.at(-1)||'';}}catch{}}
    if(!k)k=a.getAttribute('data-id')||'';
    if(/^\d+$/.test(k))break;k='';
   }
