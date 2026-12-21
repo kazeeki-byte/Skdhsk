@@ -1499,7 +1499,7 @@ await chip.getByText(/2 seus · 1 fora da cadência/).waitFor();
   await p.click('.sr-cad .sr-cad-date');
   const next=await p.inputValue('.sr-cad input[aria-label="Data da próxima tentativa"]');
   await noWrite(p);
-  await p.locator('.sr-cad .sr-cad-go').dblclick();await status(p,'registrado e conferido',25000);
+  await p.locator('.sr-cad .sr-cad-go').dblclick();await status(p,'Próximo contato agendado para',25000);
   const [n,channel,note,date,cad]=await p.evaluate(()=>[gravados.length,gravados[0].channel,gravados[0].note,gravados[0].date,JSON.parse(localStorage['sphubs-cadencia-v085'])['1']['22']]);
   assert.equal(n,1);assert.equal(channel,'Ligação');assert.match(note,/^Retomada 2\/6 · Primeiro contato sem resposta · Ligar no período oposto/);
   // 0.8.11.0: a nota leva a etapa seguinte, que aparece no compromisso agendado.
@@ -1571,7 +1571,7 @@ await chip.getByText(/2 seus · 1 fora da cadência/).waitFor();
   const info=await p.locator('.sr-cad .sr-cad-nextinfo').filter({hasText:'primeira vaga livre'}).innerText();
   assert.match(info,new RegExp('Sem vaga em '+alvo.slice(8,10)+'/'+alvo.slice(5,7)));
   await noWrite(p);
-  await p.click('.sr-cad .sr-cad-go');await status(p,'registrado e conferido',25000);
+  await p.click('.sr-cad .sr-cad-go');await status(p,'Próximo contato agendado para',25000);
   const g=await p.evaluate(()=>gravados[0].date);assert.ok(g>alvo,g+' depois de '+alvo);
  });
  await test('Incluir na cadência usa a data do último compromisso e só move o prazo após a prévia',async p=>{

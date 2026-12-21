@@ -753,6 +753,8 @@ async function resultConfirm(ctx,prev){
     resultMsg={p,id:r.id,kind:ok&&cadOk?'ok':'error',text:ok?(prev.kind==='cad_incluir'?'Incluído na cadência. '+(fresh.plan?.oldTask?'Compromisso anterior concluído e novo criado para ':'Compromisso criado para '):'Tentativa adiada. Compromisso criado para ')+dm(fresh.date)+' e conferido.'+(cadOk?'':' A cadência local não foi atualizada; confira o card.'):(followFeedback?.id===r.id?followFeedback.text:'Registro não confirmado. Confira o card antes de repetir.')};
     return ok===true;
    }
+   // 0.9.6.0: na cadência, a confirmação diz a tentativa e o próximo contato (só depois de conferido no CRM).
+   if(ok===true&&prev.kind==='cadencia'&&fresh.cad){resultMsg={p,id:r.id,kind:'ok',text:'✓ Tentativa '+fresh.cad.n+' registrada sem retorno. Próximo contato agendado para '+dm(fresh.date)+' às '+fresh.time+' (conferido no CRM).'+cadAutoAnswer(p,r.id,prev.kind)};return true;}
    resultMsg={p,id:r.id,kind:ok?'ok':'error',text:ok?RESULT_LABEL[prev.kind]+' registrado e conferido.'+(fresh.keep?' Retorno mantido em ':' Retorno em ')+dm(fresh.date)+'.'+(ok===true?cadAutoAnswer(p,r.id,prev.kind):''):(followFeedback?.id===r.id?followFeedback.text:'Registro não confirmado. Confira o card antes de repetir.')};
    return ok===true;
   }
