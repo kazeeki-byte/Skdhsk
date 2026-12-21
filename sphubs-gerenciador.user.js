@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         SPHubs - Gerenciador de Carteira
 // @namespace    caio-sp-segmed
-// @version      0.9.5.1
+// @version      0.9.5.2
 // @description  Atendimento por card com cadência de retomadas, retomada de marcados, preservação do retorno, rascunhos e conferência financeira
 // @match        https://app.crmsphubs.com.br/admin/*
 // @run-at       document-idle
@@ -12,6 +12,7 @@
 // ==/UserScript==
 (() => {
 'use strict';
+// 0.9.5.2: WhatsApp do card volta a recolher depois de assumir ou registrar. O CRM ganhou um segundo botão Atender pelo WhatsApp (escondido) e o Gerenciador deixava o painel parado em "Preparando atendimento…". Agora usa o botão visível do cabeçalho. Nada novo é gravado.
 // 0.9.5.1: Reagendar meus atrasados fora da cadência. Meus vencidos (Lote → Reagendar lote) separa os cards com cadência ativa: eles aparecem sinalizados "em cadência" e não entram na marcação automática nem em Marcar todos (ainda dá para marcar à mão). O filtro padrão passa a ser Meus fora da cadência e o destaque no Kanban esmaece os em cadência. No Meu dia, o contador de vencidos mostra quantos estão fora da cadência e abre direto a lista pronta para o lote, e a seção Compromissos vencidos ganha o botão Reagendar meus atrasados fora da cadência. Nenhuma regra de gravação mudou.
 // 0.9.5.0: Desempenho e funil (Mais ▾ → Desempenho): produtividade, funil dos cards trabalhados com taxas (conta à mostra), funil por etapas do CRM com tempo na etapa, ganhos e perdas do período com tempos e etapa antes da perda, filtros de período e funil, e a lista de cards por trás de cada número. As etapas vêm do histórico do próprio CRM (Alterações do sistema), lido só leitura e relido só para cards que mudaram; também traz os ganhos antigos e a etapa antes da perda das perdas importadas. Inclui a 0.9.4.1.
 // 0.9.4.1: Conferir ganho e Preparar venda saem do menu ⋯ da faixa e ficam no cabeçalho do card, logo depois do botão Ganho do CRM. Se o CRM tirar o botão Ganho do cabeçalho, os dois voltam ao menu ⋯. Nenhuma regra de gravação mudou.
@@ -111,7 +112,7 @@
 // 0.6.8: leitura de agenda tolerante a transições do Kanban; observador de avisos só durante execuções;
 // rastreio nativo completo (rede, histórico após reabertura, atributos do card). Gravações e provas inalteradas.
 // 0.9.1.0: configuração central. Versão e identidade do usuário num lugar só; as conferências de identidade continuam onde estavam.
-const VERSION='0.9.5.1';
+const VERSION='0.9.5.2';
 const ME_ID='137',ME_NAME='Caio Nunes Amelotti';
 // 0.9.1.0: registro central de falhas. Guarda só o que ajuda a diagnosticar: quando, versão, módulo, operação, etapa,
 // categoria (critica | operacional | visual), um código técnico, se a operação pode ser recuperada e quantas vezes repetiu.
@@ -6946,6 +6947,10 @@ for(const b of [tabs.desemp,areas.desemp])b.addEventListener('click',()=>{dsRend
 const panelFold={card:'',ws:null,until:0,userWa:false,userAssist:false,waClicks:0,iaClicks:0,resets:0,waAt:0,iaAt:0};let panelFoldFrame=0;
 function panelFoldCard(d){const ids=drawerIdentity(d);if(ids.length===1)return ids[0];try{return id(new URL(location.href).searchParams.get('opportunity_id'))||'';}catch{return '';}}
 function panelFoldArm(){panelFold.until=Date.now()+12000;panelFold.userWa=false;panelFold.userAssist=false;panelFold.waClicks=0;panelFold.iaClicks=0;panelFold.resets=0;panelFold.stuckSince=0;}
+// 0.9.5.2: o CRM passou a ter dois botões Atender pelo WhatsApp no card (o do cabeçalho e outro escondido na barra de ações).
+// Com dois, o Gerenciador não achava "o" botão e o WhatsApp ficava em "Preparando atendimento…". Agora usa o do cabeçalho
+// visível ou, sem ele, o único visível e habilitado.
+function panelFoldAttend(d){const v=all('[data-crm360-zpro-attend]',d).filter(x=>!x.disabled&&visible(x));return v.find(x=>x.matches('.crm360-zpro-header-wa-btn'))||(v.length===1?v[0]:null);}
 function panelFoldSync(){
  const d=drawer();if(!d){panelFold.card='';panelFold.ws=null;return;}
  const k=panelFoldCard(d);if(!k)return;
@@ -6960,7 +6965,7 @@ function panelFoldSync(){
   // Travado: coluna aberta sem o painel, ou o aviso "Preparando atendimento…" sem painel e sem a coluna recolhida.
   const stuck=!open&&(colOpen||!ws.classList.contains('is-wa-collapsed')&&!!one('#crm360-occ-wa-placeholder',ws));
   if(!stuck)panelFold.stuckSince=0;else if(!panelFold.stuckSince)panelFold.stuckSince=Date.now();
-  else if(Date.now()-panelFold.stuckSince>=1200&&panelFold.resets<2){const at=one('[data-crm360-zpro-attend]',d);if(at&&!at.disabled){panelFold.resets++;panelFold.waClicks++;panelFold.waAt=Date.now();panelFold.stuckSince=0;at.click();}}
+  else if(Date.now()-panelFold.stuckSince>=1200&&panelFold.resets<2){const at=panelFoldAttend(d);if(at){panelFold.resets++;panelFold.waClicks++;panelFold.waAt=Date.now();panelFold.stuckSince=0;at.click();}}
  }
  if(!panelFold.userAssist&&panelFold.iaClicks<4){const t=one('#crm360-occ-assist-toggle',d);if(t&&!t.disabled&&Date.now()-panelFold.iaAt>=350&&(t.getAttribute('aria-expanded')!=='false'||!ws.classList.contains('is-assist-collapsed'))){panelFold.iaClicks++;panelFold.iaAt=Date.now();t.click();}}
 }

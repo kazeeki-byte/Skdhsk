@@ -11,6 +11,10 @@
 const panelFold={card:'',ws:null,until:0,userWa:false,userAssist:false,waClicks:0,iaClicks:0,resets:0,waAt:0,iaAt:0};let panelFoldFrame=0;
 function panelFoldCard(d){const ids=drawerIdentity(d);if(ids.length===1)return ids[0];try{return id(new URL(location.href).searchParams.get('opportunity_id'))||'';}catch{return '';}}
 function panelFoldArm(){panelFold.until=Date.now()+12000;panelFold.userWa=false;panelFold.userAssist=false;panelFold.waClicks=0;panelFold.iaClicks=0;panelFold.resets=0;panelFold.stuckSince=0;}
+// 0.9.5.2: o CRM passou a ter dois botões Atender pelo WhatsApp no card (o do cabeçalho e outro escondido na barra de ações).
+// Com dois, o Gerenciador não achava "o" botão e o WhatsApp ficava em "Preparando atendimento…". Agora usa o do cabeçalho
+// visível ou, sem ele, o único visível e habilitado.
+function panelFoldAttend(d){const v=all('[data-crm360-zpro-attend]',d).filter(x=>!x.disabled&&visible(x));return v.find(x=>x.matches('.crm360-zpro-header-wa-btn'))||(v.length===1?v[0]:null);}
 function panelFoldSync(){
  const d=drawer();if(!d){panelFold.card='';panelFold.ws=null;return;}
  const k=panelFoldCard(d);if(!k)return;
@@ -25,7 +29,7 @@ function panelFoldSync(){
   // Travado: coluna aberta sem o painel, ou o aviso "Preparando atendimento…" sem painel e sem a coluna recolhida.
   const stuck=!open&&(colOpen||!ws.classList.contains('is-wa-collapsed')&&!!one('#crm360-occ-wa-placeholder',ws));
   if(!stuck)panelFold.stuckSince=0;else if(!panelFold.stuckSince)panelFold.stuckSince=Date.now();
-  else if(Date.now()-panelFold.stuckSince>=1200&&panelFold.resets<2){const at=one('[data-crm360-zpro-attend]',d);if(at&&!at.disabled){panelFold.resets++;panelFold.waClicks++;panelFold.waAt=Date.now();panelFold.stuckSince=0;at.click();}}
+  else if(Date.now()-panelFold.stuckSince>=1200&&panelFold.resets<2){const at=panelFoldAttend(d);if(at){panelFold.resets++;panelFold.waClicks++;panelFold.waAt=Date.now();panelFold.stuckSince=0;at.click();}}
  }
  if(!panelFold.userAssist&&panelFold.iaClicks<4){const t=one('#crm360-occ-assist-toggle',d);if(t&&!t.disabled&&Date.now()-panelFold.iaAt>=350&&(t.getAttribute('aria-expanded')!=='false'||!ws.classList.contains('is-assist-collapsed'))){panelFold.iaClicks++;panelFold.iaAt=Date.now();t.click();}}
 }
