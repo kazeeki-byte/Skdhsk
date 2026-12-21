@@ -647,7 +647,7 @@ function quickDay(days){
  return date;
 }
 function quickSlot(ctx,date,exact){
- const {p,r}=ctx,cap=rbOptions().cap;
+ const {p,r}=ctx,cap=rbCadenceCap();
  const dates=new Map(),used=new Set();
  for(const [k,card] of liveMarkMap()){
   if(k===r.id)continue;

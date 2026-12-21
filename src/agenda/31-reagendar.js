@@ -63,6 +63,14 @@ function otherHeaderProof(b,key,due){
  const nd=String(n.due_at||items[0].due_at||'').replace('T',' ').slice(0,16);
  return /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(nd)&&nd<=due;
 }
+// 0.9.7.0: estado do prazo no servidor quando a tela não provou a gravação: 'done' (novo prazo), 'old' (prazo antigo) ou 'unknown'.
+function rbServerState(b,{opp,key,old,desired,owner}){
+ const n=b?.next_activity,at=due=>{
+  if(activityItemProof(b,{opp,key,due,owner})==='match')return true;
+  return !!n&&!n.completed_at&&!b.opportunity?.won_at&&!b.opportunity?.lost_at&&String(n.id??n.activity_id)===String(key)&&(n.owner_id==null||String(n.owner_id)===String(owner))&&String(n.due_at||'').replace('T',' ').slice(0,16)===due;
+ };
+ return at(desired)?'done':at(old)?'old':'unknown';
+}
 // </pure:activityProof>
 // 0.9.1.1: opts.many aceita a resposta do POST sem exigir que a próxima ação seja a reagendada (no CRM real, com outro compromisso
 // anterior, postpone_activity devolve activity_id = a reagendada e next_activity = a anterior). A prova do prazo vem depois, do GET.

@@ -1,3 +1,16 @@
+# SPHubs 0.9.7.0 · Reagendar em lote com um botão
+
+Mais ▾ → Lote (ou o contador de vencidos do Meu dia) abre uma tela só: quantos atrasados são seus, **A partir de**, **Máximo por dia** e **Reagendar N cards**. Uma confirmação e ele roda todos em sequência, sem o limite de 20.
+
+- A conferência continua, por baixo: cada card é lido no servidor logo antes, recebe a primeira data com vaga e tem a gravação provada. Pula sábado, domingo e feriados nacionais de data fixa.
+- CRM lento: espera até 60 s pela gravação e, sem prova na tela, relê o card no servidor antes de decidir.
+- HTTP 401, 403 ou 419: pausa e mostra **Recarregar e continuar**. Depois da recarga ele carrega o Kanban, relê o card interrompido e segue. Com F5 manual aparece **Retomar (N)**, sem gravar nada antes do clique.
+- Um card só é reenviado se o servidor ainda mostra o prazo antigo. A fila guarda só números de card, datas e contagens (`sphubs-rb-fila-v097`).
+- Liberar em Pendências um card do lote retoma o que falta.
+- A aba precisa ficar na tela; fora dela o lote espera e continua na volta.
+
+Testes: `node tests/lote.cjs` (ponta a ponta com CRM fictício, uns 5 min; `FILTRO=419` roda um cenário).
+
 # SPHubs 0.9.6.0 · Painel da cadência reformulado
 
 Ao abrir um card em cadência, o painel mostra numa olhada:
@@ -191,12 +204,6 @@ A faixa **Cadência** fica no topo do Resultado do card. O Gerenciador não mont
 - Registro dos resultados em `sphubs-cadencia-resultados-v087`: só encerradas (respondeu ou perdido), por 400 dias, neste navegador. Na primeira abertura da 0.8.7.0 entram as encerradas que já estavam na memória da cadência.
 - Memória local `sphubs-cadencia-v085`: número do card, cadência, tentativa e datas. Encerradas saem depois de 90 dias. Os dias ajustados ficam em `sphubs-cadencia-ajustes-v085`.
 
-## Meus vencidos em lote
-
-Em **Reagendar lote → Meus vencidos**, o gerenciador lê os cards carregados no Kanban com sinal de vencido e lista os seus, do mais antigo para o mais recente, com os dias de atraso. O responsável vem da leitura automática, da consulta direta, do JSON do Google do atributo `data-owner-id` do card, quando o CRM o expõe, ou da tag **Caio** no card. O Kanban atual não traz o responsável no card, então a tag é o sinal usado na leitura passiva. **Consultar responsáveis dos vencidos** consulta por GET só os vencidos ainda sem responsável identificado.
-
-Os filtros **Mostrar** e **Atraso mínimo** mudam só a lista. **Marcar todos do filtro** e **Desmarcar do filtro** ajustam a seleção. **Levar ao lote** marca no Kanban até 20 dos selecionados. O restante continua selecionado para o próximo bloco. **Destacar meus vencidos no Kanban** esmaece os outros cards e contorna os seus, sem clicar nem consultar o CRM. A prévia do lote continua conferindo o responsável e o prazo no servidor antes de qualquer gravação.
-
 ## Meus sem compromisso na agenda
 
 **Carteira → Meus sem compromisso → agenda** (ou **Meus sem compromisso** na Agenda) lê o Kanban carregado e junta na fila de compromissos os seus cards sem compromisso, até 50 por vez. O responsável é reconhecido como em Meus vencidos: leitura automática, consulta direta, `data-owner-id` ou tag **Caio**. Os reconhecidos só pela tag ou pela consulta passam antes pela **Leitura**, que abre cada card sem gravar e confirma responsável e etapa. Se a leitura for cancelada, eles ficam de fora e a mensagem diz quantos. Cards com responsável não identificado não entram; **Leitura → Vencidos e sem compromisso** identifica esses. Se a fila já tiver outra seleção, use **Limpar seleção** antes. Depois disso o fluxo é o mesmo: observação, prévia, **Conferir atividades do lote** e aprovação única.
@@ -220,11 +227,6 @@ Os códigos C1, C2 etc. associam operações do mesmo card somente dentro do arq
 - Ao registrar um novo retorno, observe o histórico, o horário e o contador. Em caso de divergência, mantenha o card aberto e use **Pendências → Conferir retorno no servidor**. Essa opção aparece para retornos novos verificáveis da mesma sessão e dia. Exige que a atividade e o histórico coincidam. Não repete a gravação nem avança para outro card.
 - **Conferi este card · liberar** remove o bloqueio e as mensagens locais depois da sua conferência manual. A liberação por si só não comprova atendimento nem incrementa o contador.
 - A atualização não recupera contagens antigas automaticamente.
-
-## Meus vencidos em lote · conferência
-
-1. Em **Reagendar lote → Meus vencidos**, confira a lista dos cards carregados. Se faltarem responsáveis, consulte os vencidos. Selecione um bloco e use **Conferir pelo servidor (sem gravar)**. Confira prazos e bloqueios. A opção **Conferir marcados (sem gravar)** permanece disponível para a conferência com abertura de cards. Uma prévia substitui a outra.
-2. Somente após aprovação, a execução usa a Central nativa do CRM. Confira o resultado antes do próximo bloco. O limite é de 20 por execução. Em caso de gravação incerta, consulte Pendências antes de repetir.
 
 ## Central de atendimento · Renovações
 

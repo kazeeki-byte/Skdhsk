@@ -26,7 +26,7 @@ async function readFinancialJSON(url,opts={},scope='batch'){
  return traffic.read(()=>performRead(url,opts,scope),scope);
 }
 async function performRead(url,opts,scope){
- const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),opts.cache==='no-store'?8000:20000);
+ const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),opts.timeoutMs||(opts.cache==='no-store'?8000:20000));
  try{
   const response=await fetch(url,{...opts,credentials:'same-origin',redirect:'error',signal:abort.signal,headers:{'X-Requested-With':'XMLHttpRequest'}});
   if(response.ok===false)traffic.failure(response.status,response.headers?.get?.('Retry-After')||'',scope,url,opts.method);
