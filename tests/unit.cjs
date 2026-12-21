@@ -319,4 +319,28 @@ test('Prova 3.7 · próxima ação precisa ser outra pendente anterior',()=>{
   assert.equal(dsIndicators([],{...per}).acts.worked.n,0);
  });
 }
+// ---------- Lote em um botão (0.9.7.0) ----------
+{
+const {rbFaultKind,rbRefusedStatus,rbJobValid}=pure('rbRules',['rbFaultKind','rbRefusedStatus','rbJobValid']);
+const {rbServerState}=pure('activityProof',['rbServerState']);
+test('Lote 1 · falha de sessão recarrega, demora espera, dado do card pula',()=>{
+ for(const status of [401,403,419])assert.equal(rbFaultKind('x',{status}),'reload');
+ assert.equal(rbFaultKind('HTTP 403. Acesso recusado nesta consulta. Confira suas permissões no CRM.'),'reload');
+ assert.equal(rbFaultKind('Falha de leitura no CRM. Código 503.'),'wait');
+ assert.equal(rbFaultKind('O CRM demorou para responder. Atualize a leitura manualmente.',{transient:true}),'wait');
+ assert.equal(rbFaultKind('Card fora da sua carteira aberta.'),'card');
+});
+test('Lote 2 · recusa só com um POST e resposta 401/403/419',()=>{
+ const t=s=>({events:[{event:'net:send:postpone_activity',requestId:1},...s.map(status=>({event:'net:done:postpone_activity',requestId:1,status}))]});
+ assert.equal(rbRefusedStatus(t([419,419])),419);assert.equal(rbRefusedStatus(t([500])),0);assert.equal(rbRefusedStatus(t([])),0);assert.equal(rbRefusedStatus(null),0);
+});
+test('Lote 3 · prazo no servidor: novo, antigo ou desconhecido',()=>{
+ const b=due=>({opportunity:{id:9},next_activity:{id:5,owner_id:137,due_at:due+':00'}}),o={opp:'9',key:'5',old:'2026-12-01 09:00',desired:'2026-12-22 09:00',owner:'137'};
+ assert.equal(rbServerState(b(o.desired),o),'done');assert.equal(rbServerState(b(o.old),o),'old');assert.equal(rbServerState(b('2026-12-30 10:00'),o),'unknown');
+});
+test('Lote 4 · fila guardada estragada é ignorada',()=>{
+ const j={p:'1',queue:['1'],check:[],opts:{date:'2026-12-22'},placed:{},total:1,done:0,already:0,skipped:0};
+ assert.equal(rbJobValid(j),true);assert.equal(rbJobValid({...j,queue:['1','1']}),false);assert.equal(rbJobValid({...j,p:'3'}),false);assert.equal(rbJobValid(null),false);
+});
+}
 console.log('unit: '+count+' testes aprovados');

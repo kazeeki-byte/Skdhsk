@@ -124,6 +124,7 @@ const silentModule=startGlobalSilence(silentButton,silentInfo,()=>scanning||busy
 
 showTab('day');updateSelectionUI();refreshExecutionUI();renderExecution();
 protectOldRecords();
+rbBoot().catch(e=>say('Reagendamento pausado: '+e.message));
 const updateHealth=()=>showHealth(compatibilityProblem());
 updateHealth();document.addEventListener('visibilitychange',updateHealth);
 setInterval(()=>{if(!document.hidden)updateHealth();},4500);

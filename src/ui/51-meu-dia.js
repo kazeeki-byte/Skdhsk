@@ -4,7 +4,7 @@ const dayView=views.day;let dayUI=null;
  const v=dayView,u={};const hero=el('div',undefined,v,'sanHero');el('h4','Meu dia',hero);u.count=el('p','',hero,'sanCount');u.sub=el('p','',hero,'muted');
  const actions=el('div',undefined,hero,'row');
  u.chips=el('div',undefined,hero,'dayChips');u.nextBtn=btn(actions,'Próximo da fila',()=>dayNext());u.nextBtn.classList.add('primary');hero.insertBefore(u.chips,actions);
- btn(actions,'Mandar marcados para o lote',()=>dayToBatch());
+ btn(actions,'Reagendar marcados',()=>dayToBatch());
  u.queue=el('p','',hero,'muted');u.due=el('details',undefined,v,'section');
  u.dueHead=el('summary','Compromissos vencidos',u.due);
  // 0.9.5.1: atalho direto para reagendar em lote os seus vencidos que não estão em cadência.
@@ -32,8 +32,7 @@ function dayNext(){
 async function dayToBatch(){
  ensureBoardIdle();const p=activePipeline();
  if(p!==boardPid||!boardSelection.size)throw Error('Marque os cards desejados no Kanban primeiro.');
- if(boardSelection.size>RB_LIMIT)throw Error('Selecione até '+RB_LIMIT+' cards por vez.');
- scan();showTab('resched');await rbPrepareServer();
+ scan();rbUI.source='marks';showTab('resched');
 }
 function dayRender(){
  renewVisibility();
