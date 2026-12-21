@@ -78,9 +78,17 @@ Regras do plano respeitadas:
 - Atendimento iniciado.
 - Compromisso concluído isolado.
 - Pagamento confirmado.
-- Motivo de perda (fica para a 0.9.4, com `bootstrap.loss_reasons`).
-- Oportunidade reaberta.
+- Oportunidade reaberta (o funil a reconhece pela etapa: volta de Ganho/Perdido para uma etapa aberta).
 - Nova rodada de renovação.
+
+## Acrescentados depois
+
+| Evento | Versão | Quando | Status | Chave |
+|---|---|---|---|---|
+| `motivo_perda_identificado` | 0.9.4.0 | Perda lida no card (ao vivo ou importada) | confirmado_crm | data e hora da perda |
+| `oportunidade_criada` | 0.9.5.0 | Leitura do histórico do CRM (item "Oportunidade criada") | observado_crm | `c` |
+| `etapa_alterada` | 0.9.5.0 | Cada mudança de etapa registrada pelo CRM, com `fromStage`/`toStage` (ids) e a data real | observado_crm | id do item do histórico |
+| `venda_ganha` (importado) | 0.9.5.0 | Ganho lido do card: `won_at` e valor final | observado_crm | dia do ganho (o mesmo do ganho ao vivo) |
 
 ## Integridade
 

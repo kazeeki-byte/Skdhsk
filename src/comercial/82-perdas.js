@@ -108,7 +108,7 @@ async function lossListPage(page){
 }
 async function lossImportRun(){
  if(lossImport.running){lossImport.stop=true;return;}
- if(scanning||busy)throw Error('Aguarde a operação atual.');
+ if(scanning||busy||dsImport.running)throw Error('Aguarde a operação atual.');
  lossImport.running=true;lossImport.stop=false;lossSync();
  const st=lossImportState();let saved=0,other=0,failed=0;
  try{

@@ -68,6 +68,22 @@ function montarCentral(){
   if(P&&m&&P[m[1]]&&opts?.cache!=='no-store'){(window.leiturasPerdas=window.leiturasPerdas||[]).push(u);return Response.json({data:{bootstrap:{opportunity:{id:m[1],...P[m[1]]}}}});}
   return originalFetch1(url,opts);
  };
+ // 0.9.5.0: funil. window.funilTeste = {lists:{open|won|lost:[{id,funil,etapa,resp}]}, timeline:{id:[itens]}, load:{id:opportunity}}; window.leiturasFunil anota as leituras.
+ const originalFetch2=window.fetch.bind(window);
+ window.fetch=async(url,opts)=>{
+  const u=String(url),F=window.funilTeste;
+  if(F&&/\/admin\/crm_kanban360\/(opportunities\?|opportunity_center\/(timeline|load)\/)/.test(u)){
+   if((opts?.method||'GET')!=='GET')throw Error('Operação não permitida');
+   (window.leiturasFunil=window.leiturasFunil||[]).push(u);
+   if(/opportunities\?/.test(u)){
+    const q=new URL(u,location.href).searchParams,rows=(+q.get('page')||1)===1?(F.lists[q.get('status')]||[]):[];
+    return new Response('<html><body><table><thead><tr><th>Título</th><th>Funil</th><th>Etapa</th><th>Status</th><th>Responsável</th></tr></thead><tbody>'+rows.map(r=>'<tr><td><a href="https://teste.invalid/admin/crm_kanban360/opportunities/detail/'+r.id+'">EMPRESA '+r.id+' LTDA</a></td><td>'+r.funil+'</td><td>'+r.etapa+'</td><td>x</td><td>'+r.resp+'</td></tr>').join('')+'</tbody></table></body></html>',{headers:{'content-type':'text/html'}});
+   }
+   const t=/timeline\/(\d+)/.exec(u);if(t)return Response.json({success:true,data:{items:F.timeline[t[1]]||[],more:false}});
+   const l=/load\/(\d+)/.exec(u);if(l&&F.load[l[1]])return Response.json({data:{bootstrap:{opportunity:{id:l[1],...F.load[l[1]]}}}});
+  }
+  return originalFetch2(url,opts);
+ };
  window.futuro=(dias=2)=>{
   const id=state.oppId,dt=new Date();dt.setDate(dt.getDate()+dias);
   const date=dt.toLocaleDateString('sv-SE');
