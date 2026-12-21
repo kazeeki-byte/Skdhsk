@@ -462,7 +462,7 @@ async function openLoss(r,p,stage){
   const d=verifyDrawer(r),b=one('header .crm360-occ-mark-lost[data-id]',d);
   mutationContext(d,r,stage,{pipeline:p});
   if(!visible(b)||b.disabled||id(b.dataset.id)!==r.id||visible(one('#crm360-modal-lost')))throw Error('Janela de perda já aberta ou botão não reconhecido.');
-  const w={p,id:r.id,at:Date.now(),shown:false};
+  const w={p,id:r.id,at:Date.now(),shown:false,stage:stage||''};
   resultLostWatch=w;
   b.click();
   w.shown=visible(one('#crm360-modal-lost'));
@@ -474,6 +474,8 @@ function confirmLoss(w){
  resultLostWatch=null;
  try{cadEnd(w.p,w.id,'perdido',{crm:true});}catch(e){say(e.message);}
  evRecord({pipe:w.p,opp:w.id,type:'oportunidade_perdida',status:'confirmado_crm',source:'perdido',occurredAt:new Date().toISOString(),key:followDate(0)});
+ // 0.9.4.0: motivo da perda lido do card logo depois (só leitura).
+ lossCaptureOnce(w.p,w.id,w.stage||lossStageOfOpen(w.id));
  resultSet(w.p,w.id,'perdido');
  resultMsg={p:w.p,id:w.id,kind:'ok',text:'Perdido confirmado pelo CRM.'};
  say('Card #'+w.id+' marcado como perdido em Meu dia.');
@@ -509,6 +511,7 @@ if(typeof window.jQuery==='function'){
   const won=event.type==='crm360:opportunity:won'||data?.status==='won';
   if(!won&&data?.status&&data.status!=='lost')return;
   evRecord({pipe:p,opp:k,type:won?'venda_ganha':'oportunidade_perdida',status:'observado_crm',source:'evento_crm',occurredAt:new Date().toISOString(),key:followDate(0)});
+  if(!won)lossCaptureOnce(p,k,lossStageOfOpen(k));
  });
  window.jQuery(document).on('hidden.bs.modal.sphubsResult','#crm360-modal-lost',()=>{
   const w=resultLostWatch;

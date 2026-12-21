@@ -1,3 +1,15 @@
+# SPHubs 0.9.4.0 · Motivos de perda
+
+Quando você marca um card como Perdido no CRM, o Gerenciador lê o motivo que você escolheu e o coloca numa das categorias do plano, como Preço, Concorrente, Sem retorno, Empresa encerrada ou Sem necessidade atual. Leva poucos segundos e é só leitura. No "Outro", a categoria vem do texto, que não fica guardado.
+
+Em Mais ▾ → Perdas ficam:
+- os motivos por funil e período, comparados com o período anterior;
+- as perdas depois de proposta e sem retorno;
+- a etapa antes da perda;
+- o valor potencial (valor do card, não receita).
+
+O botão "Importar perdas antigas (só leitura)" traz o histórico, pode ser parado e retomado e não lê de novo o que já leu. Detalhes em `docs/LOSS_REASONS.md`.
+
 # SPHubs 0.9.3.0 · Histórico de eventos comerciais
 
 A partir desta versão o Gerenciador guarda, no próprio navegador, os acontecimentos comerciais de cada card:

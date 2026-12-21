@@ -6,7 +6,7 @@
 // vai para o registro de falhas (módulo eventos) e aparece em Ajustes → Diagnóstico.
 // <pure:eventos>
 const EV_SCHEMA=1;
-const EV_TYPES=['cadencia_iniciada','tentativa_realizada','compromisso_programado','compromisso_reagendado','resposta_confirmada','proposta_enviada','negociacao_iniciada','cobranca_assinatura','cobranca_pagamento','contrato_assinado','venda_ganha','oportunidade_perdida','cadencia_encerrada','atendimento_registrado'];
+const EV_TYPES=['cadencia_iniciada','tentativa_realizada','compromisso_programado','compromisso_reagendado','resposta_confirmada','proposta_enviada','negociacao_iniciada','cobranca_assinatura','cobranca_pagamento','contrato_assinado','venda_ganha','oportunidade_perdida','cadencia_encerrada','atendimento_registrado','motivo_perda_identificado'];
 // confirmado_crm: o CRM respondeu à gravação feita pelo Gerenciador. observado_crm: o CRM avisou (evento da página ou leitura).
 // informado_usuario: o usuário escolheu o resultado no Gerenciador. inferido_local: regra do Gerenciador (ex.: cadência encerrada por proposta).
 const EV_STATUS=['confirmado_crm','observado_crm','informado_usuario','inferido_local'];
@@ -29,6 +29,12 @@ function evBuild(x,ctx){
  if(evIso(x.dueAt))ev.dueAt=x.dueAt;
  if(['respondeu','perdido','removida'].includes(x.result))ev.result=x.result;
  if(x.contractId!=null&&/^\d{1,12}$/.test(String(x.contractId)))ev.contractId=String(x.contractId);
+ // 0.9.4.0: motivo de perda. Só o nome do motivo da lista do CRM, a categoria e a etapa; o texto livre do "Outro" e a observação nunca entram.
+ if(typeof x.lossReason==='string'){const r=x.lossReason.replace(/[^\p{L} ]/gu,'').replace(/\s+/g,' ').trim().slice(0,40);if(r)ev.lossReason=r;}
+ if(typeof x.lossCategory==='string'&&/^[a-z_]{1,24}$/.test(x.lossCategory))ev.lossCategory=x.lossCategory;
+ if(['nativo','texto','sem_texto'].includes(x.lossVia))ev.lossVia=x.lossVia;
+ if(typeof x.stageName==='string'){const t=x.stageName.replace(/[^\p{L}\d .\/+-]/gu,'').replace(/\s+/g,' ').trim().slice(0,30);if(t)ev.stageName=t;}
+ if(typeof x.amount==='number'&&Number.isFinite(x.amount)&&x.amount>=0&&x.amount<1e7)ev.amount=Math.round(x.amount*100)/100;
  return {ok:true,ev};
 }
 // Conferência de qualidade de um evento já gravado (usada em Diagnóstico → Conferir histórico comercial).
@@ -40,7 +46,7 @@ function evCheck(e){
  if(!e.eventId?.startsWith(e.eventType+':'+e.pipelineId+':'+e.opportunityId+':'))return 'id';
  if(!EV_STATUS.includes(e.confirmationStatus))return 'status';
  if(!evIso(e.recordedAt)||e.occurredAt!==null&&!evIso(e.occurredAt))return 'datas';
- const allowed=new Set(['eventId','schemaVersion','scriptVersion','opportunityId','pipelineId','cycleId','eventType','occurredAt','recordedAt','source','confirmationStatus','activityId','cadenceType','attemptNumber','channel','dueAt','result','contractId']);
+ const allowed=new Set(['eventId','schemaVersion','scriptVersion','opportunityId','pipelineId','cycleId','eventType','occurredAt','recordedAt','source','confirmationStatus','activityId','cadenceType','attemptNumber','channel','dueAt','result','contractId','lossReason','lossCategory','lossVia','stageName','amount']);
  if(Object.keys(e).some(k=>!allowed.has(k)))return 'campos';
  return '';
 }

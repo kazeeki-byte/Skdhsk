@@ -3,7 +3,7 @@ function syncRun(){const t=progress.textContent||'';runButtons.hidden=!scanning;
 setInterval(()=>{if(!body.hidden)syncRun();},500);
 const views={}, tabs={}, areas={};let currentTab='wallet';
 // 0.8.8.0: 11 abas viram 5 áreas por objetivo. Cada área lembra a última subárea aberta; as subáreas só aparecem na área ativa.
-const AREAS=[['day','Meu dia',[['day','Meu dia']]],['cad','Cadência',[['cad','Cadência']]],['cart','Carteira',[['wallet','Seleção'],['agenda','Agenda'],['scan','Leitura'],['review','Revisão']]],['lote','Lote',[['resched','Reagendar lote'],['san','Saneamento']]],['mais','Ajustes',[['settings','Preferências'],['holds','Pendências'],['diag','Diagnóstico']]]];
+const AREAS=[['day','Meu dia',[['day','Meu dia']]],['cad','Cadência',[['cad','Cadência']]],['cart','Carteira',[['wallet','Seleção'],['agenda','Agenda'],['scan','Leitura'],['review','Revisão']]],['lote','Lote',[['resched','Reagendar lote'],['san','Saneamento']]],['mais','Ajustes',[['settings','Preferências'],['holds','Pendências'],['diag','Diagnóstico']]],['perdas','Perdas',[['perdas','Motivos de perda']]]];
 const areaOf={},areaLast={};
 const subnav=el('div',undefined,panel,'subnav');subnav.hidden=true;panel.insertBefore(subnav,runControls);
 // 0.8.8.0: painel recolhido fica estreito e mostra o resumo do dia; um clique abre o Meu dia.
@@ -15,8 +15,8 @@ const intro=body.firstElementChild;intro.remove();
 for(const [a,label,subs] of AREAS){const b=el('button',label,nav);b.type='button';b.setAttribute('aria-selected','false');b.onclick=()=>showTab(areaLast[a]);areas[a]=b;areaLast[a]=subs[0][0];
  for(const [k,sl] of subs){areaOf[k]=a;const s=el('button',sl,subnav);s.type='button';s.dataset.area=a;s.dataset.view=k;s.setAttribute('aria-selected','false');s.onclick=()=>showTab(k);tabs[k]=s;views[k]=el('div',undefined,body,'tabView');}}
 // 0.9.0.0: painel enxuto. Ficam à vista Meu dia e Ajustes; Cadência, Carteira e Lote aparecem em Mais ▾ (e ficam à vista enquanto uma delas estiver aberta).
-const EXTRA_AREAS=['cad','cart','lote'];let navMore=false;
-const moreBtn=el('button','Mais ▾',nav,'navMore');moreBtn.type='button';moreBtn.setAttribute('aria-expanded','false');moreBtn.title='Cadência, Carteira e Lote';
+const EXTRA_AREAS=['cad','cart','lote','perdas'];let navMore=false;
+const moreBtn=el('button','Mais ▾',nav,'navMore');moreBtn.type='button';moreBtn.setAttribute('aria-expanded','false');moreBtn.title='Cadência, Carteira, Lote e Perdas';
 moreBtn.onclick=()=>{if(moreBtn.getAttribute('aria-expanded')!=='true'){navMore=true;syncNav();return;}navMore=false;if(EXTRA_AREAS.includes(areaOf[currentTab]))showTab('day');else syncNav();};
 el('style',`.nav{grid-template-columns:repeat(3,minmax(0,1fr))!important}.nav>button{order:3}.nav>button:nth-child(1){order:0}.nav>button:nth-child(5){order:1}.nav>button.navMore{order:2;font-weight:600}.nav>button[hidden]{display:none!important}.nav>button[data-sentinel]::before{content:'⚠ ';color:#b26a00}`,sh);
 function syncNav(){const a=areaOf[currentTab];{const open=navMore||EXTRA_AREAS.includes(a);for(const k of EXTRA_AREAS)if(areas[k])areas[k].hidden=!open;const t=open?'Menos ▴':'Mais ▾';if(moreBtn.textContent!==t)moreBtn.textContent=t;moreBtn.setAttribute('aria-expanded',String(open));}if(a)areaLast[a]=currentTab;for(const [k,b] of Object.entries(areas))b.setAttribute('aria-selected',String(k===a));let any=false;for(const s of subnav.children){const on=s.dataset.area===a&&(s.dataset.view!=='review'||currentTab==='review');s.hidden=!on;any=any||on&&s.dataset.view!==currentTab;}subnav.hidden=nav.hidden||!any;}
