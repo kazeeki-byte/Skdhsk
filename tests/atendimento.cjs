@@ -1814,6 +1814,53 @@ async function run(browser){
   assert.deepEqual([m.opportunityId,m.lossCategory,m.stageName,m.amount,m.confirmationStatus],['22','sem_retorno','Negociação',498.27,'confirmado_crm']);
   await noWrite(p);
  });
+ // 0.9.5.0: desempenho e funil a partir do histórico de etapas do CRM.
+ await test('Desempenho · lê etapas, ganhos e perdas do CRM só lendo, monta o funil e relê só o que mudou',async p=>{
+  await p.evaluate(()=>{
+   const d=n=>{const x=new Date(Date.now()-n*864e5),z=v=>String(v).padStart(2,'0');return x.getFullYear()+'-'+z(x.getMonth()+1)+'-'+z(x.getDate())+' '+z(x.getHours())+':'+z(x.getMinutes())+':00';};
+   const mv=(id,n,a,b)=>({id,action:'stage_changed',title:'Etapa alterada',old_value:a,new_value:b,event_at:d(n)}),cr=n=>({id:1,action:'created',title:'Oportunidade criada',event_at:d(n)});
+   window.funilTeste={
+    lists:{open:[{id:'701',funil:'Funil Comercial',etapa:'Quente',resp:'Caio Nunes Amelotti'},{id:'702',funil:'RNV',etapa:'Renovação',resp:'Caio Nunes Amelotti'},{id:'703',funil:'Funil Comercial',etapa:'Novo Lead',resp:'Outra Pessoa'}],
+     won:[{id:'704',funil:'Funil Comercial',etapa:'Ganho',resp:'Caio Nunes Amelotti'}],lost:[{id:'705',funil:'RNV',etapa:'Perdido',resp:'Caio Nunes Amelotti'}]},
+    timeline:{'701':[cr(3),mv(11,2,'1','5'),mv(12,1,'5','2')],'702':[cr(2)],'704':[cr(5),mv(13,4,'1','3'),mv(14,1,'3','7')],'705':[cr(6),{id:2,action:'owner_changed',old_value:'24',new_value:'137',event_at:d(6)},mv(15,5,'9','11'),mv(16,2,'11','14')]},
+    load:{'704':{pipeline_id:1,owner_id:137,status:'won',won_at:d(1),final_amount:1035.93},'705':{pipeline_id:2,owner_id:137,status:'lost',lost_at:d(2),loss_reason_snapshot:'Preço',loss_reason_other:'',closing_notes:'',lost_value:'300'}}};
+  });
+  const ui=panel(p);await area(ui,'Desempenho');
+  await ui.getByText('Ler histórico do CRM (só leitura)',{exact:true}).click();
+  await ui.getByText(/^Histórico do CRM atualizado · 4 cards lidos · .* · 1 de outro responsável ignorados\.$/).waitFor({timeout:15000});
+  const l=await eventos(p);
+  assert.equal(l.filter(e=>e.eventType==='etapa_alterada').length,6);
+  assert.equal(l.filter(e=>e.eventType==='oportunidade_criada').length,4);
+  const g=l.find(e=>e.eventType==='venda_ganha');assert.deepEqual([g.opportunityId,g.amount,g.source],['704',1035.93,'importacao']);
+  const m=l.find(e=>e.eventType==='motivo_perda_identificado');assert.deepEqual([m.opportunityId,m.lossCategory,m.stageName],['705','preco','Quente']);
+  assert.ok(!JSON.stringify(l).match(/EMPRESA|LTDA|Outra Pessoa/));
+  assert.ok(!l.some(e=>e.opportunityId==='703'));
+  // Funil por etapas do Comercial: 701 chegou a Quente, 704 ganhou (conta todas).
+  const com=ui.locator('table[data-pipe="1"]');await com.waitFor();
+  assert.match(await com.locator('tr[data-stage="1"]').innerText(),/Novo Lead\s+2\s+100%/);
+  assert.match(await com.locator('tr[data-stage="2"]').innerText(),/Quente\s+2\s+100%/);
+  assert.match(await com.locator('tr[data-stage="3"]').innerText(),/AG\. ASS\.\/PAG\s+1\s+50%/);
+  assert.match(await ui.locator('table[data-pipe="2"] tr[data-stage="9"]').innerText(),/Renovação\s+2\s+100%/);
+  await ui.getByText('Ganhos 1 (antes 0)',{exact:true}).click();
+  await ui.getByText('Ganhos · 1 card',{exact:true}).waitFor();
+  assert.equal(await ui.locator('.dsList a').innerText(),'#704');
+  assert.equal(await ui.locator('.dsList a').getAttribute('href'),'/admin/crm_kanban360/opportunities/detail/704');
+  await ui.getByText('Ren. · Quente 1',{exact:true}).waitFor();
+  // Funil só da Renovação.
+  await p.evaluate(()=>{const s=document.querySelector('#sphubs-carteira-v02').shadowRoot.querySelector('select[aria-label="Funil do desempenho"]');s.value='2';s.dispatchEvent(new Event('change'));});
+  await ui.getByText('Quente 1',{exact:true}).waitFor();
+  assert.equal(await ui.locator('table[data-pipe="1"]').count(),0);
+  // Segunda leitura: nada mudou, só as três listas são lidas.
+  const antes=await p.evaluate(()=>leiturasFunil.length);
+  await ui.getByText('Atualizar com o CRM (só leitura)',{exact:true}).click();
+  await ui.getByText(/^Histórico do CRM atualizado · 0 cards lidos · 0 acontecimentos novos/).waitFor({timeout:10000});
+  assert.equal(await p.evaluate(()=>leiturasFunil.length),antes+3);
+  // 701 mudou de etapa no CRM: só ele é relido.
+  await p.evaluate(()=>{const F=window.funilTeste;F.lists.open[0].etapa='AG. ASS./PAG';F.timeline['701'].push({id:17,action:'stage_changed',old_value:'2',new_value:'3',event_at:F.timeline['701'][0].event_at.slice(0,10)+' 23:59:00'});});
+  await ui.getByText('Atualizar com o CRM (só leitura)',{exact:true}).click();
+  await ui.getByText(/^Histórico do CRM atualizado · 1 card lido · 1 acontecimento novo/).waitFor({timeout:10000});
+  await noWrite(p);
+ });
  await test('Eventos · falha do IndexedDB não bloqueia o registro no CRM e aparece no diagnóstico',async p=>{
   await p.click('[data-result=whatsapp]');await p.click('.sr-go');
   await p.locator('.sr-position').filter({hasText:'2 de 2'}).waitFor({timeout:18000});

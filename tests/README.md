@@ -1,3 +1,13 @@
+# SPHubs 0.9.5.0 · Desempenho e funil
+
+Nova área em **Mais ▾ → Desempenho**, com filtros de período (hoje até mês anterior, ou personalizado) e de funil:
+- produtividade: cards trabalhados, tentativas, propostas, negociações, compromissos e respostas;
+- funil dos cards trabalhados, com as taxas e a conta à mostra (ex.: 4/12);
+- funil por etapas do CRM: quantos chegaram a cada etapa e quanto tempo ficaram nela;
+- ganhos e perdas do período, tempo até ganhar ou perder e a etapa antes da perda.
+
+Qualquer número abre a lista dos cards que o formam. As etapas vêm do histórico que o próprio CRM guarda de cada card (Alterações do sistema), lido pelo botão "Ler histórico do CRM (só leitura)". Depois da primeira vez, ele só relê os cards que mudaram. Inclui a 0.9.4.1. Detalhes em `docs/PERFORMANCE_FUNNEL.md`.
+
 # SPHubs 0.9.4.1 · Ganho e venda ao lado do Ganho do CRM
 
 **✓ Conferir ganho** e **Preparar venda** saíram do menu ⋯ da faixa e ficam no cabeçalho do card, logo depois do botão **Ganho** do próprio CRM (Pré-Cadastro · Perdido · Em andamento · Ganho · ✓ Conferir ganho · Preparar venda · Mais opções). A prévia do Conferir ganho continua aparecendo na faixa do Gerenciador, logo abaixo, e só grava depois de Confirmar. Se o CRM mudar o cabeçalho e o botão Ganho sumir, os dois voltam ao menu ⋯. O menu ⋯ fica com Adiar, Sair da cadência e Mensagens.

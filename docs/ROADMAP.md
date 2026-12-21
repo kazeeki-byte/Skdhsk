@@ -6,8 +6,9 @@
 | 0.9.1.1 | Prova do Reagendar com várias atividades pelo GET da Central | publicado (PR 48) |
 | 0.9.2.0 | Arquitetura: `src/` em 22 pedaços, `tools/montar.cjs` sem dependências, Action que só confere. Arquivo publicado idêntico (byte a byte) ao da 0.9.1.1 fora a versão. Ver `docs/ARCHITECTURE.md` | publicado (PR 49) |
 | 0.9.3.0 | Histórico de eventos comerciais (IndexedDB, local, deduplicado por ID determinístico). Ver `docs/COMMERCIAL_EVENTS.md` | publicado (PR 50 e 51) |
-| 0.9.4.0 | Motivos de perda: leitura do CRM, categorias, evento no histórico, importação das antigas e área Perdas. Ver `docs/LOSS_REASONS.md` | este PR |
-| 0.9.5.0 | Desempenho e funil comercial (subárea de Meu dia ou Mais) | planejado |
+| 0.9.4.0 | Motivos de perda: leitura do CRM, categorias, evento no histórico, importação das antigas e área Perdas. Ver `docs/LOSS_REASONS.md` | publicado (PR 52) |
+| 0.9.4.1 | Conferir ganho e Preparar venda no cabeçalho do card, ao lado do Ganho do CRM | PR 53 (entra junto na 0.9.5.0) |
+| 0.9.5.0 | Desempenho e funil (Mais ▾ → Desempenho) com o histórico de etapas do próprio CRM. Ver `docs/PERFORMANCE_FUNNEL.md` | este PR |
 | 0.9.6.0 | Auditoria dos indicadores com amostras reais | planejado |
 
 Fora do escopo agora: ver seção 7 do plano (IA, WhatsApp automático, servidor, Google, pontuação, backup completo).

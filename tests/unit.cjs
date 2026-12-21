@@ -225,4 +225,98 @@ test('Prova 3.7 · próxima ação precisa ser outra pendente anterior',()=>{
   assert.equal(lossIndicators(list,{now,days:0}).total,5);
  });
 }
+// ---------- Desempenho e funil (0.9.5.0) ----------
+{
+ const {evBuild,evCheck}=pure('eventos',['evBuild','evCheck']);
+ const {dsPeriod,dsTimelineEvents,dsIndicators,DS_STAGES}=pure('desempenho',['dsPeriod','dsTimelineEvents','dsIndicators','DS_STAGES']);
+ test('Desempenho 1 · histórico de etapas do CRM vira eventos só com ids e datas',()=>{
+  // Formato real da timeline type=system_change (card 2695, 21/12/2026), com textos trocados.
+  const items=[
+   {id:901,action:'created',title:'Oportunidade criada',description:'EMPRESA X LTDA',event_at:'2026-12-04 07:55:48',old_value:null,new_value:null},
+   {id:902,action:'owner_changed',field_name:'owner_id',old_value:'24',new_value:'137',event_at:'2026-12-04 08:00:00'},
+   {id:903,action:'stage_changed',title:'Etapa alterada',old_value:'1',new_value:'15',event_at:'2026-12-04 16:22:11',meta:{origin:'kanban_drag'}},
+   {id:904,action:'stage_changed',old_value:'15',new_value:'3',event_at:'2026-12-04 16:22:26'},
+   {id:905,action:'stage_changed',old_value:'3',new_value:'7',event_at:'2026-12-04 16:44:41',meta:{origin:'close_action'}},
+   {action:'stage_changed',old_value:'x',new_value:'abc',event_at:'2026-12-05 10:00:00'},
+  ];
+  const evs=dsTimelineEvents(items,{pipe:'1',opp:'2695'});
+  assert.deepEqual(evs.map(e=>e.type+':'+(e.fromStage||'')+'>'+(e.toStage||'')),['oportunidade_criada:>','etapa_alterada:1>15','etapa_alterada:15>3','etapa_alterada:3>7']);
+  const built=evs.map(e=>evBuild(e,{now:Date.now(),version:'t'}).ev);
+  for(const e of built)assert.equal(evCheck(e),'');
+  assert.equal(built[1].eventId,'etapa_alterada:1:2695:s903');assert.equal(built[1].occurredAt,'2026-12-04 16:22:11');assert.equal(built[1].confirmationStatus,'observado_crm');
+  assert.ok(!JSON.stringify(built).match(/LTDA|kanban_drag|Etapa alterada/));
+  // Reler o mesmo histórico gera os mesmos ids (o banco recusa a cópia).
+  assert.deepEqual(dsTimelineEvents(items,{pipe:'1',opp:'2695'}).map(e=>e.key),evs.map(e=>e.key));
+ });
+ test('Desempenho 2 · períodos: hoje, ontem, 7 e 30 dias, mês atual e anterior, personalizado',()=>{
+  const now=new Date(2026,11,21,13,0).getTime(),D=(y,m,d)=>new Date(y,m,d).getTime();
+  assert.deepEqual([dsPeriod('hoje',now).from,dsPeriod('hoje',now).to],[D(2026,11,21),now+1]);
+  const o=dsPeriod('ontem',now);assert.deepEqual([o.from,o.to,o.prevFrom],[D(2026,11,20),D(2026,11,21),D(2026,11,19)]);
+  assert.equal(dsPeriod('7',now).from,D(2026,11,15));assert.equal(dsPeriod('30',now).from,D(2026,10,22));
+  assert.equal(dsPeriod('mes',now).from,D(2026,11,1));
+  const a=dsPeriod('mes_anterior',now);assert.deepEqual([a.from,a.to],[D(2026,10,1),D(2026,11,1)]);
+  const c=dsPeriod('custom',now,{from:'2026-12-01',to:'2026-12-10'});assert.deepEqual([c.from,c.to,c.prevTo],[D(2026,11,1),D(2026,11,11),D(2026,11,1)]);
+  assert.equal(dsPeriod('custom',now,{from:'2026-12-10',to:'2026-12-01'}),null);
+ });
+ const now=new Date(2026,11,21,12,0).getTime(),day=864e5;
+ const at=d=>new Date(now-d*day).toISOString();
+ const crm=d=>{const x=new Date(now-d*day),z=n=>String(n).padStart(2,'0');return x.getFullYear()+'-'+z(x.getMonth()+1)+'-'+z(x.getDate())+' '+z(x.getHours())+':'+z(x.getMinutes())+':00';};
+ const E=(type,opp,pipe,d,extra={})=>evBuild({type,opp,pipe,status:'confirmado_crm',source:'atendimento',key:type+d+(extra.toStage||''),occurredAt:at(d),...extra},{now,version:'t'}).ev;
+ const S=(opp,pipe,d,from,to)=>evBuild({type:'etapa_alterada',opp,pipe,status:'observado_crm',source:'historico_crm',key:'s'+opp+d,occurredAt:crm(d),fromStage:from,toStage:to},{now,version:'t'}).ev;
+ const C=(opp,pipe,d)=>evBuild({type:'oportunidade_criada',opp,pipe,status:'observado_crm',source:'historico_crm',key:'c',occurredAt:crm(d)},{now,version:'t'}).ev;
+ const list=[
+  // A: trabalhado, respondeu, proposta, negociação, ganho.
+  C('1','1',10),E('tentativa_realizada','1','1',9),E('resposta_confirmada','1','1',8,{status:'informado_usuario'}),E('proposta_enviada','1','1',7),E('negociacao_iniciada','1','1',6),
+  S('1','1',6,'1','5'),S('1','1',4,'5','3'),S('1','1',2,'3','7'),E('venda_ganha','1','1',2,{status:'observado_crm',source:'evento_crm'}),
+  // B: cadência sem resposta, perdido em Novo Lead.
+  C('2','1',9),E('cadencia_iniciada','2','1',9,{status:'informado_usuario',source:'cadencia'}),E('tentativa_realizada','2','1',8),S('2','1',3,'1','8'),E('oportunidade_perdida','2','1',3),
+  // C: proposta, foi para Janela 24h pulando Negociação, segue aberto.
+  C('3','1',5),E('tentativa_realizada','3','1',4),E('proposta_enviada','3','1',3),S('3','1',3,'1','15'),
+  // E: duplicidade (fica fora das perdas).
+  C('5','1',6),S('5','1',5,'1','8'),E('motivo_perda_identificado','5','1',5,{lossCategory:'duplicidade',lossReason:'Duplicidade',lossVia:'nativo'}),
+  // D: renovação antiga, mudou de etapa fora do período, sem ação do Gerenciador.
+  C('4','2',40),S('4','2',35,'9','10'),
+  // F: renovação ganha e reaberta (volta a ficar em andamento).
+  C('6','2',20),S('6','2',15,'9','13'),E('venda_ganha','6','2',15,{status:'observado_crm',source:'importacao'}),S('6','2',10,'13','10'),
+  // G: criado no período e nunca movido: a etapa atual da lista vale desde a criação.
+  C('7','2',4),
+ ];
+ for(const e of list)assert.equal(evCheck(e),'');
+ const per={from:now-30*day,to:now+1,prevFrom:now-60*day,prevTo:now-30*day};
+ test('Desempenho 3 · produtividade e funil dos trabalhados por card único, com as contas',()=>{
+  const x=dsIndicators([...list,E('tentativa_realizada','1','1',9.5,{key:'extra'})],{...per});
+  assert.equal(x.acts.worked.n,3);assert.equal(x.acts.tentativas.n,4);assert.deepEqual(x.acts.tentativas.ids.sort(),['1','2','3']);assert.equal(x.acts.propostas.n,2);
+  const c=x.cohort;
+  assert.deepEqual([c.worked,c.tried,c.replied,c.proposal,c.negotiation,c.won,c.lost,c.open].map(l=>l.slice().sort().join(',')),['1,2,3','1,2,3','1','1,3','1','1','2','3']);
+  const r=c.rates;
+  assert.deepEqual([r.tentativaResposta,r.respostaProposta,r.propostaNegociacao,r.propostaGanho,r.negociacaoGanho,r.geral,r.recuperacao].map(q=>q.num+'/'+q.den),['1/3','1/1','1/2','1/2','1/1','1/3','0/1']);
+  assert.equal(r.tentativaResposta.pct,33.3);assert.deepEqual(r.propostaGanho.ids,['1']);
+  assert.equal(x.reply.n,1);assert.ok(Math.abs(x.reply.days-1.5)<0.01);
+  // Proposta não conta como resposta.
+  assert.ok(!c.replied.includes('3'));
+  assert.equal(dsIndicators(list,{...per,pipe:'2'}).acts.worked.n,0);
+ });
+ test('Desempenho 4 · funil por etapas do CRM, ganhos e perdas do período, tempos e etapa antes da perda',()=>{
+  const x=dsIndicators(list,{...per,current:{'2:7':'11'}});
+  const f=x.stages['1'];
+  assert.deepEqual(f.born.slice().sort(),['1','2','3','5']);
+  assert.deepEqual(f.rows.map(r=>r.name+' '+r.reached.length),['Novo Lead 4','Negociação 2','Janela 24h 2','Quente 1','AG. ASS./PAG 1']);
+  assert.deepEqual([f.won,f.lost,f.open],[['1'],['2'],['3']]);
+  const neg=f.rows.find(r=>r.stage==='5');assert.deepEqual(neg.entered,['1']);assert.equal(neg.stayN,1);assert.ok(Math.abs(neg.stayDays-2)<0.01);
+  const r=x.stages['2'];
+  assert.deepEqual(r.born.slice().sort(),['6','7']);assert.deepEqual(r.open.slice().sort(),['6','7']);
+  assert.deepEqual(r.rows.map(q=>q.reached.length),[2,2,2,1]);// G está em Quente desde a criação; F ganhou (conta todas) e foi reaberto
+  assert.deepEqual(r.rows.find(q=>q.stage==='10').entered,['6']);// D entrou em Negociação fora do período
+  const k=x.closes;
+  assert.deepEqual([k.won,k.lost],[['1'],['2']]);assert.equal(k.winRate.num+'/'+k.winRate.den,'1/2');
+  assert.ok(Math.abs(k.daysToWin-8)<0.01);assert.ok(Math.abs(k.daysToLoss-6)<0.01);
+  assert.deepEqual(k.lostStage,{'Com. · Novo Lead':['2']});
+  assert.deepEqual(Object.keys(DS_STAGES),['1','2']);
+ });
+ test('Desempenho 5 · período antes da coleta fica marcado como parcial',()=>{
+  assert.equal(dsIndicators(list,{...per,since:now-5*day}).partial,true);
+  assert.equal(dsIndicators(list,{...per,since:now-40*day}).partial,false);
+  assert.equal(dsIndicators([],{...per}).acts.worked.n,0);
+ });
+}
 console.log('unit: '+count+' testes aprovados');
