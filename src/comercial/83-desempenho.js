@@ -137,12 +137,13 @@ const dsImport={running:false,stop:false,text:''};
 function dsState(){const v=read(localStorage,DS_IMPORT_KEY);return v&&typeof v==='object'&&v.cards&&typeof v.cards==='object'?v:{cards:{},at:''};}
 function dsSave(s){try{localStorage.setItem(DS_IMPORT_KEY,JSON.stringify(s));}catch(e){fault('desempenho','importar','salvar','operacional',e);}}
 // Linhas da lista de oportunidades: id, funil, etapa atual e responsável, pelos títulos das colunas (Funil, Etapa, Responsável).
+// 0.9.6.2: lê a página uma vez só (antes cada linha era relida à parte, 100 vezes por página, pesando na tela enquanto você trabalha no card).
 function dsListRows(html){
  const d=new DOMParser().parseFromString(html,'text/html'),heads=[...d.querySelectorAll('table thead th')].map(t=>fold(t.textContent));
  const col=re=>heads.findIndex(h=>re.test(h)),cF=col(/^funil/),cE=col(/^etapa/),cR=col(/^responsavel/);
- const {ids,rows}=lossListIds(html),trs=[...d.querySelectorAll('table tbody tr')],out=[];
+ const trs=[...d.querySelectorAll('table tbody tr')],rows=trs.length,out=[],seen=new Set();
  for(const tr of trs){
-  const k=lossListIds('<table><tbody>'+tr.outerHTML+'</tbody></table>').ids[0];if(!k||!ids.includes(k))continue;
+  const k=lossRowId(tr);if(!k||seen.has(k))continue;seen.add(k);
   const cell=i=>i>=0?norm(tr.cells[i]?.textContent):'';
   const f=fold(cell(cF)),p=/rnv|renova/.test(f)?'2':/comercial/.test(f)?'1':cF<0?'?':'';
   out.push({id:k,p,stage:cell(cE),owner:cell(cR)});

@@ -90,7 +90,10 @@ function lossImportSave(s){try{localStorage.setItem(LOSS_IMPORT_KEY,JSON.stringi
 // Ids dos cards de uma página da lista de oportunidades (status perdido). A lista do CRM já vem filtrada pelas suas permissões.
 function lossListIds(html){
  const d=new DOMParser().parseFromString(html,'text/html'),out=[];
- for(const tr of d.querySelectorAll('table tbody tr')){
+ for(const tr of d.querySelectorAll('table tbody tr')){const k=lossRowId(tr);if(k&&!out.includes(k))out.push(k);}
+ return {ids:out,rows:d.querySelectorAll('table tbody tr').length};
+}
+function lossRowId(tr){
   let k='';
   for(const a of tr.querySelectorAll('[data-opportunity-id],[data-id],a[href]')){
    k=a.getAttribute('data-opportunity-id')||'';
@@ -98,9 +101,7 @@ function lossListIds(html){
    if(!k)k=a.getAttribute('data-id')||'';
    if(/^\d+$/.test(k))break;k='';
   }
-  if(k&&!out.includes(k))out.push(k);
- }
- return {ids:out,rows:d.querySelectorAll('table tbody tr').length};
+  return k;
 }
 async function lossListPage(page){
  const url='/admin/crm_kanban360/opportunities?status=lost&per_page=100&page='+page;

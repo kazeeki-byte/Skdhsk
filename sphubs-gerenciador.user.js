@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         SPHubs - Gerenciador de Carteira
 // @namespace    caio-sp-segmed
-// @version      0.9.6.1
+// @version      0.9.6.2
 // @description  Atendimento por card com cadência de retomadas, retomada de marcados, preservação do retorno, rascunhos e conferência financeira
 // @match        https://app.crmsphubs.com.br/admin/*
 // @run-at       document-idle
@@ -12,6 +12,7 @@
 // ==/UserScript==
 (() => {
 'use strict';
+// 0.9.6.2: Ações do card não esperam mais leituras longas de fundo. Os painéis WhatsApp e Assistente são recolhidos mesmo quando o CRM, lento por uma leitura em andamento, os monta depois dos 12 s (a vigia conta a partir de quando cada painel aparece, até 60 s); as leituras do card aberto (contrato, compromissos) passam à frente das leituras de fundo (Desempenho, Perdas, Renovações) na fila única; a lista do Desempenho é lida uma vez por página. Ler Kanban, Carregar carteira e as filas continuam congelando a faixa do card de propósito, porque elas mesmas comandam a tela do CRM.
 // 0.9.6.1: Painel da cadência voltava sumido no CRM real: o CRM troca String.prototype.matchAll por uma versão quebrada e a leitura da data da Retomada (0.9.5.2) parava a faixa inteira. As buscas agora usam um laço próprio (reAll), também na leitura do contrato e das perdas.
 // 0.9.6.0: Painel da cadência reformulado: linha de etapas com nome, data e estado (clicar consulta sem mudar nada; "Voltar à etapa atual"), etapa atual no centro com horário, orientação, "Sem retorno desde o primeiro contato" e atalhos Abrir WhatsApp, Copiar mensagem e Ligar (nenhum conta como tentativa). Próxima etapa já com data e hora calculadas (e a primeira vaga livre quando o dia está lotado) e dois botões fixos: "Sem retorno · Próximo passo" grava em um clique pelo mesmo caminho conferido do Confirmar, e "Respondeu" para a cadência na hora e mostra as opções no painel (Em negociação, Pediu retorno, Fechou negócio, Já renovou, Sem interesse, Outro motivo) com Desfazer. Histórico das Retomadas recolhível e menu ⋯ com Reagendar, Pular e Voltar etapa, Reiniciar, Sair, modo compacto e Configurar. F só põe o foco no botão principal.
 // 0.9.6.0 (também): WhatsApp do card volta a recolher depois de assumir ou registrar. O CRM ganhou um segundo botão Atender pelo WhatsApp (escondido) e o Gerenciador deixava o painel parado em "Preparando atendimento…". Agora usa o botão visível do cabeçalho. Nada novo é gravado.
@@ -115,7 +116,7 @@
 // 0.6.8: leitura de agenda tolerante a transições do Kanban; observador de avisos só durante execuções;
 // rastreio nativo completo (rede, histórico após reabertura, atributos do card). Gravações e provas inalteradas.
 // 0.9.1.0: configuração central. Versão e identidade do usuário num lugar só; as conferências de identidade continuam onde estavam.
-const VERSION='0.9.6.1';
+const VERSION='0.9.6.2';
 const ME_ID='137',ME_NAME='Caio Nunes Amelotti';
 // 0.9.1.0: registro central de falhas. Guarda só o que ajuda a diagnosticar: quando, versão, módulo, operação, etapa,
 // categoria (critica | operacional | visual), um código técnico, se a operação pode ser recuperada e quantas vezes repetiu.
@@ -304,9 +305,17 @@ const traffic=(()=>{
   return {...stats,deniedRecent:deniedLog.slice(),reload:expired()?get('reload-status')||419:0,state:expired()?'Recarregue a página':paused()?'Instabilidade':holds.length||scopes.some(s=>slow(s))?'Atenção':'Normal',
    waitSeconds:Math.max(0,...holds.map(h=>h.waitSeconds)),holds,recentErrors};
  }
+ // 0.9.6.2: leituras de fundo (escopo Leitura: Desempenho, Perdas, Renovações) dão a vez às leituras do card aberto
+ // (contrato, compromissos, conferências) desta aba. A fila única e o intervalo entre consultas continuam valendo para todas.
+ let front=0;
  async function read(fn,scope){
   guard(scope);
   if(!navigator.locks?.request)throw Error('Trava de leitura indisponível.');
+  if(scope==='batch'){for(let n=0;front>0&&n<600;n++)await new Promise(r=>setTimeout(r,50));guard(scope);return locked(fn,scope);}
+  front++;
+  try{return await locked(fn,scope);}finally{front--;}
+ }
+ function locked(fn,scope){
   return navigator.locks.request('sphubs-reads-826',async()=>{
    guard(scope);
    while(true){
@@ -6695,7 +6704,7 @@ function phoneSync(){
 }
 const phoneStyle=document.createElement('style');phoneStyle.textContent='.sphubs-copy-phone{display:inline-flex!important;align-items:center;vertical-align:middle;margin:1px 0 1px 6px;padding:2px 6px!important;min-height:18px;border:1px solid #b7c8db!important;border-radius:4px;background:#eef5fc!important;color:#245579!important;font:600 10px/1.3 Arial,sans-serif!important;cursor:pointer;white-space:nowrap;box-shadow:none!important}.sphubs-copy-phone:hover{background:#dbeafa!important}.sphubs-copy-phone:focus-visible{outline:2px solid #34699b;outline-offset:2px}';document.head.append(phoneStyle);
 let phoneTimer;
-const phoneObserver=new MutationObserver(records=>{if(!records.some(r=>{const t=r.target.nodeType===1?r.target:r.target.parentElement;if(t?.closest(phoneMarker)||t?.closest(quickSelector)||t?.closest('#sphubs-carteira-v02'))return false;if(r.type==='childList'&&[...r.addedNodes,...r.removedNodes].length&&[...r.addedNodes,...r.removedNodes].every(n=>n.nodeType===1&&n.matches(phoneMarker+','+quickSelector)))return false;return !!t?.closest('#crm360-opp-center-overlay')||[...r.addedNodes,...r.removedNodes].some(n=>n.nodeType===1&&(n.matches('#crm360-opp-center-overlay')||n.querySelector('#crm360-opp-center-overlay')));}))return;clearTimeout(phoneTimer);phoneTimer=setTimeout(()=>{phoneSync();quickSync();panelFoldSync();},120);if(!panelFoldFrame)panelFoldFrame=requestAnimationFrame(()=>{panelFoldFrame=0;try{panelFoldSync();}catch{}});});
+const phoneObserver=new MutationObserver(records=>{if(!records.some(r=>{const t=r.target.nodeType===1?r.target:r.target.parentElement;if(t?.closest(phoneMarker)||t?.closest(quickSelector)||t?.closest('#sphubs-carteira-v02'))return false;if(r.type==='childList'&&[...r.addedNodes,...r.removedNodes].length&&[...r.addedNodes,...r.removedNodes].every(n=>n.nodeType===1&&n.matches(phoneMarker+','+quickSelector)))return false;return !!t?.closest('#crm360-opp-center-overlay')||[...r.addedNodes,...r.removedNodes].some(n=>n.nodeType===1&&(n.matches('#crm360-opp-center-overlay')||n.querySelector('#crm360-opp-center-overlay')));}))return;clearTimeout(phoneTimer);phoneTimer=setTimeout(()=>{try{panelFoldSync();}catch{}phoneSync();quickSync();},120);if(!panelFoldFrame)panelFoldFrame=requestAnimationFrame(()=>{panelFoldFrame=0;try{panelFoldSync();}catch{}});});
 let observedCenter=null,observedBoard=null;
 function observeCRM(){
  const center=one('#crm360-opp-center-overlay'),board=one('#crm360-kanban-board');
@@ -6802,7 +6811,10 @@ function lossImportSave(s){try{localStorage.setItem(LOSS_IMPORT_KEY,JSON.stringi
 // Ids dos cards de uma página da lista de oportunidades (status perdido). A lista do CRM já vem filtrada pelas suas permissões.
 function lossListIds(html){
  const d=new DOMParser().parseFromString(html,'text/html'),out=[];
- for(const tr of d.querySelectorAll('table tbody tr')){
+ for(const tr of d.querySelectorAll('table tbody tr')){const k=lossRowId(tr);if(k&&!out.includes(k))out.push(k);}
+ return {ids:out,rows:d.querySelectorAll('table tbody tr').length};
+}
+function lossRowId(tr){
   let k='';
   for(const a of tr.querySelectorAll('[data-opportunity-id],[data-id],a[href]')){
    k=a.getAttribute('data-opportunity-id')||'';
@@ -6810,9 +6822,7 @@ function lossListIds(html){
    if(!k)k=a.getAttribute('data-id')||'';
    if(/^\d+$/.test(k))break;k='';
   }
-  if(k&&!out.includes(k))out.push(k);
- }
- return {ids:out,rows:d.querySelectorAll('table tbody tr').length};
+  return k;
 }
 async function lossListPage(page){
  const url='/admin/crm_kanban360/opportunities?status=lost&per_page=100&page='+page;
@@ -7031,12 +7041,13 @@ const dsImport={running:false,stop:false,text:''};
 function dsState(){const v=read(localStorage,DS_IMPORT_KEY);return v&&typeof v==='object'&&v.cards&&typeof v.cards==='object'?v:{cards:{},at:''};}
 function dsSave(s){try{localStorage.setItem(DS_IMPORT_KEY,JSON.stringify(s));}catch(e){fault('desempenho','importar','salvar','operacional',e);}}
 // Linhas da lista de oportunidades: id, funil, etapa atual e responsável, pelos títulos das colunas (Funil, Etapa, Responsável).
+// 0.9.6.2: lê a página uma vez só (antes cada linha era relida à parte, 100 vezes por página, pesando na tela enquanto você trabalha no card).
 function dsListRows(html){
  const d=new DOMParser().parseFromString(html,'text/html'),heads=[...d.querySelectorAll('table thead th')].map(t=>fold(t.textContent));
  const col=re=>heads.findIndex(h=>re.test(h)),cF=col(/^funil/),cE=col(/^etapa/),cR=col(/^responsavel/);
- const {ids,rows}=lossListIds(html),trs=[...d.querySelectorAll('table tbody tr')],out=[];
+ const trs=[...d.querySelectorAll('table tbody tr')],rows=trs.length,out=[],seen=new Set();
  for(const tr of trs){
-  const k=lossListIds('<table><tbody>'+tr.outerHTML+'</tbody></table>').ids[0];if(!k||!ids.includes(k))continue;
+  const k=lossRowId(tr);if(!k||seen.has(k))continue;seen.add(k);
   const cell=i=>i>=0?norm(tr.cells[i]?.textContent):'';
   const f=fold(cell(cF)),p=/rnv|renova/.test(f)?'2':/comercial/.test(f)?'1':cF<0?'?':'';
   out.push({id:k,p,stage:cell(cE),owner:cell(cR)});
@@ -7222,7 +7233,7 @@ for(const b of [tabs.desemp,areas.desemp])b.addEventListener('click',()=>{dsRend
 // Entre dois cliques no mesmo painel espera 350 ms, para a seta do Assistente (que alterna) não reabrir antes de o CRM atualizar.
 const panelFold={card:'',ws:null,until:0,userWa:false,userAssist:false,waClicks:0,iaClicks:0,resets:0,waAt:0,iaAt:0};let panelFoldFrame=0;
 function panelFoldCard(d){const ids=drawerIdentity(d);if(ids.length===1)return ids[0];try{return id(new URL(location.href).searchParams.get('opportunity_id'))||'';}catch{return '';}}
-function panelFoldArm(){panelFold.until=Date.now()+12000;panelFold.userWa=false;panelFold.userAssist=false;panelFold.waClicks=0;panelFold.iaClicks=0;panelFold.resets=0;panelFold.stuckSince=0;}
+function panelFoldArm(){panelFold.until=Date.now()+12000;panelFold.since=Date.now();panelFold.waEl=null;panelFold.iaEl=null;panelFold.userWa=false;panelFold.userAssist=false;panelFold.waClicks=0;panelFold.iaClicks=0;panelFold.resets=0;panelFold.stuckSince=0;}
 // 0.9.6.0: o CRM passou a ter dois botões Atender pelo WhatsApp no card (o do cabeçalho e outro escondido na barra de ações).
 // Com dois, o Gerenciador não achava "o" botão e o WhatsApp ficava em "Preparando atendimento…". Agora usa o do cabeçalho
 // visível ou, sem ele, o único visível e habilitado.
@@ -7232,7 +7243,13 @@ function panelFoldSync(){
  const k=panelFoldCard(d);if(!k)return;
  const ws=one('#crm360-occ-workspace',d);
  if(k!==panelFold.card||ws!==panelFold.ws){panelFold.card=k;panelFold.ws=ws;panelFoldArm();}
- if(Date.now()>panelFold.until||!ws)return;
+ // 0.9.6.2: com uma leitura longa em andamento (Desempenho, Perdas, Renovações) o CRM demora a montar os painéis do card e
+ // eles chegavam depois dos 12 s. Agora o prazo conta a partir de quando cada painel aparece (ou é trocado pelo CRM) e,
+ // enquanto o card ainda carrega, a vigia continua por até 60 s desde a abertura.
+ const waEl=one('#crm360-zpro-att-root',d)||one('#crm360-occ-wa-placeholder',d),iaEl=one('#crm360-occ-assist-toggle',d),now=Date.now();
+ if(ws&&(waEl&&waEl!==panelFold.waEl||iaEl&&iaEl!==panelFold.iaEl)){if(waEl)panelFold.waEl=waEl;if(iaEl)panelFold.iaEl=iaEl;panelFold.until=Math.max(panelFold.until,now+12000);}
+ if(now>panelFold.until&&now-panelFold.since<60000&&(!ws||!waEl||!iaEl||busyInside(d)))panelFold.until=now+1500;
+ if(now>panelFold.until||!ws)return;
  if(!panelFold.userWa&&panelFold.waClicks<8){
   const root=one('#crm360-zpro-att-root',d),open=!!root&&root.classList.contains('is-open');
   const colOpen=ws.classList.contains('is-wa-open')||!!ws.closest('.crm360-occ-wa-open');
@@ -7288,7 +7305,7 @@ function postponePrefillCheck(modal,fresh){
 }
 try{window.jQuery?.(document).on('show.bs.modal.sphubsPostpone shown.bs.modal.sphubsPostpone','#crm360-modal-postpone',function(e){if(e.target===this)try{postponePrefillCheck(this,e.type==='show');}catch(err){fault('crm','reagendar','conferir_data','operacional',err);}});}catch(e){fault('crm','reagendar','observar_janela','operacional',e);}
 try{window.jQuery?.(document).on('hidden.bs.modal.sphubsPostpone','#crm360-modal-postpone',()=>{postponeFix.until=Date.now()+15000;clearTimeout(postponeFix.timer);postponeFix.timer=setTimeout(postponeFixRun,200);});}catch(e){fault('crm','reagendar','observar_fechamento','operacional',e);}
-observeCRM();setInterval(()=>{if(!document.hidden){observeCRM();panelFoldSync();}},750);
+observeCRM();setInterval(()=>{if(document.hidden)return;try{panelFoldSync();}catch(e){fault('crm','paineis','recolher','operacional',e);}try{observeCRM();}catch(e){fault('crm','observar','card','operacional',e);}},750);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden){observeCRM();if(boardSyncLate&&boardNeedsSync())boardSyncNow();else boardSyncLate=false;if(!body.hidden&&currentTab==='day'){dayRender();}}});
 document.addEventListener('change',e=>{if(e.target?.id==='crm360-pipeline-select'){endLossWatch(resultLostWatch);resultPending=null;payClientCache.clear();setTimeout(()=>syncBoardMarks(),250);setTimeout(()=>{if(!body.hidden&&currentTab==='day'){dayRender();}},200);}});
 
