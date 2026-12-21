@@ -1,4 +1,6 @@
 // Central e Kanban fictícios. Os cliques são anotados em memória, sem rede.
+// 0.9.6.1: como no CRM real, String.prototype.matchAll é trocado por uma versão que não devolve iterável.
+String.prototype.matchAll=function(){return null;};
 function montarCentral(){
  const $=jQuery;
  localStorage.setItem('sphubs-silent-alerts-v058','off');

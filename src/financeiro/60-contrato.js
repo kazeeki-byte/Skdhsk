@@ -109,7 +109,7 @@ async function ctrLoad(k,onSigned){
  try{onSigned?.(cid,signed);}catch{}
  // A visualização do contrato traz os campos já preenchidos; no admin o texto pode estar com {campos}.
  let view=null;
- for(const m of html.matchAll(/href="([^"]+)"/g)){
+ for(const m of reAll(html,/href="([^"]+)"/g)){
   try{const u=new URL(m[1].replace(/&amp;/g,'&'),location.href);if(u.origin===location.origin&&new RegExp('^/contract/'+cid+'/[A-Za-z0-9]+/?$').test(u.pathname)){view=u.href;break;}}catch{}
  }
  let f={};

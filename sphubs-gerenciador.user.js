@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         SPHubs - Gerenciador de Carteira
 // @namespace    caio-sp-segmed
-// @version      0.9.6.0
+// @version      0.9.6.1
 // @description  Atendimento por card com cadência de retomadas, retomada de marcados, preservação do retorno, rascunhos e conferência financeira
 // @match        https://app.crmsphubs.com.br/admin/*
 // @run-at       document-idle
@@ -12,6 +12,7 @@
 // ==/UserScript==
 (() => {
 'use strict';
+// 0.9.6.1: Painel da cadência voltava sumido no CRM real: o CRM troca String.prototype.matchAll por uma versão quebrada e a leitura da data da Retomada (0.9.5.2) parava a faixa inteira. As buscas agora usam um laço próprio (reAll), também na leitura do contrato e das perdas.
 // 0.9.6.0: Painel da cadência reformulado: linha de etapas com nome, data e estado (clicar consulta sem mudar nada; "Voltar à etapa atual"), etapa atual no centro com horário, orientação, "Sem retorno desde o primeiro contato" e atalhos Abrir WhatsApp, Copiar mensagem e Ligar (nenhum conta como tentativa). Próxima etapa já com data e hora calculadas (e a primeira vaga livre quando o dia está lotado) e dois botões fixos: "Sem retorno · Próximo passo" grava em um clique pelo mesmo caminho conferido do Confirmar, e "Respondeu" para a cadência na hora e mostra as opções no painel (Em negociação, Pediu retorno, Fechou negócio, Já renovou, Sem interesse, Outro motivo) com Desfazer. Histórico das Retomadas recolhível e menu ⋯ com Reagendar, Pular e Voltar etapa, Reiniciar, Sair, modo compacto e Configurar. F só põe o foco no botão principal.
 // 0.9.6.0 (também): WhatsApp do card volta a recolher depois de assumir ou registrar. O CRM ganhou um segundo botão Atender pelo WhatsApp (escondido) e o Gerenciador deixava o painel parado em "Preparando atendimento…". Agora usa o botão visível do cabeçalho. Nada novo é gravado.
 // 0.9.5.2: Faixa da cadência sem labirinto: sempre aberta (sem Antecipar), com as fases numeradas e datadas, "Sem retorno desde a tentativa 1 (data)", o que fazer agora e os botões principais à vista: "✓ Tentativa N feita, sem retorno → próxima em [data]", Respondeu, Adiar… e Sair. A data escolhida não volta para a sugerida quando a faixa se redesenha. O aviso "Sem horário disponível" agora diz o motivo (data antes de amanhã, inválida ou dia lotado). A data da nota Retomada lida do histórico do CRM ignora o "Próximo passo" e usa a data do registro.
@@ -114,7 +115,7 @@
 // 0.6.8: leitura de agenda tolerante a transições do Kanban; observador de avisos só durante execuções;
 // rastreio nativo completo (rede, histórico após reabertura, atributos do card). Gravações e provas inalteradas.
 // 0.9.1.0: configuração central. Versão e identidade do usuário num lugar só; as conferências de identidade continuam onde estavam.
-const VERSION='0.9.6.0';
+const VERSION='0.9.6.1';
 const ME_ID='137',ME_NAME='Caio Nunes Amelotti';
 // 0.9.1.0: registro central de falhas. Guarda só o que ajuda a diagnosticar: quando, versão, módulo, operação, etapa,
 // categoria (critica | operacional | visual), um código técnico, se a operação pode ser recuperada e quantas vezes repetiu.
@@ -184,6 +185,8 @@ function parseOwner(text){
 }
 function advancedStage(text){return /^(quente|ag\.?\s*ass\.?\s*\/\s*pag\.?|aguardando (assinatura|pagamento))$/i.test(fold(text));}
 function summarizeHistory(texts){const counts={notes:0,scheduled:0,other:0};for(const t of texts){const first=fold(String(t||'').split(/\r?\n/).find(x=>norm(x))||'');if(first.startsWith('nota registrada'))counts.notes++;else if(first.startsWith('atividade agendada:'))counts.scheduled++;else counts.other++;}return counts;}
+// 0.9.6.1: o CRM troca String.prototype.matchAll por uma versão que não funciona; todas as buscas repetidas usam este laço com exec.
+function reAll(text,re){const out=[],g=new RegExp(re.source,re.flags.includes('g')?re.flags:re.flags+'g');let m;while((m=g.exec(String(text??'')))!==null){out.push(m);if(m[0]==='')g.lastIndex++;}return out;}
 function dateKey(d){return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;}
 function planSlots(count,start,first,cap,interval,now=new Date(),skip=[]){
  if(!validInt(count,1,2000)||!validInt(cap,1,100)||!validInt(interval,1,120)||!/^\d{4}-\d{2}-\d{2}$/.test(start)||!/^\d{2}:\d{2}$/.test(first))throw Error('Configuração de distribuição inválida.');
@@ -2611,7 +2614,7 @@ async function ctrLoad(k,onSigned){
  try{onSigned?.(cid,signed);}catch{}
  // A visualização do contrato traz os campos já preenchidos; no admin o texto pode estar com {campos}.
  let view=null;
- for(const m of html.matchAll(/href="([^"]+)"/g)){
+ for(const m of reAll(html,/href="([^"]+)"/g)){
   try{const u=new URL(m[1].replace(/&amp;/g,'&'),location.href);if(u.origin===location.origin&&new RegExp('^/contract/'+cid+'/[A-Za-z0-9]+/?$').test(u.pathname)){view=u.href;break;}}catch{}
  }
  let f={};
@@ -5014,7 +5017,7 @@ function cadDefer(p,k,date){const s=cadGet(p,k);if(!s||s.st!=='ativa')return fal
 // "Próximo passo" e "Previsto para" são do compromisso seguinte e não contam (antes viravam a data da tentativa).
 function cadHistDay(text){
  const t=String(text||'').replace(/(?:Próximo passo|Previsto para)\s*:?\s*\d{2}\/\d{2}\/\d{4}(?:\s+(?:às\s+)?\d{2}:\d{2}(?::\d{2})?)?/gi,' ');
- const stamps=[...t.matchAll(/(\d{2})\/(\d{2})\/(\d{4})\s+(?:às\s+)?\d{2}:\d{2}/g)].map(m=>m[3]+'-'+m[2]+'-'+m[1]).filter(validDay);
+ const stamps=reAll(t,/(\d{2})\/(\d{2})\/(\d{4})\s+(?:às\s+)?\d{2}:\d{2}/g).map(m=>m[3]+'-'+m[2]+'-'+m[1]).filter(validDay);
  if(stamps.length)return stamps.at(-1);
  const f=/tentativa \d{1,2} feita em (\d{2})\/(\d{2})(?:\/(\d{4}))?/i.exec(t);
  if(f){const today=followDate(0);let d=(f[3]||today.slice(0,4))+'-'+f[2]+'-'+f[1];if(!f[3]&&d>today)d=(+today.slice(0,4)-1)+'-'+f[2]+'-'+f[1];if(validDay(d))return d;}
@@ -6803,7 +6806,7 @@ function lossListIds(html){
   let k='';
   for(const a of tr.querySelectorAll('[data-opportunity-id],[data-id],a[href]')){
    k=a.getAttribute('data-opportunity-id')||'';
-   if(!k){const h=a.getAttribute('href')||'';try{const u=new URL(h,location.origin);k=u.searchParams.get('opportunity_id')||'';if(!k){const m=[...u.pathname.matchAll(/\/(\d+)(?=\/|$)/g)].map(x=>x[1]).filter(x=>x!=='360');k=m.at(-1)||'';}}catch{}}
+   if(!k){const h=a.getAttribute('href')||'';try{const u=new URL(h,location.origin);k=u.searchParams.get('opportunity_id')||'';if(!k){const m=reAll(u.pathname,/\/(\d+)(?=\/|$)/g).map(x=>x[1]).filter(x=>x!=='360');k=m.at(-1)||'';}}catch{}}
    if(!k)k=a.getAttribute('data-id')||'';
    if(/^\d+$/.test(k))break;k='';
   }
