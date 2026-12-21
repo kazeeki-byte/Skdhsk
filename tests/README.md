@@ -1,3 +1,13 @@
+# SPHubs 0.9.5.2 · Cadência sem labirinto
+
+A faixa da cadência no card fica sempre aberta, sem o botão Antecipar:
+- as fases aparecem numeradas e com data (✓ feitas, a atual com o canal, ⚑ perdido);
+- uma linha diz há quanto tempo está sem retorno ("Sem retorno desde a tentativa 1 (18/12) · 1 tentativa feita");
+- o que fazer agora fica num quadro só;
+- os botões principais ficam à vista: **✓ Tentativa N feita, sem retorno → próxima em [data]**, **Respondeu**, Adiar… e Sair da cadência.
+
+A data escolhida para a próxima tentativa não volta mais para a sugerida quando a faixa se redesenha. O aviso "Sem horário disponível" passou a dizer o motivo (data antes de amanhã, data inválida ou dia lotado pelo limite diário). A data da nota "Retomada" lida do histórico do CRM agora é a do registro da nota, não a do "Próximo passo".
+
 # SPHubs 0.9.5.0 · Desempenho e funil
 
 Nova área em **Mais ▾ → Desempenho**, com filtros de período (hoje até mês anterior, ou personalizado) e de funil:

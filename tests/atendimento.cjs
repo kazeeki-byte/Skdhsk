@@ -1505,9 +1505,11 @@ await chip.getByText(/2 seus · 1 fora da cadência/).waitFor();
   assert.match(note,/Próxima: tentativa 3\/6 · WhatsApp · Obrigação legal\.$/);
   assert.equal(date,next);assert.equal(cad.n,2);assert.equal(cad.next,date);assert.equal(cad.st,'ativa');
   await p.locator('.sr-cad').filter({hasText:' 3/6'}).waitFor();
-  assert.match(await p.innerText('.sr-cad'),/Próxima fase agendada: tentativa 3 em/);
-  assert.equal(await p.locator('.sr-cad input[aria-label="Data da próxima tentativa"]').count(),0);
-  await p.click('.sr-cad-toggle');assert.equal(await p.locator('.sr-cad input[aria-label="Data da próxima tentativa"]').count(),1);
+  // 0.9.5.2: faixa sempre aberta: próxima fase, tempo sem retorno e o botão da próxima tentativa à vista, sem Antecipar.
+  assert.match(await p.innerText('.sr-cad'),/Sem retorno desde a tentativa 1 [\s\S]*2 tentativas feitas[\s\S]*Próxima: tentativa 3 · Obrigação legal[\s\S]*agendada para/);
+  assert.equal(await p.locator('.sr-cad .sr-cad-toggle').count(),0);
+  assert.match(await p.innerText('.sr-cad .sr-cad-go'),/Tentativa 3 feita, sem retorno → próxima em/);
+  assert.equal(await p.locator('.sr-cad input[aria-label="Data da próxima tentativa"]').count(),1);
   // 0.9.3.0: início da cadência (informado) e a tentativa 2 (confirmada pelo CRM) no histórico comercial, sem tentativa avulsa repetida.
   const ev=await esperaEventos(p,3);
   const ini=ev.find(e=>e.eventType==='cadencia_iniciada'),tent=ev.filter(e=>e.eventType==='tentativa_realizada');
@@ -1515,6 +1517,26 @@ await chip.getByText(/2 seus · 1 fora da cadência/).waitFor();
   assert.equal(tent.length,1);assert.deepEqual([tent[0].attemptNumber,tent[0].confirmationStatus,tent[0].cadenceType],[2,'confirmado_crm','novo']);
   assert.ok(ev.some(e=>e.eventType==='compromisso_programado'));
  });
+ // 0.9.5.2: data de hoje na próxima tentativa explica o motivo; a data escolhida não volta para a sugerida quando a faixa se redesenha.
+ await test('Cadência explica data antes de amanhã e mantém a data escolhida',async p=>{
+  await p.evaluate(()=>window.futuro(1));
+  await p.locator('.sr-wait').waitFor();
+  await p.click('.sr-cad-toggle');
+  await p.selectOption('.sr-cad select[aria-label="Última tentativa feita"]','1');
+  await p.click('.sr-cad .sr-cad-local');await status(p,'Incluído na cadência');
+  const [hoje,longe]=await p.evaluate(()=>{const k=n=>{const d=new Date();d.setDate(d.getDate()+n);while([0,6].includes(d.getDay()))d.setDate(d.getDate()+1);return d.toLocaleDateString('sv-SE');};const h=new Date();while([0,6].includes(h.getDay()))h.setDate(h.getDate()-1);return [h.toLocaleDateString('sv-SE'),k(8)];});
+  const dt='.sr-cad input[aria-label="Data da próxima tentativa"]';
+  if(hoje===await p.evaluate(()=>new Date().toLocaleDateString('sv-SE'))){
+   await p.fill(dt,hoje);await p.click('.sr-cad .sr-cad-go');
+   assert.match(await p.innerText('.sr-preview'),/A data precisa ser a partir de amanhã/);
+   assert.doesNotMatch(await p.innerText('.sr-preview'),/Sem horário disponível/);
+   await p.click('.sr-cancel');
+  }
+  await p.fill(dt,longe);await p.locator(dt).dispatchEvent('change');await p.click('.sr-cad .sr-cad-go');
+  assert.match(await p.innerText('.sr-preview'),/Próxima tentativa em /);
+  assert.equal(await p.inputValue(dt),longe);
+  await p.click('.sr-cancel');assert.equal(await p.inputValue(dt),longe);await noWrite(p);
+ },'2');
  await test('Incluir na cadência usa a data do último compromisso e só move o prazo após a prévia',async p=>{
   const [ontem,hoje]=await p.evaluate(()=>{const k=n=>{const d=new Date();d.setDate(d.getDate()-n);return d.toLocaleDateString('sv-SE');};
    window.futuro(5);window.crm360CenterState.bootstrap.next_activity={id:'122',created_at:k(1)+' 10:00:00'};return [k(1),k(0)];});
@@ -1533,7 +1555,7 @@ await chip.getByText(/2 seus · 1 fora da cadência/).waitFor();
   await p.click('.sr-cancel');
   assert.deepEqual(await p.evaluate(()=>[gravados,localStorage['sphubs-cadencia-v085']||null]),[[],null]);
   await p.click('.sr-cad .sr-cad-local');await status(p,'Incluído na cadência');
-  assert.match(await p.innerText('.sr-cad'),/Próxima fase agendada: tentativa 2 em[\s\S]*o compromisso no CRM está em/);
+  assert.match(await p.innerText('.sr-cad'),/Próxima: tentativa 2 · [\s\S]*o compromisso no CRM está em/);
   await p.click('.sr-cad-move');assert.match(await p.innerText('.sr-preview'),/Muda o compromisso pendente de [\s\S]*A tentativa da cadência passa para essa data/);
   await p.click('.sr-cancel');await noWrite(p);
  });

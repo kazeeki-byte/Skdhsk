@@ -706,7 +706,11 @@ function buildPreview(ctx,kind,date,swap){
  const hasFuture=liveState(r)==='ok',keep=hasFuture&&!swap&&!['retomar','cadencia','cad_adiar','cad_incluir'].includes(kind);
  const slot=currentSlot(d),requested=date||quickDay(days);
  const choice=keep?{date:slot.slice(0,10),time:slot.slice(11)}:quickSlot(ctx,requested,kind==='retomar');
- if(!choice)return {p,id:r.id,kind,ok:false,text:'Sem horário disponível no prazo escolhido. Revise o limite diário ou escolha outra data.'};
+ if(!choice){
+  // 0.9.5.2: diz o motivo em vez de um aviso genérico (data antes de amanhã, inválida ou dia lotado pelo limite diário).
+  const why=!validDay(requested)?'Data inválida. Escolha a data de novo.':requested<followDate(1)?'A data precisa ser a partir de amanhã ('+dm(followDate(1))+'). Escolha outra data.':kind==='retomar'?'Sem horário livre em '+dm(requested)+' (limite diário do Lote atingido ou horários das 09:00 às 17:45 ocupados). Escolha outra data.':'Sem horário disponível a partir de '+dm(requested)+'. Revise o limite diário ou escolha outra data.';
+  return {p,id:r.id,kind,ok:false,text:why};
+ }
  const {date:dt,time}=choice;
  const note=cad?.note||preset?.note||(kind==='retomar'?resultResumeNote(dt):RESULT_WAIT_NOTE);
  let plan;try{plan=followPlan(d,r,dt,time,note,true,channel,keep);}catch{return {p,id:r.id,kind,ok:false,text:'Aguardando controles do CRM.'};}
