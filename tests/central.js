@@ -153,6 +153,7 @@ function montarCentral(){
    </form>
    <div id="crm360-occ-next-wrap">Sem próxima atividade</div><ol></ol></div>`+(window.paineisNovos?`
    <button type="button" class="crm360-zpro-header-wa-btn" data-crm360-zpro-attend>Atender pelo WhatsApp</button>
+   <button type="button" class="crm360-center-action-btn crm360-action-btn" data-crm360-zpro-attend style="display:none">Atender pelo WhatsApp</button>
    <div id="crm360-occ-workspace" class="crm360-occ-workspace${window.waQuebrado?'':' is-wa-open'}">
     <aside id="crm360-occ-col-wa">${window.waQuebrado?'<div id="crm360-occ-wa-placeholder">WhatsApp · Preparando atendimento…</div>':waRoot}</aside>
     <aside id="crm360-occ-col-assist"><button type="button" class="crm360-occ-assist-toggle" id="crm360-occ-assist-toggle" aria-expanded="true">‹</button></aside>

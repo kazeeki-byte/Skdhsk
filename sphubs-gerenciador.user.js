@@ -13,6 +13,7 @@
 (() => {
 'use strict';
 // 0.9.6.0: Painel da cadência reformulado: linha de etapas com nome, data e estado (clicar consulta sem mudar nada; "Voltar à etapa atual"), etapa atual no centro com horário, orientação, "Sem retorno desde o primeiro contato" e atalhos Abrir WhatsApp, Copiar mensagem e Ligar (nenhum conta como tentativa). Próxima etapa já com data e hora calculadas (e a primeira vaga livre quando o dia está lotado) e dois botões fixos: "Sem retorno · Próximo passo" grava em um clique pelo mesmo caminho conferido do Confirmar, e "Respondeu" para a cadência na hora e mostra as opções no painel (Em negociação, Pediu retorno, Fechou negócio, Já renovou, Sem interesse, Outro motivo) com Desfazer. Histórico das Retomadas recolhível e menu ⋯ com Reagendar, Pular e Voltar etapa, Reiniciar, Sair, modo compacto e Configurar. F só põe o foco no botão principal.
+// 0.9.6.0 (também): WhatsApp do card volta a recolher depois de assumir ou registrar. O CRM ganhou um segundo botão Atender pelo WhatsApp (escondido) e o Gerenciador deixava o painel parado em "Preparando atendimento…". Agora usa o botão visível do cabeçalho. Nada novo é gravado.
 // 0.9.5.2: Faixa da cadência sem labirinto: sempre aberta (sem Antecipar), com as fases numeradas e datadas, "Sem retorno desde a tentativa 1 (data)", o que fazer agora e os botões principais à vista: "✓ Tentativa N feita, sem retorno → próxima em [data]", Respondeu, Adiar… e Sair. A data escolhida não volta para a sugerida quando a faixa se redesenha. O aviso "Sem horário disponível" agora diz o motivo (data antes de amanhã, inválida ou dia lotado). A data da nota Retomada lida do histórico do CRM ignora o "Próximo passo" e usa a data do registro.
 // 0.9.5.1: Reagendar meus atrasados fora da cadência. Meus vencidos (Lote → Reagendar lote) separa os cards com cadência ativa: eles aparecem sinalizados "em cadência" e não entram na marcação automática nem em Marcar todos (ainda dá para marcar à mão). O filtro padrão passa a ser Meus fora da cadência e o destaque no Kanban esmaece os em cadência. No Meu dia, o contador de vencidos mostra quantos estão fora da cadência e abre direto a lista pronta para o lote, e a seção Compromissos vencidos ganha o botão Reagendar meus atrasados fora da cadência. Nenhuma regra de gravação mudou.
 // 0.9.5.0: Desempenho e funil (Mais ▾ → Desempenho): produtividade, funil dos cards trabalhados com taxas (conta à mostra), funil por etapas do CRM com tempo na etapa, ganhos e perdas do período com tempos e etapa antes da perda, filtros de período e funil, e a lista de cards por trás de cada número. As etapas vêm do histórico do próprio CRM (Alterações do sistema), lido só leitura e relido só para cards que mudaram; também traz os ganhos antigos e a etapa antes da perda das perdas importadas. Inclui a 0.9.4.1.
@@ -4765,6 +4766,8 @@ async function resultConfirm(ctx,prev){
     resultMsg={p,id:r.id,kind:ok&&cadOk?'ok':'error',text:ok?(prev.kind==='cad_incluir'?'Incluído na cadência. '+(fresh.plan?.oldTask?'Compromisso anterior concluído e novo criado para ':'Compromisso criado para '):'Tentativa adiada. Compromisso criado para ')+dm(fresh.date)+' e conferido.'+(cadOk?'':' A cadência local não foi atualizada; confira o card.'):(followFeedback?.id===r.id?followFeedback.text:'Registro não confirmado. Confira o card antes de repetir.')};
     return ok===true;
    }
+   // 0.9.6.0: na cadência, a confirmação diz a tentativa e o próximo contato (só depois de conferido no CRM).
+   if(ok===true&&prev.kind==='cadencia'&&fresh.cad){resultMsg={p,id:r.id,kind:'ok',text:'✓ Tentativa '+fresh.cad.n+' registrada sem retorno. Próximo contato agendado para '+dm(fresh.date)+' às '+fresh.time+' (conferido no CRM).'+cadAutoAnswer(p,r.id,prev.kind)};return true;}
    resultMsg={p,id:r.id,kind:ok?'ok':'error',text:ok?RESULT_LABEL[prev.kind]+' registrado e conferido.'+(fresh.keep?' Retorno mantido em ':' Retorno em ')+dm(fresh.date)+'.'+(ok===true?cadAutoAnswer(p,r.id,prev.kind):''):(followFeedback?.id===r.id?followFeedback.text:'Registro não confirmado. Confira o card antes de repetir.')};
    return ok===true;
   }
@@ -5309,8 +5312,8 @@ function cadSync(ctx,h){
   if(none||state.kind==='next'&&slot&&slot.slice(0,10)!==s.next){const w=el('div',undefined,main,'sr-cad-warn');el('span',none?'O card está sem compromisso no CRM.':'O compromisso no CRM está em '+dm(slot.slice(0,10))+' '+slot.slice(11)+'.',w);const mv=mk('Agendar para '+dm(s.next),'sr-cad-move',w);mv.title='Abre a prévia. Muda o prazo do compromisso pendente (ou cria um, se o card estiver sem) para a data da tentativa.';mv.onclick=()=>ask('cad_adiar',s.next);}
   // Canais: só abrem o WhatsApp do CRM, a mensagem pronta ou o discador. Nada disso conta como tentativa feita.
   const tools=el('div',undefined,main,'sr-cad-tools');
-  const wa=one('[data-crm360-zpro-attend]',d);
-  if(wa){const b=mk('','sr-cad-chan',tools);b.append(cadIcon('chat'),'Abrir WhatsApp');b.title='Abre o atendimento do WhatsApp do próprio CRM. Não registra envio.';b.disabled=false;b.onclick=()=>{wa.click();cadToast(key,'WhatsApp aberto. Envio não registrado: use Sem retorno ou Respondeu depois.');redraw();};}
+  const wa=panelFoldAttend(d);
+  if(wa){const b=mk('','sr-cad-chan',tools);b.append(cadIcon('chat'),'Abrir WhatsApp');b.title='Abre o atendimento do WhatsApp do próprio CRM. Não registra envio.';b.disabled=false;b.onclick=()=>{panelFold.userWa=true;wa.click();cadToast(key,'WhatsApp aberto. Envio não registrado: use Sem retorno ou Respondeu depois.');redraw();};}
   const tpl=h.querySelector('.sr-templates');
   if(tpl){const b=mk('','sr-cad-chan',tools);b.append(cadIcon('copy'),'Copiar mensagem');b.title='Abre os modelos de mensagem já no modelo da cadência. Você confere e copia.';b.disabled=false;b.onclick=()=>{cadOpenTemplate(h,p);};}
   const tel=cadPhone(d);
@@ -7217,6 +7220,10 @@ for(const b of [tabs.desemp,areas.desemp])b.addEventListener('click',()=>{dsRend
 const panelFold={card:'',ws:null,until:0,userWa:false,userAssist:false,waClicks:0,iaClicks:0,resets:0,waAt:0,iaAt:0};let panelFoldFrame=0;
 function panelFoldCard(d){const ids=drawerIdentity(d);if(ids.length===1)return ids[0];try{return id(new URL(location.href).searchParams.get('opportunity_id'))||'';}catch{return '';}}
 function panelFoldArm(){panelFold.until=Date.now()+12000;panelFold.userWa=false;panelFold.userAssist=false;panelFold.waClicks=0;panelFold.iaClicks=0;panelFold.resets=0;panelFold.stuckSince=0;}
+// 0.9.6.0: o CRM passou a ter dois botões Atender pelo WhatsApp no card (o do cabeçalho e outro escondido na barra de ações).
+// Com dois, o Gerenciador não achava "o" botão e o WhatsApp ficava em "Preparando atendimento…". Agora usa o do cabeçalho
+// visível ou, sem ele, o único visível e habilitado.
+function panelFoldAttend(d){const v=all('[data-crm360-zpro-attend]',d).filter(x=>!x.disabled&&visible(x));return v.find(x=>x.matches('.crm360-zpro-header-wa-btn'))||(v.length===1?v[0]:null);}
 function panelFoldSync(){
  const d=drawer();if(!d){panelFold.card='';panelFold.ws=null;return;}
  const k=panelFoldCard(d);if(!k)return;
@@ -7231,7 +7238,7 @@ function panelFoldSync(){
   // Travado: coluna aberta sem o painel, ou o aviso "Preparando atendimento…" sem painel e sem a coluna recolhida.
   const stuck=!open&&(colOpen||!ws.classList.contains('is-wa-collapsed')&&!!one('#crm360-occ-wa-placeholder',ws));
   if(!stuck)panelFold.stuckSince=0;else if(!panelFold.stuckSince)panelFold.stuckSince=Date.now();
-  else if(Date.now()-panelFold.stuckSince>=1200&&panelFold.resets<2){const at=one('[data-crm360-zpro-attend]',d);if(at&&!at.disabled){panelFold.resets++;panelFold.waClicks++;panelFold.waAt=Date.now();panelFold.stuckSince=0;at.click();}}
+  else if(Date.now()-panelFold.stuckSince>=1200&&panelFold.resets<2){const at=panelFoldAttend(d);if(at){panelFold.resets++;panelFold.waClicks++;panelFold.waAt=Date.now();panelFold.stuckSince=0;at.click();}}
  }
  if(!panelFold.userAssist&&panelFold.iaClicks<4){const t=one('#crm360-occ-assist-toggle',d);if(t&&!t.disabled&&Date.now()-panelFold.iaAt>=350&&(t.getAttribute('aria-expanded')!=='false'||!ws.classList.contains('is-assist-collapsed'))){panelFold.iaClicks++;panelFold.iaAt=Date.now();t.click();}}
 }

@@ -396,8 +396,8 @@ function cadSync(ctx,h){
   if(none||state.kind==='next'&&slot&&slot.slice(0,10)!==s.next){const w=el('div',undefined,main,'sr-cad-warn');el('span',none?'O card está sem compromisso no CRM.':'O compromisso no CRM está em '+dm(slot.slice(0,10))+' '+slot.slice(11)+'.',w);const mv=mk('Agendar para '+dm(s.next),'sr-cad-move',w);mv.title='Abre a prévia. Muda o prazo do compromisso pendente (ou cria um, se o card estiver sem) para a data da tentativa.';mv.onclick=()=>ask('cad_adiar',s.next);}
   // Canais: só abrem o WhatsApp do CRM, a mensagem pronta ou o discador. Nada disso conta como tentativa feita.
   const tools=el('div',undefined,main,'sr-cad-tools');
-  const wa=one('[data-crm360-zpro-attend]',d);
-  if(wa){const b=mk('','sr-cad-chan',tools);b.append(cadIcon('chat'),'Abrir WhatsApp');b.title='Abre o atendimento do WhatsApp do próprio CRM. Não registra envio.';b.disabled=false;b.onclick=()=>{wa.click();cadToast(key,'WhatsApp aberto. Envio não registrado: use Sem retorno ou Respondeu depois.');redraw();};}
+  const wa=panelFoldAttend(d);
+  if(wa){const b=mk('','sr-cad-chan',tools);b.append(cadIcon('chat'),'Abrir WhatsApp');b.title='Abre o atendimento do WhatsApp do próprio CRM. Não registra envio.';b.disabled=false;b.onclick=()=>{panelFold.userWa=true;wa.click();cadToast(key,'WhatsApp aberto. Envio não registrado: use Sem retorno ou Respondeu depois.');redraw();};}
   const tpl=h.querySelector('.sr-templates');
   if(tpl){const b=mk('','sr-cad-chan',tools);b.append(cadIcon('copy'),'Copiar mensagem');b.title='Abre os modelos de mensagem já no modelo da cadência. Você confere e copia.';b.disabled=false;b.onclick=()=>{cadOpenTemplate(h,p);};}
   const tel=cadPhone(d);
