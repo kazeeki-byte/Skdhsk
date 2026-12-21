@@ -105,9 +105,17 @@ const traffic=(()=>{
   return {...stats,deniedRecent:deniedLog.slice(),reload:expired()?get('reload-status')||419:0,state:expired()?'Recarregue a página':paused()?'Instabilidade':holds.length||scopes.some(s=>slow(s))?'Atenção':'Normal',
    waitSeconds:Math.max(0,...holds.map(h=>h.waitSeconds)),holds,recentErrors};
  }
+ // 0.9.6.2: leituras de fundo (escopo Leitura: Desempenho, Perdas, Renovações) dão a vez às leituras do card aberto
+ // (contrato, compromissos, conferências) desta aba. A fila única e o intervalo entre consultas continuam valendo para todas.
+ let front=0;
  async function read(fn,scope){
   guard(scope);
   if(!navigator.locks?.request)throw Error('Trava de leitura indisponível.');
+  if(scope==='batch'){for(let n=0;front>0&&n<600;n++)await new Promise(r=>setTimeout(r,50));guard(scope);return locked(fn,scope);}
+  front++;
+  try{return await locked(fn,scope);}finally{front--;}
+ }
+ function locked(fn,scope){
   return navigator.locks.request('sphubs-reads-826',async()=>{
    guard(scope);
    while(true){

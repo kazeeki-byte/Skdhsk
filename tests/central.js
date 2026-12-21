@@ -156,10 +156,12 @@ function montarCentral(){
    <div id="crm360-occ-next-wrap">Sem próxima atividade</div><ol></ol></div>`+(window.paineisNovos?`
    <button type="button" class="crm360-zpro-header-wa-btn" data-crm360-zpro-attend>Atender pelo WhatsApp</button>
    <button type="button" class="crm360-center-action-btn crm360-action-btn" data-crm360-zpro-attend style="display:none">Atender pelo WhatsApp</button>
-   <div id="crm360-occ-workspace" class="crm360-occ-workspace${window.waQuebrado?'':' is-wa-open'}">
-    <aside id="crm360-occ-col-wa">${window.waQuebrado?'<div id="crm360-occ-wa-placeholder">WhatsApp · Preparando atendimento…</div>':waRoot}</aside>
-    <aside id="crm360-occ-col-assist"><button type="button" class="crm360-occ-assist-toggle" id="crm360-occ-assist-toggle" aria-expanded="true">‹</button></aside>
+   <div id="crm360-occ-workspace" class="crm360-occ-workspace${window.waQuebrado||window.paineisAtraso?'':' is-wa-open'}">
+    <aside id="crm360-occ-col-wa">${window.paineisAtraso?'':window.waQuebrado?'<div id="crm360-occ-wa-placeholder">WhatsApp · Preparando atendimento…</div>':waRoot}</aside>
+    <aside id="crm360-occ-col-assist">${window.paineisAtraso?'':'<button type="button" class="crm360-occ-assist-toggle" id="crm360-occ-assist-toggle" aria-expanded="true">‹</button>'}</aside>
    </div>`:''));
+   // 0.9.6.2: CRM lento (leitura longa em andamento): os painéis só chegam depois de paineisAtraso ms.
+   if(window.paineisNovos&&window.paineisAtraso)setTimeout(()=>{if(state.oppId!==id)return;$('#crm360-occ-col-wa').html(waRoot);$('#crm360-occ-col-assist').html('<button type="button" class="crm360-occ-assist-toggle" id="crm360-occ-assist-toggle" aria-expanded="true">‹</button>');$('#crm360-occ-workspace').addClass('is-wa-open');},window.paineisAtraso);
    // 0.8.13.0: painéis novos do CRM (WhatsApp lateral e Assistente Comercial). O WhatsApp reabre sozinho ao "conectar".
    if(window.paineisNovos&&window.waReabre)setTimeout(()=>{if(state.oppId===id)abrirWa();},window.waReabre);
   $('.crm360-occ-close').on('click',()=>{overlay.hide();drawer.empty();state.open=false;state.oppId='';});

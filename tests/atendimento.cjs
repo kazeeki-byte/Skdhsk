@@ -2008,6 +2008,13 @@ await chip.getByText(/2 seus · 1 fora da cadência/).waitFor();
   assert.deepEqual(await paineis(p),{wa:true,ia:'true',cliques:['wa-recolher','ia-recolher','wa-abrir','ia-abrir']});
   await noWrite(p);
  },'1',undefined,()=>{window.paineisNovos=true;});
+ // 0.9.6.2: com uma leitura longa em andamento o CRM monta os painéis tarde (depois dos 12 s de antes). Eles ainda são recolhidos.
+ await test('Painéis que chegam tarde (CRM lento) também são recolhidos',async p=>{
+  await p.waitForFunction(()=>!!document.querySelector('#crm360-zpro-att-root'),null,{timeout:20000});
+  await p.waitForFunction(()=>!document.querySelector('#crm360-zpro-att-root.is-open')&&document.querySelector('#crm360-occ-assist-toggle[aria-expanded=false]'),null,{timeout:4000});
+  assert.deepEqual(await paineis(p),{wa:false,ia:'false',cliques:['wa-recolher','ia-recolher']});
+  await noWrite(p);
+ },'1',undefined,()=>{window.paineisNovos=true;window.paineisAtraso=14000;});
  await test('Depois de registrar, o card redesenhado volta recolhido mesmo com o WhatsApp travado',async p=>{
   const recolhido=()=>p.waitForFunction(()=>{const ws=document.querySelector('#crm360-occ-workspace');return ws&&!document.querySelector('#crm360-zpro-att-root.is-open')&&!ws.classList.contains('is-wa-open')&&ws.classList.contains('is-assist-collapsed')&&document.querySelector('#crm360-occ-assist-toggle[aria-expanded=false]');},null,{timeout:4000});
   await recolhido();

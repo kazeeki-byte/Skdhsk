@@ -10,7 +10,7 @@
 // Entre dois cliques no mesmo painel espera 350 ms, para a seta do Assistente (que alterna) não reabrir antes de o CRM atualizar.
 const panelFold={card:'',ws:null,until:0,userWa:false,userAssist:false,waClicks:0,iaClicks:0,resets:0,waAt:0,iaAt:0};let panelFoldFrame=0;
 function panelFoldCard(d){const ids=drawerIdentity(d);if(ids.length===1)return ids[0];try{return id(new URL(location.href).searchParams.get('opportunity_id'))||'';}catch{return '';}}
-function panelFoldArm(){panelFold.until=Date.now()+12000;panelFold.userWa=false;panelFold.userAssist=false;panelFold.waClicks=0;panelFold.iaClicks=0;panelFold.resets=0;panelFold.stuckSince=0;}
+function panelFoldArm(){panelFold.until=Date.now()+12000;panelFold.since=Date.now();panelFold.waEl=null;panelFold.iaEl=null;panelFold.userWa=false;panelFold.userAssist=false;panelFold.waClicks=0;panelFold.iaClicks=0;panelFold.resets=0;panelFold.stuckSince=0;}
 // 0.9.6.0: o CRM passou a ter dois botões Atender pelo WhatsApp no card (o do cabeçalho e outro escondido na barra de ações).
 // Com dois, o Gerenciador não achava "o" botão e o WhatsApp ficava em "Preparando atendimento…". Agora usa o do cabeçalho
 // visível ou, sem ele, o único visível e habilitado.
@@ -20,7 +20,13 @@ function panelFoldSync(){
  const k=panelFoldCard(d);if(!k)return;
  const ws=one('#crm360-occ-workspace',d);
  if(k!==panelFold.card||ws!==panelFold.ws){panelFold.card=k;panelFold.ws=ws;panelFoldArm();}
- if(Date.now()>panelFold.until||!ws)return;
+ // 0.9.6.2: com uma leitura longa em andamento (Desempenho, Perdas, Renovações) o CRM demora a montar os painéis do card e
+ // eles chegavam depois dos 12 s. Agora o prazo conta a partir de quando cada painel aparece (ou é trocado pelo CRM) e,
+ // enquanto o card ainda carrega, a vigia continua por até 60 s desde a abertura.
+ const waEl=one('#crm360-zpro-att-root',d)||one('#crm360-occ-wa-placeholder',d),iaEl=one('#crm360-occ-assist-toggle',d),now=Date.now();
+ if(ws&&(waEl&&waEl!==panelFold.waEl||iaEl&&iaEl!==panelFold.iaEl)){if(waEl)panelFold.waEl=waEl;if(iaEl)panelFold.iaEl=iaEl;panelFold.until=Math.max(panelFold.until,now+12000);}
+ if(now>panelFold.until&&now-panelFold.since<60000&&(!ws||!waEl||!iaEl||busyInside(d)))panelFold.until=now+1500;
+ if(now>panelFold.until||!ws)return;
  if(!panelFold.userWa&&panelFold.waClicks<8){
   const root=one('#crm360-zpro-att-root',d),open=!!root&&root.classList.contains('is-open');
   const colOpen=ws.classList.contains('is-wa-open')||!!ws.closest('.crm360-occ-wa-open');
@@ -76,7 +82,7 @@ function postponePrefillCheck(modal,fresh){
 }
 try{window.jQuery?.(document).on('show.bs.modal.sphubsPostpone shown.bs.modal.sphubsPostpone','#crm360-modal-postpone',function(e){if(e.target===this)try{postponePrefillCheck(this,e.type==='show');}catch(err){fault('crm','reagendar','conferir_data','operacional',err);}});}catch(e){fault('crm','reagendar','observar_janela','operacional',e);}
 try{window.jQuery?.(document).on('hidden.bs.modal.sphubsPostpone','#crm360-modal-postpone',()=>{postponeFix.until=Date.now()+15000;clearTimeout(postponeFix.timer);postponeFix.timer=setTimeout(postponeFixRun,200);});}catch(e){fault('crm','reagendar','observar_fechamento','operacional',e);}
-observeCRM();setInterval(()=>{if(!document.hidden){observeCRM();panelFoldSync();}},750);
+observeCRM();setInterval(()=>{if(document.hidden)return;try{panelFoldSync();}catch(e){fault('crm','paineis','recolher','operacional',e);}try{observeCRM();}catch(e){fault('crm','observar','card','operacional',e);}},750);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden){observeCRM();if(boardSyncLate&&boardNeedsSync())boardSyncNow();else boardSyncLate=false;if(!body.hidden&&currentTab==='day'){dayRender();}}});
 document.addEventListener('change',e=>{if(e.target?.id==='crm360-pipeline-select'){endLossWatch(resultLostWatch);resultPending=null;payClientCache.clear();setTimeout(()=>syncBoardMarks(),250);setTimeout(()=>{if(!body.hidden&&currentTab==='day'){dayRender();}},200);}});
 
