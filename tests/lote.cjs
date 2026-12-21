@@ -5,7 +5,7 @@ const fs=require('node:fs'),path=require('node:path'),assert=require('node:asser
 const jq=fs.readFileSync(process.env.JQUERY_PATH||require.resolve('jquery/dist/jquery.min.js'),'utf8');
 const script=fs.readFileSync(path.join(__dirname,'..','sphubs-gerenciador.user.js'),'utf8');
 const day=n=>{const d=new Date(Date.now()-3*3600e3);d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10);};
-const weekend=d=>[0,6].includes(new Date(d+'T12:00:00Z').getUTCDay());
+const weekend=d=>[0,6].includes(new Date(d+'T12:00:00Z').getUTCDay())||/-(12-25|01-01)$/.test(d);
 
 function pageCode(){
  const $=jQuery;localStorage.setItem('sphubs-silent-alerts-v058','off');
@@ -87,12 +87,12 @@ const jobs=p=>p.evaluate(()=>localStorage.getItem('sphubs-rb-fila-v097'));
   finally{await p.close();}}
  const conferir=(s,cap)=>{const por={};for(const c of s.cards.values()){if(c.owner!==137)continue;const d=c.due.slice(0,10);assert.ok(d>=day(1),c.id+' ficou em '+d);assert.ok(!weekend(d));por[d]=(por[d]||0)+1;}assert.ok(Object.values(por).every(x=>x<=cap),JSON.stringify(por));};
 
- await test('25 cards de uma vez: um botão, uma confirmação, até 10 por dia',crm(26,{126:{owner:1}}),async(p,s)=>{
-  await abrirLote(p);await texto(p,'25 cards para reagendar');
+ await test('35 cards de uma vez: um botão, uma confirmação, até 10 por dia',crm(36,{136:{owner:1}}),async(p,s)=>{
+  await abrirLote(p);await texto(p,'35 cards para reagendar');
   if(process.env.PRINTS)await p.screenshot({path:process.env.PRINTS+'/1-tela-unica.png'});
-  await p.painel.getByText('Reagendar 25 cards',{exact:true}).click();
+  await p.painel.getByText('Reagendar 35 cards',{exact:true}).click();
   if(process.env.PRINTS){await p.waitForTimeout(9000);await p.screenshot({path:process.env.PRINTS+'/2-rodando.png'});}
-  await fim(p);assert.equal(p.confirms.length,1);assert.equal(s.posts.length,25);assert.equal(new Set(s.posts).size,25);assert.ok(!s.posts.includes('126'));conferir(s,10);assert.equal(await jobs(p),null);
+  await fim(p);assert.equal(p.confirms.length,1);assert.equal(s.posts.length,35);assert.equal(new Set(s.posts).size,35);assert.ok(!s.posts.includes('136'));conferir(s,10);assert.equal(await jobs(p),null);
  });
  for(const code of [419,403])await test('HTTP '+code+' ao salvar: recarrega, relê e continua sem repetir os salvos',crm(5),async(p,s)=>{
   s.onPost=(id,k)=>k===3?code:null;await abrirLote(p);await p.painel.getByText('Reagendar 5 cards',{exact:true}).click();

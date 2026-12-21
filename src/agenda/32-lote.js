@@ -16,6 +16,9 @@ rbPauseButton.onclick=()=>{
 followGlobalStop.addEventListener('click',()=>{if(rbRunning&&!rbStopRequested){rbStopRequested=true;followGlobalStop.textContent='Parando após este card…';}});
 function rbAddDays(day,n){return followDate(n,new Date(day+'T12:00:00'));}
 function rbWeekend(day){const w=new Date(day+'T12:00:00').getDay();return w===0||w===6;}
+// Feriados nacionais de data fixa: o lote pula junto com sábado e domingo. A cadência continua como estava.
+const RB_HOLIDAYS=['01-01','04-21','05-01','09-07','10-12','11-02','11-15','11-20','12-25'];
+function rbOff(day){return rbWeekend(day)||RB_HOLIDAYS.includes(day.slice(5));}
 function rbOptions(){return {date:rbUI.date.value,keepTime:rbUI.timeMode.value==='keep',time:rbUI.time.value,cap:+rbUI.cap.value||0,skipWeekend:rbUI.weekend.checked,mineOnly:!!+rbUI.cap.value&&!!rbUI.mineOnly?.checked&&rbUI.existing.checked,countExisting:rbUI.existing?.checked!==false};}
 // A cadência usa o limite diário só quando ele foi escolhido nesta página (como antes); o valor lembrado não a afeta.
 function rbCadenceCap(){return rbUI?.capTouched?+rbUI.cap.value||0:0;}
@@ -57,7 +60,7 @@ function rbPlacedInto(occ,skip=new Set()){
 }
 function rbCapacity(p,x){
  const o=rbOptions();
- if(o.skipWeekend&&rbWeekend(x.date))return false;
+ if(o.skipWeekend&&rbOff(x.date))return false;
  if(!o.cap||!o.countExisting)return true;
  const occ=rbPlacedInto(rbOccupancy(p),new Set([x.id]));
  return (occ.counts.get(x.date)||0)-(occ.byId.get(x.id)===x.date?1:0)<o.cap;
@@ -81,7 +84,7 @@ function rbAssign(plan){
   if(!validDay(o.date)||!/^\d{4}-\d{2}-\d{2}$/.test(o.date)){x.reason='Escolha a nova data.';continue;}
   if(!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)){x.reason='Escolha o horário.';continue;}
   let day=o.date;
-  while(day<=max){if(o.skipWeekend&&rbWeekend(day)){day=rbAddDays(day,1);continue;}if(o.cap&&x.include&&(counts.get(day)||0)-(occ.byId.get(x.id)===day?1:0)>=o.cap){day=rbAddDays(day,1);continue;}break;}
+  while(day<=max){if(o.skipWeekend&&rbOff(day)){day=rbAddDays(day,1);continue;}if(o.cap&&x.include&&(counts.get(day)||0)-(occ.byId.get(x.id)===day?1:0)>=o.cap){day=rbAddDays(day,1);continue;}break;}
   x.date=day;x.time=time;x.desired=day+' '+time;
   if(day>max){x.reason='Data fora do intervalo permitido. Escolha uma data mais próxima.';continue;}
   if(!followValid(day,time)){x.reason='Prazo no passado (o horário já passou hoje).';continue;}
@@ -679,7 +682,7 @@ const rbPageAt=Date.now();
 function rbRender(){
  if(!rbUI)return;const p=activePipeline();
  // Abrir a tela já conta os vencidos do Kanban carregado; não consulta o CRM.
- if(!rbRunning&&!scanning&&DEFAULTS[p]&&pid===p&&rbUI.source!=='marks'&&(overdueQueue?.p!==p||overdueQueue.today!==followDate(0)))try{dueLoad();}catch{}
+ if(!rbRunning&&!scanning&&DEFAULTS[p]&&rbUI.source!=='marks'&&(pid!==p||overdueQueue?.p!==p||overdueQueue.today!==followDate(0)))try{if(pid!==p||!rows.length)scan();dueLoad();}catch{}
  dueRender();rbRenderResults();rbRefresh();
 }
 function rbRenderResults(){
@@ -721,7 +724,7 @@ function rbRenderResults(){
  u.timeMode=field(cfg,'Horário','select',[['keep','Manter o horário de cada compromisso'],['fixed','Usar um horário fixo']]);
  u.timeRow=el('div',undefined,cfg);u.time=field(u.timeRow,'Horário fixo','time');u.time.value='09:00';
  const check=(text,on)=>{const l=el('label',undefined,cfg),c=el('input',undefined,l);c.type='checkbox';c.checked=on;l.append(document.createTextNode(' '+text));return c;};
- u.weekend=check('Pular sábado e domingo',true);
+ u.weekend=check('Pular sábado, domingo e feriados nacionais de data fixa',true);
  u.existing=check('No máximo por dia, contar o que já está agendado em cada dia',true);
  u.mineOnly=check('Contar só os cards com a tag Caio',false);
  const res=el('details',undefined,v,'section');el('summary','Último lote',res);u.result=el('div',undefined,res,'sanList');
