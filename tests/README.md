@@ -1,3 +1,17 @@
+# SPHubs 0.9.6.0 · Painel da cadência reformulado
+
+Ao abrir um card em cadência, o painel mostra numa olhada:
+- a linha de etapas com nome, data e estado (✓ feita, atual, ! atrasada, futura, ⚑ perdido). Clicar numa etapa abre a consulta (o que foi feito ou o que está previsto) sem mudar nada, com **Voltar à etapa atual**;
+- a etapa atual no centro: horário, orientação, canal, "Sem retorno desde o primeiro contato · data" e a última tentativa;
+- **Abrir WhatsApp** (o do CRM), **Copiar mensagem** (modelos) e **Ligar** (discador). Nenhum deles conta como tentativa feita;
+- a próxima etapa já com data e hora. Se o dia estiver lotado pelo limite diário, mostra a primeira vaga livre antes do clique. **Alterar data** abre o campo só quando precisa.
+
+Dois botões fixos:
+- **Sem retorno · Próximo passo**: um clique registra a "Retomada N/M", conclui o compromisso atual e agenda a próxima etapa. Usa o mesmo caminho conferido do Confirmar e só mostra sucesso depois de conferir no CRM. Clique duplo não grava duas vezes. Na última tentativa vira **Sem retorno · Encerrar** (conferência final).
+- **✓ Respondeu**: para a cadência na hora (memória local) e mostra no painel Em negociação, Pediu retorno, Fechou negócio, Já renovou, Sem interesse e Outro motivo. Cada uma abre o caminho que já existe (prévia, Retomar em, Conferir ganho, Perdido do CRM). **Desfazer** volta a cadência como estava.
+
+Histórico das Retomadas recolhível e menu ⋯ com Reagendar/adiar, Pular etapa, Voltar etapa, Reiniciar, Sair (pedem confirmação), modo compacto e Configurar cadências. O atalho F só põe o foco no botão principal; Enter confirma.
+
 # SPHubs 0.9.5.2 · Cadência sem labirinto
 
 A faixa da cadência no card fica sempre aberta, sem o botão Antecipar:
