@@ -754,6 +754,13 @@ async function resultConfirm(ctx,prev){
   }
  }finally{resultRunning=false;quickSync();}
 }
+// 0.9.4.1: põe Conferir ganho e Preparar venda logo depois do botão Ganho do cabeçalho do CRM.
+// Se o CRM redesenhar o cabeçalho, volta a pôr; se o botão Ganho sumir, os dois voltam para o menu ⋯.
+function headSync(d,h){
+ const head=h._head,won=one('header .crm360-occ-mark-won[data-id]',d);
+ if(won){if(head.previousElementSibling!==won)won.after(head);head.classList.remove('sphubs-head-menu');}
+ else{const box=h.querySelector('.sr-menu-card');if(box&&head.parentElement!==box)box.prepend(head);head.classList.add('sphubs-head-menu');}
+}
 function resultSync(ctx,host){
  const {d,r,p}=ctx;let h=host.querySelector(':scope > [data-sphubs-result]');
  if(!h){h=document.createElement('div');h.dataset.sphubsResult='';h.className='sphubs-result';
@@ -769,16 +776,20 @@ function resultSync(ctx,host){
   mk('Mais ▸','sr-more');
   // 0.8.9.0: faixa compacta. Perdido fica na linha do resultado; o que se usa pouco vai para o menu ⋯.
   mk('Perdido…','sr-btn sr-lost');
-  const dots=mk('⋯','sr-dots');dots.title='Mais ações: Adiar, Sair da cadência, Preparar venda, Mensagens, Conferir Ganho';dots.setAttribute('aria-expanded','false');dots.setAttribute('aria-label','Mais ações');
+  const dots=mk('⋯','sr-dots');dots.title='Mais ações: Adiar, Sair da cadência, Mensagens';dots.setAttribute('aria-expanded','false');dots.setAttribute('aria-label','Mais ações');
   const menu=el('div',undefined,h,'sr-menu');menu.hidden=true;
   el('div',undefined,menu,'sr-menu-cad');
   const menuCard=el('div',undefined,menu,'sr-menu-card');
   dots.onclick=()=>{menu.hidden=!menu.hidden;dots.setAttribute('aria-expanded',String(!menu.hidden));};
   menuCard.addEventListener('click',e=>{if(e.target.closest('button')){menu.hidden=true;dots.setAttribute('aria-expanded','false');}});
   const tools=el('div',undefined,h,'sr-row sr-tools');
-  mk('Preparar venda','sr-sale',menuCard).onclick=()=>openSale(ctx,h);
+  // 0.9.4.1: Conferir ganho e Preparar venda saem do menu ⋯ e ficam no cabeçalho do CRM, ao lado do Ganho original (headSync).
+  const head=document.createElement('span');head.className='sphubs-head';head.dataset.sphubsHead='';head.dataset.card=String(r.id);head.setAttribute('role','group');head.setAttribute('aria-label','Venda pelo Gerenciador');
+  const won=mk('✓ Conferir ganho','sr-won',head);won.title='Confere contrato e faturas e mostra a prévia do Ganho na faixa do Gerenciador. Só grava depois de Confirmar.';
+  const sale=mk('Preparar venda','sr-sale',head);sale.title='Monta itens, pagamento e textos do contrato e das cobranças. Não grava no CRM.';sale.onclick=()=>openSale(ctx,h);
+  for(const ev of ['pointerdown','mousedown','dblclick','keydown','click'])head.addEventListener(ev,e=>e.stopPropagation());
+  h._head=head;
   mk('Mensagens','sr-templates',menuCard).setAttribute('aria-expanded','false');
-  mk('Conferir Ganho','sr-btn sr-won',menuCard);
   const badge=mk('','sr-receipt',tools);badge.hidden=true;badge.onclick=()=>openSale(ctx,h,5);
   badge.style.cssText='white-space:normal;max-width:100%;font-weight:bold';
   const count=el('span','',tools,'sr-count');count.title='Cards distintos atendidos hoje pelo gerenciador neste funil e navegador. A contagem é local e não inclui outros dispositivos.';
@@ -802,6 +813,7 @@ function resultSync(ctx,host){
   lab.textContent='Resultado';for(const ev of ['pointerdown','mousedown','dblclick','keydown','click'])h.addEventListener(ev,e=>e.stopPropagation());
   const actions=host.querySelector(':scope > .sphubs-quick-actions');if(actions)host.insertBefore(h,actions);else host.append(h);
  }
+ headSync(d,h);
  receiptBadge(ctx,h);
  {const sen=h.querySelector('.sr-sentinel'),t=sentinelText('card')||sentinelText('kanban');if(sen&&sen.textContent!==t){sen.textContent=t;sen.hidden=!t;}}
  const results=resultAll()[p]||{},rec=results[r.id],today=followDate(0),attended=rec?.attended&&rec.day===today;
@@ -815,7 +827,7 @@ function resultSync(ctx,host){
  const labelText=attended?'Classificar':rec?'Atualizar':'Resultado';if(lab.textContent!==labelText)lab.textContent=labelText;
  const m=mine(resultMsg)?resultMsg:null;const text=resultRunning||followRunning?'Gravando e conferindo. Não troque de card.':blocked?(rescheduleHistoryPending(p,r.id)?RESCHEDULE_HISTORY_PENDING:'Pendência deste card · confira na aba Pendências.'):m?.text||resultStatusText(rec);
  if(st.textContent!==text)st.textContent=text;const kind=m?.kind||(rec&&!rec.result&&attended?'warn':'');if(st.dataset.kind!==kind)st.dataset.kind=kind;
- for(const b of h.querySelectorAll('.sr-btn:not(.sr-ok),.sr-preset'))b.disabled=running||blocked;dt.disabled=running||blocked;
+ for(const b of [...h.querySelectorAll('.sr-btn:not(.sr-ok),.sr-preset'),h._head.querySelector('.sr-won')])b.disabled=running||blocked;dt.disabled=running||blocked;
  for(const b of h.querySelectorAll('.sr-btn:not(.sr-ok)'))b.classList.toggle('sr-current',!!rec?.result&&(b.dataset.result===rec.result||b.classList.contains({aguardando:'sr-wait',retomar:'sr-resume',perdido:'sr-lost'}[rec.result])));
  pre.hidden=!resultResumeOpen;dt.min=followDate(1);dt.max=followDate(FOLLOW_MAX_DAYS);
  cf.hidden=!resultPending;if(resultPending){if(pv.textContent!==resultPending.text)pv.textContent=resultPending.text;pv.dataset.kind=resultPending.ok?'':'error';ok.hidden=!resultPending.ok;ok.disabled=running||blocked||!resultPending.ok;}
@@ -859,7 +871,7 @@ function resultSync(ctx,host){
  h.querySelector('.sr-wait').onclick=()=>{resultResumeOpen=null;ask('aguardando');};
  h.querySelector('.sr-resume').onclick=()=>{resultPending=null;resultResumeOpen=resultResumeOpen?null:{p,id:r.id};quickSync();};
  h.querySelector('.sr-lost').onclick=()=>{resultResumeOpen=null;ask('perdido');};
- h.querySelector('.sr-won').onclick=async()=>{resultResumeOpen=null;resultMsg=null;resultPending={p,id:r.id,ok:false,text:'Conferindo contrato e faturas…'};const request=resultPending;quickSync();let pv;try{pv={...await wonPreview(ctx),mode:'won'};}catch(e){pv={p,id:r.id,ok:false,text:'Não foi possível conferir: '+e.message};}if(resultPending===request&&activePipeline()===p&&drawer()===d&&drawerIdentity(d)[0]===r.id)resultPending=pv;quickSync();};
+ h._head.querySelector('.sr-won').onclick=async()=>{resultResumeOpen=null;resultMsg=null;resultPending={p,id:r.id,ok:false,text:'Conferindo contrato e faturas…'};const request=resultPending;quickSync();let pv;try{pv={...await wonPreview(ctx),mode:'won'};}catch(e){pv={p,id:r.id,ok:false,text:'Não foi possível conferir: '+e.message};}if(resultPending===request&&activePipeline()===p&&drawer()===d&&drawerIdentity(d)[0]===r.id)resultPending=pv;quickSync();};
  for(const b of pre.querySelectorAll('.sr-preset')){
   b.disabled=running||blocked||quickDay(+b.dataset.days)>followDate(FOLLOW_MAX_DAYS);
   b.onclick=()=>{const v=quickDay(+b.dataset.days);dt.value=v;ask('retomar',v);};

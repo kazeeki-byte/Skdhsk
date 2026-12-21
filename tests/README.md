@@ -1,3 +1,7 @@
+# SPHubs 0.9.4.1 · Ganho e venda ao lado do Ganho do CRM
+
+**✓ Conferir ganho** e **Preparar venda** saíram do menu ⋯ da faixa e ficam no cabeçalho do card, logo depois do botão **Ganho** do próprio CRM (Pré-Cadastro · Perdido · Em andamento · Ganho · ✓ Conferir ganho · Preparar venda · Mais opções). A prévia do Conferir ganho continua aparecendo na faixa do Gerenciador, logo abaixo, e só grava depois de Confirmar. Se o CRM mudar o cabeçalho e o botão Ganho sumir, os dois voltam ao menu ⋯. O menu ⋯ fica com Adiar, Sair da cadência e Mensagens.
+
 # SPHubs 0.9.4.0 · Motivos de perda
 
 Quando você marca um card como Perdido no CRM, o Gerenciador lê o motivo que você escolheu e o coloca numa das categorias do plano, como Preço, Concorrente, Sem retorno, Empresa encerrada ou Sem necessidade atual. Leva poucos segundos e é só leitura. No "Outro", a categoria vem do texto, que não fica guardado.
