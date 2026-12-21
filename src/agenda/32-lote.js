@@ -669,7 +669,7 @@ function rbRefresh(){
  u.srcDue.textContent='Meus atrasados ('+(q?q.picked.size:0)+')';u.srcMarks.textContent='Marcados no Kanban ('+(boardPid===p?boardSelection.size:0)+')';
  u.srcDue.setAttribute('aria-pressed',String(u.source!=='marks'));u.srcMarks.setAttribute('aria-pressed',String(u.source==='marks'));
  u.srcDue.classList.toggle('primary',u.source!=='marks');u.srcMarks.classList.toggle('primary',u.source==='marks');
- u.count.textContent=!DEFAULTS[p]?'Abra o Kanban de um funil':n?n+(n===1?' card':' cards')+' para reagendar':u.source==='marks'?'Nenhum card marcado no Kanban':'Nenhum atrasado seu fora da cadência';
+ u.count.textContent=!DEFAULTS[p]?'Abra o Kanban de um funil':n?n+(n===1?' card':' cards')+' para reagendar':u.source==='marks'?'Nenhum card marcado no Kanban':q?.items.some(x=>dueSelectable(x)&&dueAuto(x))?'Nenhum card marcado em Escolher cards':'Nenhum atrasado seu fora da cadência';
  u.info.textContent=v.error||(v.days.length?'Previsão: '+v.days.slice(0,8).map(([d,c])=>rbDay(d)+' · '+c).join('  |  ')+(v.days.length>8?'  |  … até '+rbDay(v.days[v.days.length-1][0]):''):n?v.bad[0]?.reason||'':'');
  u.info.className=v.error||n&&!v.days.length?'warn':'muted';
  let more=0;try{more=paginationButtons(paginationBoard()).length;}catch{}
