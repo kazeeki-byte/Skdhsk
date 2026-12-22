@@ -474,5 +474,24 @@ test('Saneamento 3 · percebe campo que mudou junto',()=>{
   assert.equal(plState(l,z),'lost');assert.equal(plState({...l,loss_reason_snapshot:'Preço'},z),'reason');assert.equal(plState(c,z),'open');assert.equal(plState({...l,id:9},z),'');assert.equal(plState(null,z),'');
  });
 }
+// ---------- Filtrar e marcar (0.10.6.0) ----------
+{
+ const {ffQuery,ffApplied,ffKeep,ffSnapshot}=pure('filtrar',['ffQuery','ffApplied','ffKeep','ffSnapshot']);
+ const o={tag:'',time:'',days:0,stage:''};
+ test('Filtrar 1 · pedido e filtros que o CRM confirma',()=>{
+  const q=ffQuery('2','137','11',{...o,tag:'nenhuma',time:'etapa',days:60});assert.deepEqual(q,{pipeline_id:'2',owner_id:'137',tags_none:'1',stage_idle_days:'60'});
+  const a={owner_id:137,stage_id:null,stage_idle_days:60,created_days_ago:null,tag_ids:[],tags_none:true};assert.ok(ffApplied(q,a));
+  for(const x of [{stage_idle_days:null},{stage_idle_days:30},{owner_id:null},{tags_none:false},{tag_ids:[11]},{stage_id:9}])assert.ok(!ffApplied(q,{...a,...x}),JSON.stringify(x));assert.ok(!ffApplied(q,null));
+  const c=ffQuery('2','137','11',{...o,tag:'com',time:'funil',days:15,stage:'9'});assert.equal(c.created_days_ago,'15');assert.ok(ffApplied(c,{...a,stage_id:9,stage_idle_days:null,created_days_ago:15,tag_ids:[11],tags_none:false}));
+  assert.deepEqual(ffQuery('1','137','11',{...o,tag:'sem'}),{pipeline_id:'1',owner_id:'137'});
+ });
+ test('Filtrar 2 · cada card é conferido: dono, aberto e tag',()=>{
+  const c={id:'5',owner_id:'137',status:'open',tags:[{id:11}]},k=(x,tag)=>ffKeep({...c,...x},'137','11',{tag});
+  assert.ok(k({},''));assert.ok(k({},'com'));assert.ok(!k({},'sem'));assert.ok(!k({},'nenhuma'));
+  assert.ok(k({tags:[{id:2}]},'sem'));assert.ok(!k({tags:[{id:2}]},'nenhuma'));assert.ok(k({tags:[]},'nenhuma'));
+  for(const x of [{owner_id:'24'},{status:'lost'},{id:'x'}])assert.ok(!k(x,''));assert.throws(()=>k({tags:undefined},'sem'));
+ });
+ test('Filtrar 3 · filtro da tela volta como lista de tags',()=>assert.deepEqual(ffSnapshot({owner_id:'137','tag_ids[0]':11,'tag_ids[1]':2,mine:0}),{tag_ids:['11','2'],owner_id:'137',mine:0}));
+}
 
 console.log('unit: '+count+' testes aprovados');

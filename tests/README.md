@@ -1,3 +1,15 @@
+# SPHubs 0.10.6.0 · Filtrar e marcar
+
+Mais ▾ → Carteira → Filtrar e marcar. Código em `src/crm/25-filtrar-e-marcar.js`. Nada é gravado no CRM.
+
+- **Filtros**: tag (com a minha, sem a minha, sem nenhuma), tempo (no funil ou parado na etapa, em dias ou mais) e etapa. Só cards abertos do Caio.
+- **Contagem** no servidor (`GET kanban/data` e `kanban/stage_cards`, 100 por página). Se o CRM não confirmar todos os filtros, ou o total não fechar, nada é marcado.
+- **Marcar** aplica o filtro na tela do CRM, carrega todos os cards e marca só os que vieram na contagem. As marcações anteriores são substituídas.
+- **Voltar ao filtro de antes** devolve os filtros, a busca e o vencimento que estavam no Kanban. Vale até recarregar a página.
+- Até 300 marcados por vez (`BOARD_MAX`; antes, 200).
+
+Testes: `node tests/filtrar.cjs` (CRM fictício).
+
 # SPHubs 0.10.5.0 · Perdidos em lote
 
 Mais ▾ → Lote → Perdidos (ou Carteira → Enviar para perdidos). Código em `src/comercial/84-perdidos-lote.js`.
