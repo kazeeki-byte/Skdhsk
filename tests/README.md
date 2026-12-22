@@ -1,3 +1,15 @@
+# SPHubs 0.10.3.0 · Mais rápido
+
+Nenhuma função nova: mudam as leituras, que passam a usar o bloco do próprio Kanban (`POST kanban/cards-status`, até 100 cards, só leitura). Código em `src/crm/23-leitura-em-bloco.js`.
+
+- **Cadência**: um bloco mostra quem mudou (última interação, próxima atividade e prazo) e o histórico só é aberto para esses. A primeira leitura depois da atualização ainda abre todos. Cada card é relido por inteiro ao menos a cada 7 dias. Sem o bloco, vale a regra por tempo de antes.
+- **Lote**: os cards são lidos e conferidos de 15 em 15. O histórico continua sendo lido um a um antes de gravar, porque só ele conta as pendências. O primeiro card de cada execução passa pela leitura completa, que confirma o usuário. O que o CRM aceitou só conta como feito depois da conferência; quem não aparece com o novo prazo é relido sozinho e, sem prova, fica a conferir.
+- **Lote com a aba fora da tela**: continua. Fechar a aba pausa, como antes.
+- **Adiar na janela Cadência**: mesmo envio direto do lote, sem abrir o card. Não respondeu, proposta e ligação continuam pelo quadro escondido.
+- **Ler Kanban** e **Carregar carteira completa** ficam lado a lado no topo de todas as abas.
+
+Testes: `node tests/lote.cjs` e `node tests/janela.cjs` (CRM fictício).
+
 # SPHubs 0.10.2.0 · Meus atrasados sem depender da tag
 
 Ao abrir o lote, os atrasados carregados no Kanban têm o responsável conferido no CRM em bloco (`POST kanban/cards-status`, até 100 por vez, só leitura). Entram os que são seus, com ou sem a tag Caio; os de outras pessoas ficam fora, mesmo com a tag. Se a consulta falhar, vale a tag e o motivo aparece na tela. Antes de gravar, cada card continua conferido no servidor.

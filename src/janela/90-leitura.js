@@ -43,7 +43,8 @@ function jnFreeTime(day,used,prefer=''){
 }
 // </pure:janela>
 const JN_CARDS_KEY='sphubs-janela-cards-v1',JN_MAX_PAGES=40;
-const jnRead={running:false,stop:false,text:'',done:0,total:0,error:'',at:0,complete:false};
+const JN_BLOCK_MS=120000; // com a lista recente, reabrir a janela não repete o bloco antes disso
+const jnRead={blockAt:0,running:false,stop:false,text:'',done:0,total:0,error:'',at:0,complete:false};
 const jnInfo=new Map(); // número do card → {p,nome,sub,stage,valor}. Só memória da aba.
 let jnCache=null;
 function jnCards(){
@@ -82,8 +83,9 @@ function jnAdopt(p,k,r){
  const s=cadGet(p,k);
  if(s?.st==='ativa'&&validDay(due)&&due!==s.next&&!(s.hist.at(-1)>due))cadPut(p,k,{...s,next:due});
 }
-function jnStore(p,k,r){
- jnCards()[k]={p,pend:r.pend.map(x=>({key:x.key,due:x.due,mine:x.mine})),others:r.others,days:r.days.slice(-12),c:r.c,n:r.n,newer:r.newer,base:r.base,at:Date.now()};
+// sig: assinatura do card na leitura em bloco feita ANTES do histórico. Sem ela (gravação da própria janela), a próxima leitura relê o card.
+function jnStore(p,k,r,sig=''){
+ jnCards()[k]={p,pend:r.pend.map(x=>({key:x.key,due:x.due,mine:x.mine})),others:r.others,days:r.days.slice(-12),c:r.c,n:r.n,newer:r.newer,base:r.base,sig,at:Date.now()};
  try{jnAdopt(p,k,r);}catch(e){fault('janela','leitura','cadencia','operacional',e);}
 }
 async function jnReadAll(force=false){
@@ -104,15 +106,25 @@ async function jnReadAll(force=false){
    for(const k of Object.keys(jnCards()))if(!jnInfo.has(k))delete jnCards()[k];
    jnDraw();
   }
+  // 0.10.3.0: um bloco diz quem mudou desde a última leitura; o histórico só é aberto para esses. Sem o bloco, vale a regra por tempo de antes.
+  const sigs=new Map(),ids=[...jnInfo.keys()];
+  if(force||Date.now()-jnRead.blockAt>JN_BLOCK_MS)try{
+   for(let n=0;n<ids.length;n+=BLOCK_MAX){
+    await jnWaitWriter();if(jnRead.stop)return;
+    jnRead.text='Vendo o que mudou: '+n+' de '+ids.length;jnDrawFoot();
+    for(const [k,c] of await crmBlock('1',ids.slice(n,n+BLOCK_MAX))){const s=blockSign(c);if(s)sigs.set(k,s);}
+   }
+   jnRead.blockAt=Date.now();
+  }catch(e){if(traffic.paused('batch'))throw e;fault('janela','leitura','bloco','operacional',e,{recoverable:true});}
   const all=cadAll(),cards=jnCards(),now=Date.now(),active=k=>all[jnInfo.get(k).p]?.[k]?.st==='ativa';
-  const todo=[...jnInfo.keys()].filter(k=>force||!cards[k]||now-cards[k].at>(active(k)?18e5:432e5));
+  const todo=ids.filter(k=>!cards[k]||(sigs.has(k)?cards[k].sig!==sigs.get(k):now-cards[k].at>(active(k)?18e5:432e5)));
   // Primeiro quem já está na cadência, do mais urgente para o menos.
   todo.sort((a,b)=>active(b)-active(a)||(active(a)?all[jnInfo.get(a).p][a].next.localeCompare(all[jnInfo.get(b).p][b].next):0)||+b-+a);
   jnRead.total=todo.length;let failed=0;
   for(const k of todo){
    await jnWaitWriter();if(jnRead.stop)return;
    jnRead.text='Lendo a cadência no CRM: '+jnRead.done+' de '+todo.length;
-   try{jnStore(jnInfo.get(k).p,k,await jnTimeline(k));}
+   try{jnStore(jnInfo.get(k).p,k,await jnTimeline(k),sigs.get(k));}
    catch(e){if(traffic.paused('batch')||++failed>=5)throw e;}
    if(++jnRead.done%10===0){jnSaveCards();jnDraw();}else jnDrawFoot();
   }

@@ -108,27 +108,28 @@ const traffic=(()=>{
  // 0.9.6.2: leituras de fundo (escopo Leitura: Desempenho, Perdas, Renovações) dão a vez às leituras do card aberto
  // (contrato, compromissos, conferências) desta aba. A fila única e o intervalo entre consultas continuam valendo para todas.
  let front=0;
- async function read(fn,scope){
+ // slowMs: a leitura em bloco demora mais por natureza e não é sinal de CRM lento.
+ async function read(fn,scope,slowMs=2000){
   guard(scope);
   if(!navigator.locks?.request)throw Error('Trava de leitura indisponível.');
-  if(scope==='batch'){for(let n=0;front>0&&n<600;n++)await new Promise(r=>setTimeout(r,50));guard(scope);return locked(fn,scope);}
+  if(scope==='batch'){for(let n=0;front>0&&n<600;n++)await new Promise(r=>setTimeout(r,50));guard(scope);return locked(fn,scope,slowMs);}
   front++;
-  try{return await locked(fn,scope);}finally{front--;}
+  try{return await locked(fn,scope,slowMs);}finally{front--;}
  }
- function locked(fn,scope){
+ function locked(fn,scope,slowMs){
   return navigator.locks.request('sphubs-reads-826',async()=>{
    guard(scope);
    while(true){
     const delay=get('read')+(slow(scope)?1000:125)-Date.now();
     if(delay<=0||delay>1000)break;
-    await new Promise(resolve=>setTimeout(resolve,delay));guard(scope);
+    await wait(delay);guard(scope);
    }
    guard(scope);const start=Date.now();put('read',start);stats.reads++;
    try{
     const result=await fn();
     if(get(key(scope,'failure'))>=start-60000)put(key(scope,'failure'),0);
     return result;
-   }finally{if(Date.now()-start>=2000)caution(scope);}
+   }finally{if(Date.now()-start>=slowMs)caution(scope);}
   });
  }
  function alertError(d){

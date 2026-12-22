@@ -113,7 +113,7 @@ function alertSnapshot(){return {dialogs:alertDialogs().length,controls:alertDia
 function checkOperationAccess(){
  if(currentExecution?.denied)throw Error('HTTP 403. Acesso recusado nesta operação. Confira o card antes de prosseguir.');
 }
-function assertScan(){checkOperationAccess();traffic.guard(loadingBoard?'board':quickRunning||followRunning||resultRunning?'all':'native');if(document.hidden)throw Error('A aba saiu da tela. Confira o card antes de continuar.');if(stopScan)throw Error('Leitura interrompida.');if(!scanning||activePipeline()!==pid||location.pathname.replace(/\/$/,'')!=='/admin/crm_kanban360/kanban')throw Error('Funil ou página alterados.');}
+function assertScan(){checkOperationAccess();traffic.guard(loadingBoard?'board':quickRunning||followRunning||resultRunning?'all':'native');if(document.hidden&&!rbRunning)throw Error('A aba saiu da tela. Confira o card antes de continuar.');if(stopScan)throw Error('Leitura interrompida.');if(!scanning||activePipeline()!==pid||location.pathname.replace(/\/$/,'')!=='/admin/crm_kanban360/kanban')throw Error('Funil ou página alterados.');}
 function proofDeadline(deadline){if(deadline&&Date.now()>=deadline)throw Error('Prazo de confirmação atingido; a gravação pode ter ocorrido. Confira o histórico e a aba Pendências. Não repita a operação.');}
 const gateQuiet=quietWindow();let gateRun=null;
 const gateAlertSelector='#crm360-commitment-alert-host,#crm360-overdue-commitment-dialog,.crm360-overdue-commitment-dialog';
@@ -234,7 +234,21 @@ function checkedField(s,scope,allowHidden=false){const e=one(s,scope);if(!e||e.d
 
 function setField(e,v){e.value=v;e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));if(e.value!==v)throw Error('Campo rejeitou o preenchimento.');}
 
-const wait=ms=>new Promise(r=>setTimeout(r,ms));
+// Fora da tela, o Chrome atrasa os temporizadores da página. Um worker mantém o ritmo; sem ele, vale o temporizador comum.
+const bgTimer={worker:null,failed:false,seq:0,waiting:new Map()};
+function bgWait(ms){
+ return new Promise(done=>{
+  const n=++bgTimer.seq,end=()=>{if(bgTimer.waiting.delete(n))done();};bgTimer.waiting.set(n,end);setTimeout(end,ms);
+  try{
+   if(!bgTimer.worker&&!bgTimer.failed){
+    const url=URL.createObjectURL(new Blob(['onmessage=e=>setTimeout(()=>postMessage(e.data[0]),e.data[1])'],{type:'text/javascript'}));
+    bgTimer.worker=new Worker(url);bgTimer.worker.onmessage=e=>bgTimer.waiting.get(e.data)?.();bgTimer.worker.onerror=()=>{bgTimer.failed=true;bgTimer.worker=null;};
+   }
+   bgTimer.worker?.postMessage([n,ms]);
+  }catch{bgTimer.failed=true;bgTimer.worker=null;}
+ });
+}
+const wait=ms=>document.hidden?bgWait(ms):new Promise(r=>setTimeout(r,ms));
 async function prepareLoss(){
  if(busy||scanning)throw Error('Operação em andamento.');
  const r=getChosen(),x=checkReview(r),d=verifyDrawer(r),stage=stageOf(d);

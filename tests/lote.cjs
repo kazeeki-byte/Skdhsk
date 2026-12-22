@@ -57,8 +57,8 @@ async function open(browser,s){
   if(q.isNavigationRequest())return r.fulfill({contentType:'text/html',body:'<!doctype html><html><head><meta charset="utf-8"></head><body></body></html>'});
   if(u.pathname.endsWith('/kanban/cards-status')){
    const f=new URLSearchParams(q.postData()),ids=f.getAll('opportunity_ids[]');s.blocos=(s.blocos||[]).concat([ids]);
-   if(s.falhaBloco)return r.fulfill({status:500,json:{}});
-   return r.fulfill({json:{success:true,data:{changed:ids.map(k=>s.cards.get(k)).filter(c=>c.owner===137).map(c=>({id:c.id,card:{id:c.id,owner_id:String(c.owner)}}))}}});
+   if(s.falhaBloco===true||s.falhaBloco==='lote'&&s.rodando)return r.fulfill({status:500,json:{}});
+   return r.fulfill({json:{success:true,data:{changed:ids.map(k=>s.cards.get(k)).filter(c=>c.owner===137).map(c=>({id:c.id,card:{id:c.id,owner_id:String(c.owner),pipeline_id:'1',stage_id:'1',status:'open',won_at:null,lost_at:null,next_activity_id:String(c.act),next_due_at:c.due+':00',last_interaction_at:null}}))}}});
   }
   const m=u.pathname.match(/\/opportunity_center\/(load|timeline|postpone_activity)\/(\d+)$/);if(!m)return r.abort();
   const c=s.cards.get(m[2]);
@@ -68,6 +68,7 @@ async function open(browser,s){
    if(typeof act==='number')return r.fulfill({status:act,json:{success:false}}).catch(()=>{});
    if(act==='sumiu')return r.abort().catch(()=>{});
    if(act==='recusa')return r.fulfill({json:{success:false,message:'Data não permitida'}}).catch(()=>{});
+   if(act==='mentira')return r.fulfill({json:{success:true}}).catch(()=>{});
    assert.equal(q.resourceType(),'fetch');assert.equal(f.get('csrf_token_name'),'ficticio');assert.equal(f.get('notes'),'');
    assert.equal(f.get('activity_id'),String(c.act));c.due=f.get('next_date')+' '+f.get('next_time');
    if(act==='lento')await new Promise(k=>setTimeout(k,s.lento));
@@ -107,16 +108,16 @@ const jobs=p=>p.evaluate(()=>localStorage.getItem('sphubs-rb-fila-v097'));
  });
  for(const code of [419,403])await test('HTTP '+code+' ao salvar: recarrega, relê e continua sem repetir os salvos',crm(5),async(p,s)=>{
   s.onPost=(id,k)=>k===3?code:null;await abrirLote(p);await p.painel.getByText('Reagendar 5 cards',{exact:true}).click();
-  await texto(p,'Pausado · faltam 3 de 5');await texto(p,new RegExp('HTTP '+code));
+  await texto(p,code===419?'Pausado · faltam 2 de 5 · 3 para conferir':'Pausado · faltam 2 de 5 · 1 para conferir');await texto(p,new RegExp('HTTP '+code));
   if(process.env.PRINTS&&code===419)await p.screenshot({path:process.env.PRINTS+'/3-pausado-419.png'});
   await p.painel.getByText('Recarregar e continuar',{exact:true}).click();await fim(p);
   assert.equal(p.confirms.length,1);conferir(s,10);const c={};for(const id of s.posts)c[id]=(c[id]||0)+1;
   assert.deepEqual(Object.values(c).sort(),[1,1,1,1,2]);assert.equal(c[s.posts[2]],2); // só o recusado foi reenviado
  });
  await test('F5 manual com fila pausada: mostra Retomar e não grava sozinho',crm(4),async(p,s)=>{
-  s.onPost=(id,k)=>k===2?419:null;await abrirLote(p);await p.painel.getByText('Reagendar 4 cards',{exact:true}).click();await texto(p,'Pausado · faltam 3 de 4');
-  await p.reload();await texto(p,'Retomar (3)');await p.waitForTimeout(2500);assert.equal(s.posts.length,2);
-  await p.painel.getByText('Retomar (3)',{exact:true}).click();await fim(p);conferir(s,10);
+  s.onPost=(id,k)=>k===2?419:null;await abrirLote(p);await p.painel.getByText('Reagendar 4 cards',{exact:true}).click();await texto(p,'Pausado · faltam 2 de 4 · 2 para conferir');
+  await p.reload();await texto(p,'Retomar (4)');await p.waitForTimeout(2500);assert.equal(s.posts.length,2);
+  await p.painel.getByText('Retomar (4)',{exact:true}).click();await fim(p);conferir(s,10);
  });
  await test('CRM leva 15 s para salvar (caso do #2130): espera e segue',Object.assign(crm(3),{lento:15000}),async(p,s)=>{
   s.onPost=(id,k)=>k===1?'lento':null;await abrirLote(p);await p.painel.getByText('Reagendar 3 cards',{exact:true}).click();await fim(p);assert.equal(s.posts.length,3);conferir(s,10);
@@ -145,6 +146,33 @@ const jobs=p=>p.evaluate(()=>localStorage.getItem('sphubs-rb-fila-v097'));
  });
  await test('Leitura falha com 502 uma vez: tenta de novo sozinho',crm(3),async(p,s)=>{
   let f=0;s.onGet=(id,k,q)=>id==='101'&&q.resourceType()==='fetch'&&!f++?502:null;await abrirLote(p);await p.painel.getByText('Reagendar 3 cards',{exact:true}).click();await fim(p);assert.equal(s.posts.length,3);
+ });
+ // Depois do primeiro card (leitura completa), cada card custa só o histórico e o envio; o resto vem em bloco.
+ await test('Em bloco: 1 leitura completa do card para 20 cards',crm(20),async(p,s)=>{
+  s.tipos={load:0,timeline:0};s.onGet=(id,k,q)=>{for(const t in s.tipos)if(q.url().includes('/'+t+'/'))s.tipos[t]++;return null;};
+  await abrirLote(p);const antes=(s.blocos||[]).length;await p.painel.getByText('Reagendar 20 cards',{exact:true}).click();await fim(p);
+  assert.equal(s.posts.length,20);conferir(s,10);assert.deepEqual(s.tipos,{load:1,timeline:20});assert.equal(s.blocos.length-antes,4);
+ });
+ await test('Bloco fora do ar: volta para a leitura card a card e termina',Object.assign(crm(4),{falhaBloco:'lote'}),async(p,s)=>{
+  await abrirLote(p);s.rodando=true;await p.painel.getByText('Reagendar 4 cards',{exact:true}).click();await fim(p);assert.equal(s.posts.length,4);conferir(s,10);
+ });
+ await test('CRM disse que salvou, mas o prazo não mudou: não conta como feito e não repete',crm(3),async(p,s)=>{
+  s.onPost=(id,k)=>k===2?'mentira':null;await abrirLote(p);await p.painel.getByText('Reagendar 3 cards',{exact:true}).click();
+  await texto(p,/não confirmou 1 card/,120000);await texto(p,/2 reagendados · 1 a conferir/);assert.equal(s.posts.length,3);
+ });
+ await test('Aba fora da tela: o lote continua até o fim',crm(4),async(p,s)=>{
+  await abrirLote(p);await p.painel.getByText('Reagendar 4 cards',{exact:true}).click();
+  await p.evaluate(()=>{Object.defineProperty(document,'hidden',{get:()=>true,configurable:true});Object.defineProperty(document,'visibilityState',{get:()=>'hidden',configurable:true});document.dispatchEvent(new Event('visibilitychange'));});
+  await fim(p);assert.equal(s.posts.length,4);conferir(s,10);assert.match(p.confirms[0],/Pode usar outra aba/);
+ });
+ await test('Ler Kanban e Carregar carteira lado a lado em todas as abas',crm(3),async(p,s)=>{
+  await p.painel.getByText('Abrir',{exact:true}).click();
+  for(const aba of ['Meu dia','Ajustes']){
+   await p.painel.getByRole('button',{name:aba,exact:true}).first().click();
+   const a=await p.painel.getByText('Ler Kanban',{exact:true}).boundingBox(),b=await p.painel.getByText('Carregar carteira completa',{exact:true}).boundingBox();
+   assert.ok(a&&b&&Math.abs(a.y-b.y)<1&&Math.abs(a.width-b.width)<1&&Math.abs(a.height-b.height)<1&&b.x>a.x,JSON.stringify([a,b]));
+  }
+  if(process.env.PRINTS)await p.screenshot({path:process.env.PRINTS+'/5-botoes.png'});
  });
  await test('Parar e retomar',crm(5),async(p,s)=>{
   await abrirLote(p);await p.painel.getByText('Reagendar 5 cards',{exact:true}).click();while(s.posts.length<2)await p.waitForTimeout(100);await p.painel.getByText(/^Parar lote/).click();

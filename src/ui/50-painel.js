@@ -23,7 +23,10 @@ function syncNav(){const a=areaOf[currentTab];{const open=navMore||EXTRA_AREAS.i
 function syncHoldBadge(){let n=0;try{n=holdEntries().filter(e=>e.blocked).length;}catch{}if(n)areas.mais.dataset.badge=String(n);else delete areas.mais.dataset.badge;areas.mais.title=n?n+' pendência(s) de execução para conferir em Ajustes → Pendências':'';}
 const wallet=views.wallet, agenda=views.agenda, scanView=views.scan, reviewView=views.review, config=views.settings;
 el('h4','1. Selecione as oportunidades',wallet);wallet.append(count);
-const loadAllBtn=btn(wallet,'Carregar carteira completa',loadFullBoard);loadAllBtn.classList.add('primary');el('p','Carrega filas em paralelo, uma página por vez em cada fila, e lê o Kanban ao terminar. Respeita os filtros do CRM; se aparecer um aviso, feche-o ou autorize nas opções avançadas de Avisos do CRM. Nenhum compromisso é alterado.',wallet,'muted');
+// 0.10.3.0: ao lado do Ler Kanban, no topo de todas as abas, com a mesma largura.
+const loadAllBtn=btn(top,'Carregar carteira completa',loadFullBoard);loadAllBtn.title='Carrega todos os cards do funil, respeitando os filtros do CRM, e lê o Kanban ao terminar';
+top.style.cssText='display:grid;grid-template-columns:repeat(2,minmax(0,1fr))';top.firstElementChild.classList.add('primary');
+el('p','Carregar carteira completa, no topo, carrega filas em paralelo, uma página por vez em cada fila, e lê o Kanban ao terminar. Respeita os filtros do CRM; se aparecer um aviso, feche-o ou autorize nas opções avançadas de Avisos do CRM. Nenhum compromisso é alterado.',wallet,'muted');
 const boardBox=el('div',undefined,wallet,'section');el('h4','Seleção direta no Kanban',boardBox);const boardStatus=el('p','0 marcados',boardBox,'counter');const boardToggle=btn(boardBox,'Ativar seleção no Kanban',()=>{if(boardMode){boardMode=false;syncBoardMarks();say('Modo de seleção desativado. Marcações mantidas nesta aba.');return;}ensureBoardIdle();scan();if(!DEFAULTS[pid])throw Error('Abra o Kanban primeiro.');boardMode=true;boardPid=pid;syncBoardMarks();say('Marque as caixas nos cards do próprio CRM.');});boardToggle.classList.add('primary');
 const boardTools=el('div',undefined,boardBox,'row');const boardAttend=btn(boardTools,'Atender marcados',startMarked);boardAttend.classList.add('primary');
 const boardContinue=btn(boardTools,'Continuar',()=>resumeMarked('resume'));

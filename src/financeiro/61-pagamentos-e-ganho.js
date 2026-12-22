@@ -23,7 +23,8 @@ function payText(h){
 }
 const payCents=v=>Math.round(v*100);
 async function readFinancialJSON(url,opts={},scope='batch'){
- return traffic.read(()=>performRead(url,opts,scope),scope);
+ const {slowMs,...rest}=opts;
+ return traffic.read(()=>performRead(url,rest,scope),scope,slowMs);
 }
 async function performRead(url,opts,scope){
  const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),opts.timeoutMs||(opts.cache==='no-store'?8000:20000));
