@@ -43,6 +43,7 @@ O Tampermonkey continua baixando **um arquivo só**, `sphubs-gerenciador.user.js
 | `ui/52-faixa-e-tema.js` | ~27 | CSS da faixa única e tema |
 | `comercial/81-renovacoes.js` | ~565 | análise de renovações, perda confirmada, observação do CRM |
 | `comercial/82-perdas.js` | ~170 | 0.9.4.0: motivos de perda (`lossClassify`/`lossIndicators` puros, captura, importação só leitura, área Perdas). Ver `docs/LOSS_REASONS.md` |
+| `comercial/84-perdidos-lote.js` | ~300 | 0.10.5.0: perdidos em lote (`plReason`/`plBefore`/`plFields`/`plState` puros, conferência em bloco, envio direto e prova depois) |
 | `comercial/83-desempenho.js` | ~330 | 0.9.5.0: desempenho e funil (`dsPeriod`/`dsTimelineEvents`/`dsIndicators` puros, leitura só do histórico de etapas do CRM, área Desempenho). Ver `docs/PERFORMANCE_FUNNEL.md` |
 | `janela/90-leitura.js`, `91-gravacao.js`, `92-janela.js` | ~560 | 0.10.0.0: janela nova, aba Cadência. Leitura da carteira pelo servidor, fila de gravação por quadro escondido (`jnJobState` puro decide se repete, conclui ou dá como feito) e a tela |
 | `crm/23-leitura-em-bloco.js` | ~65 | 0.10.3.0: leitura de até 100 cards por pedido (`crmBlock`) e regras puras de comparação e prova (`bloco`); usada pelo lote e pela janela |

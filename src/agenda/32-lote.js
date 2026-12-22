@@ -2,7 +2,7 @@
 // Por baixo, cada card continua sendo conferido: leitura no servidor -> data com vaga -> envio direto (sem abrir o card, 0.9.8.0) -> releitura no servidor.
 // Se o CRM demora, espera e relê o card antes de decidir. HTTP 401/403/419: pausa, pede para recarregar e retoma de onde parou.
 // Só reenvia um card depois de ler no servidor que o prazo antigo continua lá, e só se o CRM recusou o envio ou a página foi recarregada.
-var rbUI=null;
+var rbUI=null,plUI=null;
 let rbRunning=false,rbStopRequested=false,rbPauseRequested=false,rbNote='';
 const rbPlaced=new Map(); // card -> dia já reservado ou gravado por esta execução
 const rbPauseButton=el('button','Pausar lote',head);rbPauseButton.type='button';rbPauseButton.hidden=true;
