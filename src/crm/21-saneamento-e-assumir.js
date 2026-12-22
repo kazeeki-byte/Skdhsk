@@ -3,7 +3,7 @@ const SAN_OWNERS={[ME_ID]:ME_NAME,'1':'Paulo Santos','24':'Thiago Lopes'};
 const SAN_TAGS={'11':'Caio','2':'PAULO','4':'Thiago'};
 const SAN_OWNER_TAG={[ME_ID]:'11','1':'2','24':'4'};
 const SAN_STAGES={'1':'Novo Lead','5':'Negociação','15':'Janela 24h','2':'Quente','3':'AG. ASS./PAG'};
-const BOARD_MAX=200; // marcações por vez no Kanban
+const BOARD_MAX=300; // marcações por vez no Kanban
 let sanStagePipeline='',sanRenewalStages={};
 const SAN_KEY='sphubs-saneamento-journal-v050';
 let sanPlan=null,sanLog=read(localStorage,SAN_KEY);if(!Array.isArray(sanLog.items))sanLog=null;

@@ -459,7 +459,7 @@ let cardRound=null,cardMoving=false;
 function validRound(q,p){
  const age=Date.now()-q?.startedAt;
  return !!q&&q.p===p&&!!DEFAULTS[p]&&Number.isSafeInteger(q.startedAt)&&age>=0&&age<ROUND_TTL&&
-  Array.isArray(q.keys)&&q.keys.length>0&&q.keys.length<=50&&q.keys.every(k=>typeof k==='string'&&/^[1-9]\d{0,18}$/.test(k))&&
+  Array.isArray(q.keys)&&q.keys.length>0&&q.keys.length<=BOARD_MAX&&q.keys.every(k=>typeof k==='string'&&/^[1-9]\d{0,18}$/.test(k))&&
   new Set(q.keys).size===q.keys.length&&Number.isInteger(q.i)&&q.i>=-1&&q.i<q.keys.length&&
   (q.failed==null?q.i>=0:Number.isInteger(q.failed)&&q.failed>q.i&&q.failed<q.keys.length);
 }

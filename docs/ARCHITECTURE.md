@@ -48,6 +48,7 @@ O Tampermonkey continua baixando **um arquivo só**, `sphubs-gerenciador.user.js
 | `janela/90-leitura.js`, `91-gravacao.js`, `92-janela.js` | ~560 | 0.10.0.0: janela nova, aba Cadência. Leitura da carteira pelo servidor, fila de gravação por quadro escondido (`jnJobState` puro decide se repete, conclui ou dá como feito) e a tela |
 | `crm/23-leitura-em-bloco.js` | ~65 | 0.10.3.0: leitura de até 100 cards por pedido (`crmBlock`) e regras puras de comparação e prova (`bloco`); usada pelo lote e pela janela |
 | `crm/24-saneamento-direto.js` | ~230 | 0.10.4.0: conferência e execução do Saneamento sem abrir os cards (`sanPrepare`, `sanExecute`), com releitura antes e prova depois |
+| `crm/25-filtrar-e-marcar.js` | ~165 | 0.10.6.0: Filtrar e marcar (`ffQuery`/`ffApplied`/`ffKeep`/`ffSnapshot` puros, contagem por `kanban/data` e `kanban/stage_cards`, filtro na tela do CRM) |
 | `crm/22-paineis-e-reagendar-nativo.js` | ~120 | recolher painéis do CRM, correções da janela Reagendar nativa, inicialização |
 
 Os cortes respeitam a ordem original. Como tudo roda no mesmo escopo, a ordem importa para `const`/`let` usados durante a carga (não para chamadas dentro de funções).
