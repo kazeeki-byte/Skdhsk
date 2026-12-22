@@ -1,3 +1,16 @@
+# SPHubs 0.10.4.0 · Saneamento sem abrir os cards
+
+Código em `src/crm/24-saneamento-direto.js`. O Assumir card continua com a rotina antiga (`sanWrite`), que trabalha com o card aberto.
+
+- **Sem o limite de 10 por execução.** As marcações no Kanban vão até 200 (`BOARD_MAX`; antes, 50).
+- **Gravação direta**, com os mesmos pedidos dos botões do CRM: `update_opportunity` (o formulário inteiro, só com o responsável trocado), `sync_tags` e `move_stage`.
+- **Antes de cada gravação o card é relido.** Se mudou depois da prévia, é pulado. Depois, é conferido no servidor, em bloco quando termina com o Caio. Sem prova, vai para Pendências e nada é reenviado.
+- **Para sozinho** se 2 cards seguidos ficarem sem confirmação, se a sessão cair ou se outro campo (valor, título, descrição…) mudar junto com o responsável.
+- **Aba fora da tela**: continua. O botão "Parar saneamento" fica no topo do painel.
+- **Cards de outros donos** (fora de Caio, Paulo e Thiago, inclusive inativos) aparecem na prévia com o nome do dono e só entram com uma confirmação separada.
+
+Testes: `node tests/saneamento.cjs` (13 cenários, CRM fictício).
+
 # SPHubs 0.10.3.0 · Mais rápido
 
 Nenhuma função nova: mudam as leituras, que passam a usar o bloco do próprio Kanban (`POST kanban/cards-status`, até 100 cards, só leitura). Código em `src/crm/23-leitura-em-bloco.js`.

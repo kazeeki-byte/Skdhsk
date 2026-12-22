@@ -67,7 +67,7 @@ function followDeleteModel(c,note){const data=sessionModels,a=Array.isArray(data
 
 function followNoteValid(note){return typeof note==='string'&&!!note.trim()&&note.trim().length<=1000;}
 let followRunning=false,followFeedback=null,followDraft=null,followCollapsed=false;
-const followGlobalStop=el('button','Parar acompanhamento',head);followGlobalStop.type='button';followGlobalStop.hidden=true;followGlobalStop.style.flex='0 0 auto';followGlobalStop.onclick=()=>{if(followRunning){stopScan=true;say('Parada solicitada; confira o card antes de repetir.');}};
+const followGlobalStop=el('button','Parar acompanhamento',head);followGlobalStop.type='button';followGlobalStop.hidden=true;followGlobalStop.style.flex='0 0 auto';followGlobalStop.onclick=()=>{if(sanDirect){stopScan=true;followGlobalStop.textContent='Parando após este card…';}if(followRunning){stopScan=true;say('Parada solicitada; confira o card antes de repetir.');}};
 // Horizonte técnico apenas para barrar datas digitadas por engano (ex.: ano 20270).
 const FOLLOW_MAX_DAYS=3650;
 function followDate(offset,now=new Date()){const d=new Date(now);d.setDate(d.getDate()+offset);return dateKey(d);}

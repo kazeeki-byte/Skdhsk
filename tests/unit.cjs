@@ -433,4 +433,24 @@ test('Bloco 4 · prova do novo prazo',()=>{
  assert.equal(blockSaved(undefined,p),false);
 });
 }
+{
+const {sanFromBlock,sanOwnerFields,sanFieldChanged}=pure('sanDireto',['sanFromBlock','sanOwnerFields','sanFieldChanged']);
+const c={id:7,pipeline_id:'2',stage_id:'9',stage_name:' Contato ',owner_id:'137',status:'open',tags:[{id:11,name:'Caio'},{id:1}],next_activity_id:'55',next_due_at:'2026-12-20 09:00:00'};
+test('Saneamento 1 · card do bloco só vale completo, aberto e do funil',()=>{
+ assert.deepEqual(sanFromBlock(c,'2','7'),{owner:'137',stage:'9',stageName:'Contato',tags:['1','11'],pendingEvidence:[],agendaKey:'55',slot:'2026-12-20 09:00'});
+ assert.equal(sanFromBlock({...c,next_activity_id:null,next_due_at:null},'2','7').slot,'');
+ for(const d of [{id:8},{pipeline_id:'1'},{status:'won'},{lost_at:'x'},{tags:undefined},{owner_id:0},{stage_name:''}])assert.equal(sanFromBlock({...c,...d},'2','7'),null);
+ assert.equal(sanFromBlock(undefined,'2','7'),null);
+});
+test('Saneamento 2 · troca de responsável envia o formulário inteiro e só muda o responsável',()=>{
+ assert.deepEqual(sanOwnerFields([['title','A'],['amount','1.200,00'],['owner_id','24'],['description','a\nb']],'137',4),[['title','A'],['amount','1.200,00'],['description','a\r\nb'],['owner_id','137'],['lock_version','4']]);
+ assert.deepEqual(sanOwnerFields([['title','A']],'137',4),[['title','A'],['owner_id','137'],['lock_version','4']]); // dono inativo: opção desabilitada
+ assert.throws(()=>sanOwnerFields([],'137',4));assert.throws(()=>sanOwnerFields([['owner_id','1'],['owner_id','2']],'137',4));
+});
+test('Saneamento 3 · percebe campo que mudou junto',()=>{
+ const a={title:'A',amount:'1200.00',description:'a\nb',source:null};
+ assert.equal(sanFieldChanged(a,{title:'A',amount:1200,description:'a\r\nb',source:''},['title','amount','description','source']),'');
+ assert.equal(sanFieldChanged(a,{...a,amount:'0'},['title','amount']),'amount');assert.equal(sanFieldChanged(a,{...a,amount:''},['amount']),'amount');
+});
+}
 console.log('unit: '+count+' testes aprovados');
