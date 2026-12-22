@@ -7719,7 +7719,7 @@ function jnRow(k,all,queue){
  const info=jnInfo.get(k),p=info?.p||Object.keys(all).find(x=>all[x][k]);if(!p)return null;
  const wait=jnPending?.items.find(x=>x.id===k),job=queue.find(j=>j.id===k),s=wait?wait.next:job&&job.st!=='erro'&&job.next||all[p]?.[k]||null;
  const c=jnCards()[k],today=followDate(0),P=s&&cadCfg()[s.c];
- const kind=!s||s.st==='removida'||s.st==='perdido'?'fora':s.st==='respondeu'?'conv':s.n>=P.passos.length?'fim':s.next<=today?'hoje':'prox';
+ const kind=!s&&!c?'lendo':!s||s.st==='removida'||s.st==='perdido'?'fora':s.st==='respondeu'?'conv':s.n>=P.passos.length?'fim':s.next<=today?'hoje':'prox';
  return {id:k,p,info,s,P,c,job,wait:!!wait,kind,late:kind==='hoje'&&s.next<today,nome:jnName(k)};
 }
 function jnRows(){
@@ -7729,10 +7729,10 @@ function jnRows(){
  for(const j of queue)ids.add(j.id);
  return [...ids].map(k=>jnRow(k,all,queue)).filter(Boolean);
 }
-const jnIn=(r,f)=>f==='todos'?r.kind!=='fora':r.kind===f;
+const jnIn=(r,f)=>f==='todos'?!['fora','lendo'].includes(r.kind):r.kind===f;
 function jnShown(rows){
  const q=fold(jnView.q);
- return rows.filter(r=>(q?r.kind!=='fora'||jnView.f==='fora':jnIn(r,jnView.f))&&(!jnView.tipo||r.s?.c===jnView.tipo)&&(!q||fold(r.nome+' '+(r.info?.sub||'')+' '+r.id).includes(q)))
+ return rows.filter(r=>r.kind!=='lendo'&&(q?r.kind!=='fora'||jnView.f==='fora':jnIn(r,jnView.f))&&(!jnView.tipo||r.s?.c===jnView.tipo)&&(!q||fold(r.nome+' '+(r.info?.sub||'')+' '+r.id).includes(q)))
   .sort((a,b)=>(a.s?.next||'').localeCompare(b.s?.next||'')||(b.s?.n||0)-(a.s?.n||0)||+b.id-+a.id);
 }
 function jnUsed(){
@@ -7910,7 +7910,7 @@ function jnDrawAll(){
  u.hint.textContent=late.length?late.length+(late.length===1?' tentativa atrasada.':' tentativas atrasadas.')+' A lista já está por urgência.':'Nenhuma tentativa atrasada.';
  u.hintB.hidden=!late.length;u.hintB.textContent=(late.length===1?'Passar para ':'Passar as '+late.length+' para ')+dm(tomorrow);u.hintGo=()=>jnAct(late.map(r=>r.id),'adiar',{date:tomorrow,what:'atrasadas passadas para '+dm(tomorrow)});
  u.tw.replaceChildren();
- if(!vis.length)el('p',jnRead.running&&!jnRead.complete?'Lendo seus cards no CRM…':v.q||v.tipo?'Nenhum cliente com esse filtro.':v.f==='hoje'?'Tudo feito por hoje.':'Nenhum cliente aqui.',u.tw,'empty');
+ if(!vis.length)el('p',jnRead.running&&!jnRead.complete?'Lendo seus cards no CRM…':v.q||v.tipo?'Nenhum cliente com esse filtro.':jnRead.running?'Nenhum cliente aqui até agora. A leitura do CRM continua.':v.f==='hoje'?'Tudo feito por hoje.':'Nenhum cliente aqui.',u.tw,'empty');
  else{
   const t=el('table',undefined,u.tw),hr=el('tr',undefined,el('thead',undefined,t)),out=v.f==='fora';
   const th=(x,w)=>{const e=el('th',x,hr);e.scope='col';if(w)e.style.width=w;return e;};
