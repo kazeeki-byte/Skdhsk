@@ -409,4 +409,28 @@ test('Janela 4 · horário livre',()=>{
  const u=new Set(['2026-12-24 09:00','2026-12-24 09:15']);assert.equal(jnFreeTime('2026-12-24',u),'09:30');assert.equal(jnFreeTime('2026-12-24',u,'14:10'),'14:10');assert.equal(jnFreeTime('2026-12-24',u,'09:15'),'09:30');
 });
 }
+{
+const {blockCards,blockSign,blockPending,blockSaved}=pure('bloco',['blockCards','blockSign','blockPending','blockSaved']);
+const c={id:7,pipeline_id:'2',stage_id:'9',owner_id:'137',status:'open',won_at:null,lost_at:null,next_activity_id:'55',next_due_at:'2026-12-20 09:00:00',last_interaction_at:'2026-12-10 10:00:00'},ctx={opp:'7',p:'2',me:'137'};
+const a={kind:'activity',activity_id:55,opportunity_id:7,owner_id:137,status:'overdue',completed_at:null,due_at:'2026-12-20 09:00:00',title:'Retorno'};
+test('Bloco 1 · só aceita card pedido e resposta no formato esperado',()=>{
+ assert.deepEqual([...blockCards(['7'],[{id:7,card:c},{id:8,card:{id:8}},{id:'7',card:{id:9}}]).keys()],['7']);assert.throws(()=>blockCards(['7'],undefined));
+});
+test('Bloco 2 · assinatura muda com interação, atividade ou prazo; sem os campos não compara',()=>{
+ const s=blockSign(c);assert.ok(s);assert.equal(blockSign({...c,stage_id:'1'}),s);
+ for(const d of [{last_interaction_at:'2026-12-11 10:00:00'},{next_activity_id:'56'},{next_due_at:'2026-12-21 09:00:00'},{next_activity_id:null}])assert.notEqual(blockSign({...c,...d}),s);
+ assert.equal(blockSign({id:7}),'');assert.equal(blockSign(null),'');
+});
+test('Bloco 3 · pendência do lote: qualquer diferença cai na leitura completa',()=>{
+ assert.deepEqual(blockPending(c,[a],ctx),{key:'55',oldDue:'2026-12-20 09:00',stageId:'9',dueAt:a.due_at,title:'Retorno'});
+ for(const d of [{owner_id:'25'},{pipeline_id:'1'},{status:'won'},{won_at:'x'},{next_activity_id:null},{next_due_at:'2026-12-21 09:00:00'},{id:8}])assert.equal(blockPending({...c,...d},[a],ctx),null);
+ for(const d of [{owner_id:1},{completed_at:'x'},{status:'completed'},{activity_id:56},{opportunity_id:8}])assert.equal(blockPending(c,[{...a,...d}],ctx),null);
+ assert.equal(blockPending(c,[],ctx),null);assert.equal(blockPending(null,[a],ctx),null);
+});
+test('Bloco 4 · prova do novo prazo',()=>{
+ const p={opp:'7',key:'55',desired:'2026-12-20 09:00',me:'137'};assert.equal(blockSaved(c,p),true);
+ for(const d of [{key:'56'},{desired:'2026-12-21 09:00'},{desired:''},{key:''},{me:'25'},{opp:'8'}])assert.equal(blockSaved(c,{...p,...d}),false);
+ assert.equal(blockSaved(undefined,p),false);
+});
+}
 console.log('unit: '+count+' testes aprovados');

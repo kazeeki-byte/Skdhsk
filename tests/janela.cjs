@@ -52,10 +52,14 @@ async function open(browser,s){
   if(u.pathname.endsWith('/kanban'))return r.fulfill({contentType:'text/html',body:'<!doctype html><html><head><meta charset="utf-8"><script src="/jq.js"></script></head><body><script>('+kanban+')()</script></body></html>'});
   if(/zpro_attendance/.test(u.pathname)){s.zpro++;return r.fulfill({json:{}});}
   if(u.pathname.endsWith('/opportunities'))return r.fulfill({contentType:'text/html',body:'<table><thead><tr><th>Título</th><th>Funil</th><th>Etapa</th><th>Status</th><th>Responsável</th><th>Valor</th></tr></thead><tbody>'+[...s.cards.values()].map(c=>'<tr><td><a class="crm360-opp-list-title" href="/admin/crm_kanban360/opportunities/detail/'+c.id+'">'+c.nome+'</a><div class="crm360-opp-list-sub">Contato</div></td><td>'+(c.p==='2'?'RNV Renovações':'Comercial')+'</td><td>'+c.stage+'</td><td>Aberta</td><td>'+c.owner+'</td><td>R$ 450,00</td></tr>').join('')+'</tbody></table>'});
+  if(u.pathname.endsWith('/kanban/cards-status')){
+   const ids=new URLSearchParams(q.postData()).getAll('opportunity_ids[]');s.blocos=(s.blocos||0)+1;if(s.semBloco)return r.fulfill({status:500,json:{}});
+   return r.fulfill({json:{success:true,data:{changed:ids.map(k=>s.cards.get(k)).filter(Boolean).map(c=>{const a=c.acts.filter(x=>x.status==='pending').sort((x,y)=>x.due_at.localeCompare(y.due_at))[0];return {id:c.id,card:{id:c.id,last_interaction_at:c.inter.map(x=>x.created_at).sort().at(-1)||null,next_activity_id:a?String(a.activity_id):null,next_due_at:a?.due_at||null}};})}}});
+  }
   const m=u.pathname.match(/\/opportunity_center\/(\w+)\/(\d+)$/);if(!m)return r.abort();
   const c=s.cards.get(m[2]),f=new URLSearchParams(q.postData()||'');
   if(m[1]==='load')return r.fulfill({json:{success:true,card:c,data:{bootstrap:{current_staff_id:137,opportunity:{id:c.id,owner_id:137,pipeline_id:+c.p,status:'open'}}}}}).catch(()=>{});
-  if(m[1]==='timeline'){if(u.searchParams.get('type')==='system_change')return r.fulfill({json:{data:{items:[]}}});return r.fulfill({json:{data:{opportunity_id:c.id,items:[...c.inter,...c.acts].reverse().map(x=>x.status==='pending'&&x.due_at<new Date(Date.now()-3*3600e3).toISOString().slice(0,19).replace('T',' ')?{...x,status:'overdue'}:x),counts:{activity_pending:c.acts.filter(a=>a.status==='pending').length}}}}).catch(()=>{});}
+  if(m[1]==='timeline'){if(u.searchParams.get('type')==='commercial_activity')(s.lidos=s.lidos||[]).push(m[2]);if(u.searchParams.get('type')==='system_change')return r.fulfill({json:{data:{items:[]}}});return r.fulfill({json:{data:{opportunity_id:c.id,items:[...c.inter,...c.acts].reverse().map(x=>x.status==='pending'&&x.due_at<new Date(Date.now()-3*3600e3).toISOString().slice(0,19).replace('T',' ')?{...x,status:'overdue'}:x),counts:{activity_pending:c.acts.filter(a=>a.status==='pending').length}}}}).catch(()=>{});}
   s.posts.push({r:m[1],id:m[2],...Object.fromEntries(f)});
   const act=s.on?await s.on(m[1],m[2],s.posts.length):null;
   if(typeof act==='number')return r.fulfill({status:act,json:{success:false}}).catch(()=>{});
@@ -63,11 +67,11 @@ async function open(browser,s){
   const now=new Date(Date.now()-3*3600e3).toISOString().slice(0,19).replace('T',' ');
   if(m[1]==='save_interaction'){const i=++seq;c.inter.push({kind:'interaction',id:i,activity_id:0,opportunity_id:c.id,created_at:now,body:f.get('body')});if(f.get('on')==='1')c.acts.push({kind:'activity',activity_id:++seq,interaction_id:i,opportunity_id:c.id,owner_id:137,status:'pending',completed_at:null,due_at:f.get('date')+' '+f.get('time')+':00',created_at:now});}
   if(m[1]==='complete_activity')Object.assign(c.acts.find(a=>String(a.activity_id)===f.get('activity_id')),{status:'completed',completed_at:now});
-  if(m[1]==='postpone_activity')c.acts.find(a=>String(a.activity_id)===f.get('activity_id')).due_at=f.get('date')+' '+f.get('time')+':00';
+  if(m[1]==='postpone_activity')c.acts.find(a=>String(a.activity_id)===f.get('activity_id')).due_at=(f.get('next_date')||f.get('date'))+' '+(f.get('next_time')||f.get('time'))+':00';
   if(act==='perdida')return r.abort().catch(()=>{});
   return r.fulfill({json:{success:true}}).catch(()=>{});
  });
- const start=async()=>{await p.evaluate(()=>{localStorage.setItem('sphubs-silent-alerts-v058','off');localStorage.setItem('sphubs-monitor-auto-v1','off');});await p.addScriptTag({content:script});};
+ const start=async()=>{await p.evaluate(()=>{window.csrfData={token_name:'csrf_token_name',hash:'ficticio'};localStorage.setItem('sphubs-silent-alerts-v058','off');localStorage.setItem('sphubs-monitor-auto-v1','off');});await p.addScriptTag({content:script});};
  await p.goto('https://teste.invalid/admin/crm_kanban360/kanban?pipeline_id=2');await start();
  p.on('load',()=>{p.volta=start();});
  p.j=p.locator('#sphubs-janela-v1');p.linha=n=>p.j.locator('tbody tr',{hasText:n});p.rodape=t=>p.j.locator('footer').getByText(t).waitFor({timeout:60000});
@@ -96,6 +100,18 @@ const pend=c=>c.acts.filter(a=>a.status==='pending'),cad=(p,k,f='2')=>p.evaluate
   assert.equal(pend(c).length,1);assert.notEqual(pend(c)[0].activity_id,old);assert.equal(pend(c)[0].due_at.slice(0,10),util(day(3)));
   const x=await cad(p,'202');assert.equal(x.n,3);assert.equal(x.next,util(day(3)));assert.equal(p.dialogos||0,0);assert.equal(await p.locator('iframe').count(),0);
  });
+ await test('Atualizar relê só o card que mudou no CRM',base3(),async(p,s)=>{
+  assert.equal(s.lidos.length,4);s.lidos=[];const atualizar=async()=>{await p.j.getByRole('button',{name:'Atualizar'}).click();await p.waitForTimeout(800);await p.j.getByText(/Lido às/).waitFor({timeout:30000});};
+  await atualizar();assert.deepEqual(s.lidos,[]);
+  const c=s.cards.get('203');c.inter.push({kind:'interaction',id:++seq,activity_id:0,opportunity_id:203,created_at:day(0)+' 08:00:00',body:'Retomada 4/6 · '+REN+' · Objetivo.'});
+  await atualizar();assert.deepEqual(s.lidos,['203']);assert.equal((await cad(p,'203')).n,4);
+  s.lidos=[];pend(s.cards.get('202'))[0].due_at=util(day(9))+' 10:00:00';await atualizar();assert.deepEqual(s.lidos,['202']);assert.equal((await cad(p,'202')).next,util(day(9)));
+  s.lidos=[];s.semBloco=true;await atualizar();assert.deepEqual(s.lidos,[]);assert.equal(s.posts.length,0);
+ });
+ await test('Adiar com resposta perdida: relê e não envia de novo',base3(),async(p,s)=>{
+  s.on=()=>'perdida';await p.linha('Padaria').getByLabel(/Próximo contato/).fill(util(day(8)));await p.rodape(/data mudada/);await p.rodape('Tudo gravado');
+  assert.equal(s.posts.length,1);assert.equal((await cad(p,'202')).next,util(day(8)));
+ });
  await test('Desfazer em 6 s: nada chega ao CRM',base3(),async(p,s)=>{
   await p.linha('Padaria').getByRole('button',{name:'Não respondeu'}).click();await p.j.getByRole('button',{name:'Desfazer'}).click();await p.waitForTimeout(7000);
   assert.equal(s.posts.length,0);assert.equal((await cad(p,'202')).n,2);await p.linha('Padaria').waitFor();
@@ -111,7 +127,7 @@ const pend=c=>c.acts.filter(a=>a.status==='pending'),cad=(p,k,f='2')=>p.evaluate
  await test('Clicar numa tentativa, para frente e para trás; a leitura não desfaz o ajuste',base3(),async(p,s)=>{
   await p.linha('Padaria').getByRole('button',{name:/^1ª tentativa/}).click();await p.rodape('Tudo gravado');assert.equal((await cad(p,'202')).n,0);
   await p.j.getByRole('button',{name:'Atualizar'}).click();await p.waitForTimeout(500);await p.j.getByText(/Lido às/).waitFor({timeout:30000});assert.equal((await cad(p,'202')).n,0);
-  await p.j.getByRole('button',{name:/^Próximos dias/}).click();await p.linha('Hotel Serra').getByRole('button',{name:/^6ª tentativa/}).click();await p.rodape('Tudo gravado');assert.equal((await cad(p,'203')).n,5);assert.match(s.posts.at(-1).note,/levado para a tentativa 6\/6/);
+  await p.j.getByRole('button',{name:/^Próximos dias/}).click();await p.linha('Hotel Serra').getByRole('button',{name:/^6ª tentativa/}).click();await p.rodape('Tudo gravado');assert.equal((await cad(p,'203')).n,5);assert.match(s.posts.at(-1).notes,/levado para a tentativa 6\/6/);
  });
  await test('Vários marcados de uma vez e card fora da cadência',base3(),async(p,s)=>{
   await p.j.getByLabel('Marcar todos').check();await p.j.locator('aside').getByText('2 clientes marcados').waitFor();await p.j.locator('aside').getByRole('button',{name:'Não respondeu'}).click();await p.rodape(/faltam 1/);await print(p,'3-gravando');await p.rodape('Tudo gravado');

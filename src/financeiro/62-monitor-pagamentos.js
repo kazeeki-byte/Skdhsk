@@ -169,7 +169,7 @@ const monUI={};
  cb.onchange=()=>{try{localStorage.setItem(MON_AUTO,cb.checked?'on':'off');}catch{say('Não foi possível guardar esta preferência.');}};
  dayView.insertBefore(s,dayView.children[1]||null); // acima de Pagamentos e contratos
 }
-function monRender(){
+function monRender(day=true){
  const st=monState,today=followDate(0),ago=d=>{const n=monDays(today,d);return n===0?'hoje':n===1?'ontem':'em '+dm(d);},s=n=>n===1?'':'s';
  monUI.btn.disabled=st.busy;
  monUI.status.textContent=st.busy?st.note:st.err?'Não conferido. '+st.err:st.at?'Conferido às '+st.at+'.':monAuto()?'A primeira conferência começa em alguns segundos.':'Ainda não conferido.';
@@ -205,8 +205,9 @@ function monRender(){
    });
   }
  }
- try{dayRender();syncMini();}catch(e){fault('monitor','pagamentos','desenhar','operacional',e);}
+ if(day)try{dayRender();syncMini();}catch(e){fault('monitor','pagamentos','desenhar','operacional',e);}
 }
 // Aba aberta direto num card (link do próprio monitor): espera 2 minutos, para não repetir a leitura da aba principal.
 monState.next=Date.now()+(new URLSearchParams(location.search).get('opportunity_id')?120000:8000);
-monRender();setInterval(monTick,5000);
+// Na carga desenha só a própria seção: o Meu dia usa partes montadas depois deste arquivo (renovações) e se desenha ao ser aberto e a cada conferência.
+monRender(false);setInterval(monTick,5000);

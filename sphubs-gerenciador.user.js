@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         SPHubs - Gerenciador de Carteira
 // @namespace    caio-sp-segmed
-// @version      0.10.2.0
+// @version      0.10.3.0
 // @description  Atendimento por card com cadência de retomadas, retomada de marcados, preservação do retorno, rascunhos e conferência financeira
 // @match        https://app.crmsphubs.com.br/admin/*
 // @run-at       document-idle
@@ -122,7 +122,7 @@
 // 0.6.8: leitura de agenda tolerante a transições do Kanban; observador de avisos só durante execuções;
 // rastreio nativo completo (rede, histórico após reabertura, atributos do card). Gravações e provas inalteradas.
 // 0.9.1.0: configuração central. Versão e identidade do usuário num lugar só; as conferências de identidade continuam onde estavam.
-const VERSION='0.10.2.0';
+const VERSION='0.10.3.0';
 const ME_ID='137',ME_NAME='Caio Nunes Amelotti';
 // 0.9.1.0: registro central de falhas. Guarda só o que ajuda a diagnosticar: quando, versão, módulo, operação, etapa,
 // categoria (critica | operacional | visual), um código técnico, se a operação pode ser recuperada e quantas vezes repetiu.
@@ -314,27 +314,28 @@ const traffic=(()=>{
  // 0.9.6.2: leituras de fundo (escopo Leitura: Desempenho, Perdas, Renovações) dão a vez às leituras do card aberto
  // (contrato, compromissos, conferências) desta aba. A fila única e o intervalo entre consultas continuam valendo para todas.
  let front=0;
- async function read(fn,scope){
+ // slowMs: a leitura em bloco demora mais por natureza e não é sinal de CRM lento.
+ async function read(fn,scope,slowMs=2000){
   guard(scope);
   if(!navigator.locks?.request)throw Error('Trava de leitura indisponível.');
-  if(scope==='batch'){for(let n=0;front>0&&n<600;n++)await new Promise(r=>setTimeout(r,50));guard(scope);return locked(fn,scope);}
+  if(scope==='batch'){for(let n=0;front>0&&n<600;n++)await new Promise(r=>setTimeout(r,50));guard(scope);return locked(fn,scope,slowMs);}
   front++;
-  try{return await locked(fn,scope);}finally{front--;}
+  try{return await locked(fn,scope,slowMs);}finally{front--;}
  }
- function locked(fn,scope){
+ function locked(fn,scope,slowMs){
   return navigator.locks.request('sphubs-reads-826',async()=>{
    guard(scope);
    while(true){
     const delay=get('read')+(slow(scope)?1000:125)-Date.now();
     if(delay<=0||delay>1000)break;
-    await new Promise(resolve=>setTimeout(resolve,delay));guard(scope);
+    await wait(delay);guard(scope);
    }
    guard(scope);const start=Date.now();put('read',start);stats.reads++;
    try{
     const result=await fn();
     if(get(key(scope,'failure'))>=start-60000)put(key(scope,'failure'),0);
     return result;
-   }finally{if(Date.now()-start>=2000)caution(scope);}
+   }finally{if(Date.now()-start>=slowMs)caution(scope);}
   });
  }
  function alertError(d){
@@ -965,7 +966,7 @@ function alertSnapshot(){return {dialogs:alertDialogs().length,controls:alertDia
 function checkOperationAccess(){
  if(currentExecution?.denied)throw Error('HTTP 403. Acesso recusado nesta operação. Confira o card antes de prosseguir.');
 }
-function assertScan(){checkOperationAccess();traffic.guard(loadingBoard?'board':quickRunning||followRunning||resultRunning?'all':'native');if(document.hidden)throw Error('A aba saiu da tela. Confira o card antes de continuar.');if(stopScan)throw Error('Leitura interrompida.');if(!scanning||activePipeline()!==pid||location.pathname.replace(/\/$/,'')!=='/admin/crm_kanban360/kanban')throw Error('Funil ou página alterados.');}
+function assertScan(){checkOperationAccess();traffic.guard(loadingBoard?'board':quickRunning||followRunning||resultRunning?'all':'native');if(document.hidden&&!rbRunning)throw Error('A aba saiu da tela. Confira o card antes de continuar.');if(stopScan)throw Error('Leitura interrompida.');if(!scanning||activePipeline()!==pid||location.pathname.replace(/\/$/,'')!=='/admin/crm_kanban360/kanban')throw Error('Funil ou página alterados.');}
 function proofDeadline(deadline){if(deadline&&Date.now()>=deadline)throw Error('Prazo de confirmação atingido; a gravação pode ter ocorrido. Confira o histórico e a aba Pendências. Não repita a operação.');}
 const gateQuiet=quietWindow();let gateRun=null;
 const gateAlertSelector='#crm360-commitment-alert-host,#crm360-overdue-commitment-dialog,.crm360-overdue-commitment-dialog';
@@ -1086,7 +1087,21 @@ function checkedField(s,scope,allowHidden=false){const e=one(s,scope);if(!e||e.d
 
 function setField(e,v){e.value=v;e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));if(e.value!==v)throw Error('Campo rejeitou o preenchimento.');}
 
-const wait=ms=>new Promise(r=>setTimeout(r,ms));
+// Fora da tela, o Chrome atrasa os temporizadores da página. Um worker mantém o ritmo; sem ele, vale o temporizador comum.
+const bgTimer={worker:null,failed:false,seq:0,waiting:new Map()};
+function bgWait(ms){
+ return new Promise(done=>{
+  const n=++bgTimer.seq,end=()=>{if(bgTimer.waiting.delete(n))done();};bgTimer.waiting.set(n,end);setTimeout(end,ms);
+  try{
+   if(!bgTimer.worker&&!bgTimer.failed){
+    const url=URL.createObjectURL(new Blob(['onmessage=e=>setTimeout(()=>postMessage(e.data[0]),e.data[1])'],{type:'text/javascript'}));
+    bgTimer.worker=new Worker(url);bgTimer.worker.onmessage=e=>bgTimer.waiting.get(e.data)?.();bgTimer.worker.onerror=()=>{bgTimer.failed=true;bgTimer.worker=null;};
+   }
+   bgTimer.worker?.postMessage([n,ms]);
+  }catch{bgTimer.failed=true;bgTimer.worker=null;}
+ });
+}
+const wait=ms=>document.hidden?bgWait(ms):new Promise(r=>setTimeout(r,ms));
 async function prepareLoss(){
  if(busy||scanning)throw Error('Operação em andamento.');
  const r=getChosen(),x=checkReview(r),d=verifyDrawer(r),stage=stageOf(d);
@@ -1100,6 +1115,49 @@ function prepareSchedule(){return executionLock(async()=>{const r=getChosen(),x=
 // pilot of up to three explicitly selected commitments. No automatic losses.
 const EKEY='sphubs-carteira-execution-v040';
 
+// 0.10.3.0: leitura em bloco. É a consulta que o próprio Kanban faz para se atualizar (POST kanban/cards-status, até 100 cards, não grava).
+// Devolve o card inteiro: responsável, etapa, próxima atividade, prazo e última interação. Card que você não pode ver não vem na resposta.
+const BLOCK_MAX=100,BLOCK_SLOW_MS=15000;
+async function crmBlock(p,ids,scope='batch'){
+ const out=new Map();
+ for(let n=0;n<ids.length;n+=BLOCK_MAX){
+  const c=window.csrfData;if(!c?.token_name||!c.hash)throw Error('Token do CRM não encontrado. Recarregue a página.');
+  const body=new URLSearchParams({pipeline_id:p});for(const k of ids.slice(n,n+BLOCK_MAX))body.append('opportunity_ids[]',k);body.set(c.token_name,c.hash);
+  const j=await readFinancialJSON('/admin/crm_kanban360/kanban/cards-status',{method:'POST',body,cache:'no-store',timeoutMs:25000,slowMs:BLOCK_SLOW_MS},scope);
+  for(const [k,card] of blockCards(ids,j.data?.changed))out.set(k,card);
+ }
+ return out;
+}
+// <pure:bloco>
+function blockCards(ids,changed){
+ if(!Array.isArray(changed))throw Error('O CRM não respondeu a leitura em bloco.');
+ const out=new Map();
+ for(const e of changed){const k=String(e?.id??e?.card?.id??'');if(ids.includes(k)&&e?.card&&typeof e.card==='object'&&(e.card.id==null||String(e.card.id)===k))out.set(k,e.card);}
+ return out;
+}
+const blockSlot=v=>{const s=String(v||'').replace('T',' ').slice(0,16);return /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(s)?s:'';};
+const blockId=v=>/^[1-9]\d*$/.test(String(v??''))?String(v):'';
+// Assinatura do que muda quando alguém mexe no histórico ou no compromisso do card. Vazia = o CRM não mandou os campos: não dá para comparar.
+// Conferido no CRM real em 22/12/2026: em 12 de 12 cards, a última interação e a próxima atividade eram iguais às do histórico.
+function blockSign(c){
+ if(!c||!('last_interaction_at' in c)||!('next_activity_id' in c)||!('next_due_at' in c))return '';
+ return [String(c.last_interaction_at||'-').slice(0,19),blockId(c.next_activity_id)||'-',blockSlot(c.next_due_at)||'-'].join('|');
+}
+// Pendência única do lote a partir do bloco e do histórico. Qualquer diferença devolve null: o lote cai na leitura completa do card.
+function blockPending(c,items,{opp,p,me}){
+ const key=blockId(c?.next_activity_id),due=blockSlot(c?.next_due_at),stageId=blockId(c?.stage_id);
+ if(!key||!due||!stageId||String(c.id)!==opp||String(c.pipeline_id)!==p||String(c.owner_id)!==me||c.won_at||c.lost_at||c.status!=='open')return null;
+ const hits=(Array.isArray(items)?items:[]).filter(i=>i?.kind==='activity'&&String(i.activity_id)===key);
+ if(hits.length!==1)return null;
+ const a=hits[0];
+ if(a.completed_at||!['pending','overdue'].includes(a.status)||String(a.owner_id)!==me||String(a.opportunity_id)!==opp||blockSlot(a.due_at)!==due)return null;
+ return {key,oldDue:due,stageId,dueAt:a.due_at,title:String(a.title||'')};
+}
+// Prova do novo prazo: a mesma atividade, no card aberto e seu, com o prazo pedido.
+function blockSaved(c,{opp,key,desired,me}){
+ return !!c&&String(c.id)===opp&&String(c.owner_id)===me&&c.status==='open'&&!c.won_at&&!c.lost_at&&!!blockId(key)&&blockId(c.next_activity_id)===String(key)&&!!desired&&blockSlot(c.next_due_at)===desired;
+}
+// </pure:bloco>
 // Uma aba duplicada recebe uma cópia de sessionStorage. Ela nunca herda autorização.
 let journal=read(sessionStorage,EKEY);
 journal=journal.items?{...logOnly(journal),restored:true,stop:'Fila anterior apenas para conferência. Gere uma nova prévia para os itens não iniciados.'}:null;
@@ -1748,7 +1806,10 @@ function syncNav(){const a=areaOf[currentTab];{const open=navMore||EXTRA_AREAS.i
 function syncHoldBadge(){let n=0;try{n=holdEntries().filter(e=>e.blocked).length;}catch{}if(n)areas.mais.dataset.badge=String(n);else delete areas.mais.dataset.badge;areas.mais.title=n?n+' pendência(s) de execução para conferir em Ajustes → Pendências':'';}
 const wallet=views.wallet, agenda=views.agenda, scanView=views.scan, reviewView=views.review, config=views.settings;
 el('h4','1. Selecione as oportunidades',wallet);wallet.append(count);
-const loadAllBtn=btn(wallet,'Carregar carteira completa',loadFullBoard);loadAllBtn.classList.add('primary');el('p','Carrega filas em paralelo, uma página por vez em cada fila, e lê o Kanban ao terminar. Respeita os filtros do CRM; se aparecer um aviso, feche-o ou autorize nas opções avançadas de Avisos do CRM. Nenhum compromisso é alterado.',wallet,'muted');
+// 0.10.3.0: ao lado do Ler Kanban, no topo de todas as abas, com a mesma largura.
+const loadAllBtn=btn(top,'Carregar carteira completa',loadFullBoard);loadAllBtn.title='Carrega todos os cards do funil, respeitando os filtros do CRM, e lê o Kanban ao terminar';
+top.style.cssText='display:grid;grid-template-columns:repeat(2,minmax(0,1fr))';top.firstElementChild.classList.add('primary');
+el('p','Carregar carteira completa, no topo, carrega filas em paralelo, uma página por vez em cada fila, e lê o Kanban ao terminar. Respeita os filtros do CRM; se aparecer um aviso, feche-o ou autorize nas opções avançadas de Avisos do CRM. Nenhum compromisso é alterado.',wallet,'muted');
 const boardBox=el('div',undefined,wallet,'section');el('h4','Seleção direta no Kanban',boardBox);const boardStatus=el('p','0 marcados',boardBox,'counter');const boardToggle=btn(boardBox,'Ativar seleção no Kanban',()=>{if(boardMode){boardMode=false;syncBoardMarks();say('Modo de seleção desativado. Marcações mantidas nesta aba.');return;}ensureBoardIdle();scan();if(!DEFAULTS[pid])throw Error('Abra o Kanban primeiro.');boardMode=true;boardPid=pid;syncBoardMarks();say('Marque as caixas nos cards do próprio CRM.');});boardToggle.classList.add('primary');
 const boardTools=el('div',undefined,boardBox,'row');const boardAttend=btn(boardTools,'Atender marcados',startMarked);boardAttend.classList.add('primary');
 const boardContinue=btn(boardTools,'Continuar',()=>resumeMarked('resume'));
@@ -3752,10 +3813,8 @@ async function dueAsk(p){
  dueAsking=true;dueAskError='';dueRender();rbRefresh();
  try{
   for(let n=0;n<ids.length;n+=100){
-   const part=ids.slice(n,n+100),c=window.csrfData;if(!c?.token_name||!c.hash)throw Error('Token do CRM não encontrado. Recarregue a página.');
-   const body=new URLSearchParams({pipeline_id:p});for(const k of part)body.append('opportunity_ids[]',k);body.set(c.token_name,c.hash);
-   const j=await readFinancialJSON('/admin/crm_kanban360/kanban/cards-status',{method:'POST',body,cache:'no-store',timeoutMs:25000},'due');
-   const at=Date.now();for(const [k,owner] of dueOwnersFrom(part,j.data?.changed,ME_ID))dueServer.set(p+':'+k,{owner,at});
+   const part=ids.slice(n,n+100),cards=await crmBlock(p,part,'due');
+   const at=Date.now();for(const [k,owner] of dueOwnersFrom(part,[...cards].map(([id,card])=>({id,card})),ME_ID))dueServer.set(p+':'+k,{owner,at});
   }
   // Sobrou card sem resposta: não insiste sozinho; o botão tenta de novo.
   if(activePipeline()===p&&pid===p&&dueToAsk(p).length)dueAskError='O CRM não informou o responsável de alguns cards.';
@@ -3765,8 +3824,39 @@ async function dueAsk(p){
  dueRender();rbRefresh();
 }
 async function lookupOverdue(){ensureBoardIdle();scan();sanGuard();dueAskError='';dueLoad();await dueAsk(pid);}
+// 0.10.3.0: o lote lê os próximos cards em bloco. O histórico continua sendo lido card a card, porque só ele conta as pendências.
+const RB_GROUP=15,RB_BLOCK_MS=120000,rbBlock=new Map(),rbSent=new Map();
+let rbUserOk=false; // o primeiro card de cada execução passa pela leitura completa, que confirma o usuário da sessão
+async function rbWarm(p){
+ const k=rbJob.queue[0],old=rbBlock.get(k);
+ if(!rbUserOk||old&&Date.now()-old.at<RB_BLOCK_MS)return;
+ const ids=rbJob.queue.slice(0,RB_GROUP);let got=new Map();
+ try{got=await crmBlock(p,ids,'due');}catch(e){fault('agenda','lote','ler_bloco','operacional',e,{recoverable:true});}
+ rbBlock.clear();const at=Date.now();for(const v of ids)rbBlock.set(v,{card:got.get(v)||null,at}); // sem resposta: leitura completa
+}
+async function rbTimelineDue(k){
+ const j=await readFinancialJSON('/admin/crm_kanban360/opportunity_center/timeline/'+k+'?page=1&limit=20&type=all_records&sort=newest',{},'due');
+ return {j,t:j.data||j};
+}
+function rbTimelineCheck(r,j,t){
+ if(!Array.isArray(t.items)||[t.opportunity_id,j.opportunity_id,...t.items.map(i=>i?.opportunity_id)].some(v=>v!=null&&id(v)!==r.id)||
+    Number(t.counts?.activity_pending)!==1||Number(t.counts?.activity_overdue)>1)throw Error('Histórico sem confirmação de uma única pendência. Confira pelo card.');
+}
+function rbDueCheck(r,t,dueAt){
+ const current=liveMarkMap().get(r.id);
+ if(!current||current.dataset.nextDueAt&&driveDate(current.dataset.nextDueAt)!==driveDate(dueAt))throw Error('Prazo mudou no Kanban.');
+ if(r.state==='overdue'&&(driveDate(dueAt)>=driveTime()||Number(t.counts.activity_overdue)!==1))throw Error('Vencimento não confirmado pelo servidor.');
+}
 async function rbReadServer(r,p){
- const b=await rbLoadJSON(r,p),o=b.opportunity,a=b.next_activity;
+ const quick=rbUserOk?rbBlock.get(r.id)?.card:null;
+ if(quick){
+  const {j,t}=await rbTimelineDue(r.id),a=blockPending(quick,t.items,{opp:r.id,p,me:ME_ID});
+  if(a&&(r.stage==='?'||r.stage===a.stageId)){
+   rbTimelineCheck(r,j,t);rbDueCheck(r,t,a.dueAt);
+   return {id:r.id,name:r.name,read:true,ok:false,include:true,key:a.key,oldDue:a.oldDue,stageId:a.stageId,server:true,title:norm(a.title),link:''};
+  }
+ }
+ const b=await rbLoadJSON(r,p),o=b.opportunity,a=b.next_activity;rbUserOk=true;
  if(id(o.owner_id)!==ME_ID||o.won_at||o.lost_at||!['open','aberto'].includes(fold(o.status)))throw Error('Card fora da sua carteira aberta.');
  const key=id(a?.id??a?.activity_id),stageId=id(o.stage_id);
  const parts=norm(a?.due_at).split(/[ T]/),oldDue=structuredSlot(parts[0],parts[1]);
@@ -3774,13 +3864,7 @@ async function rbReadServer(r,p){
    [a.id,a.activity_id].some(v=>v!=null&&id(v)!==key)||a.opportunity_id!=null&&id(a.opportunity_id)!==r.id||
    [a.owner_id,a.assigned_to,a.staff_id].some(v=>v!=null&&id(v)!==ME_ID)||
    r.stage!=='?'&&r.stage!==stageId)throw Error('Atividade, etapa ou prazo sem confirmação. Confira pelo card.');
- const j=await readFinancialJSON('/admin/crm_kanban360/opportunity_center/timeline/'+r.id+'?page=1&limit=20&type=all_records&sort=newest',{},'due');
- const t=j.data||j;
- if(!Array.isArray(t.items)||[t.opportunity_id,j.opportunity_id,...t.items.map(i=>i?.opportunity_id)].some(v=>v!=null&&id(v)!==r.id)||
-    Number(t.counts?.activity_pending)!==1||Number(t.counts?.activity_overdue)>1)throw Error('Histórico sem confirmação de uma única pendência. Confira pelo card.');
- const current=liveMarkMap().get(r.id);
- if(!current||current.dataset.nextDueAt&&driveDate(current.dataset.nextDueAt)!==driveDate(a.due_at))throw Error('Prazo mudou no Kanban.');
- if(r.state==='overdue'&&(driveDate(a.due_at)>=driveTime()||Number(t.counts.activity_overdue)!==1))throw Error('Vencimento não confirmado pelo servidor.');
+ const {j,t}=await rbTimelineDue(r.id);rbTimelineCheck(r,j,t);rbDueCheck(r,t,a.due_at);
  return {id:r.id,name:r.name,read:true,ok:false,include:true,key,oldDue,stageId,server:true,
   title:norm(a.title||a.subject),link:id(a.interaction_id)};
 }
@@ -3791,7 +3875,7 @@ async function rbPost(k,x,step,onSend){
  const c=window.csrfData;if(!c?.token_name||!c.hash)throw Error('Token do CRM não encontrado. Recarregue a página.');
  const url='/admin/crm_kanban360/opportunity_center/postpone_activity/'+k;
  return traffic.read(async()=>{
-  const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),RB_SLOW_MS),body=new URLSearchParams({activity_id:x.key,next_date:x.date,next_time:x.time,notes:''});body.set(c.token_name,c.hash);
+  const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),RB_SLOW_MS),body=new URLSearchParams({activity_id:x.key,next_date:x.date,next_time:x.time,notes:x.note||''});body.set(c.token_name,c.hash);
   onSend();
   try{
    const r=await fetch(url,{method:'POST',body,credentials:'same-origin',redirect:'error',signal:abort.signal,headers:{'X-Requested-With':'XMLHttpRequest',Accept:'application/json'}});
@@ -3809,7 +3893,7 @@ function rbBoardCard(k,json){
   else if(typeof window.crm360KanbanRefreshCard==='function')window.crm360KanbanRefreshCard(k);
  }catch{}
 }
-// Um card do lote, já lido e com data (rbNext). Termina em done, skipped (nada gravado; notSent = dá para tentar de novo) ou uncertain.
+// Um card do lote, já lido e com data (rbNext). Aceito pelo CRM, fica em rbSent até a conferência do grupo (rbConfirm). Senão termina em done, skipped (nada gravado; notSent = dá para tentar de novo) ou uncertain.
 async function rbOne(r,p,x,item){
  const step=item.steps[0],started=Date.now();let sent=false;
  const skip=reason=>{item.status='skipped';item.error=reason;sanPersist();};
@@ -3823,7 +3907,8 @@ async function rbOne(r,p,x,item){
   step.postMs=Date.now()-started;
   if(res.reply==='reload'){step.httpStatus=res.status;throw Error('O CRM recusou a gravação (HTTP '+res.status+').');}
   item.status='uncertain';sanPersist();
-  const state=await rbSettle(r,p,item,res.reply==='ok'?[0,1500,3000,6000]:[0,3000,6000,10000]);
+  if(res.reply==='ok'){rbSent.set(x.id,res.json);return;}
+  const state=await rbSettle(r,p,item,[0,3000,6000,10000]);
   if(state==='done'){rbBoardCard(x.id,res.json);return;}
   if(res.reply==='refused'&&state==='old')return skip('O CRM não aceitou o novo prazo'+(res.json?.message?': '+norm(String(res.json.message)).slice(0,120):'')+'. O prazo antigo continua.');
   throw Error('O CRM não confirmou o novo prazo. Confira o card antes de repetir.');
@@ -3873,6 +3958,8 @@ let rbJob=null;
 function rbJobLoad(){try{const j=JSON.parse(localStorage.getItem(RB_JOB_KEY)||'null');return rbJobValid(j)?j:null;}catch{return null;}}
 function rbJobSave(){if(rbJob)persistChecked(localStorage,RB_JOB_KEY,{...rbJob,placed:Object.fromEntries(rbPlaced)});}
 function rbJobClear(){rbJob=null;try{localStorage.removeItem(RB_JOB_KEY);sessionStorage.removeItem(RB_GO_KEY);}catch{}}
+// O que falta enviar: os já aceitos, à espera da conferência do grupo, contam como andados.
+function rbTodo(){return rbLeft()-(rbJob?rbJob.check.filter(k=>rbSent.has(k)).length:0);}
 function rbLeft(){return rbJob?new Set([...rbJob.queue,...rbJob.check]).size:0;}
 const rbSessionLost=()=>!!traffic.snapshot().reload;
 function rbPauseError(message,kind='other'){return Object.assign(Error(message),{rbPause:kind});}
@@ -3893,21 +3980,54 @@ async function rbSettle(r,p,item,waits=[0,3000,6000,10000]){
   }catch(e){if(!e.transient)break;}
  }
  rbNote='';
- if(state==='done'){
-  item.status='done';item.completed=1;delete item.error;delete item.issue;step.writeConfirmed=true;step.confirmationMode='server_reread';
-  rescheduleHistoryChecks.delete(p+':'+r.id);rbLedgerPut(p,r.id,desired.slice(0,10));sanPersist();
- }
+ if(state==='done')rbMarkDone(p,r.id,item,'server_reread');
  return state;
 }
-// Espera a pausa de proteção do CRM (429, 503, 403 repetidos) e a aba voltar para a tela, sem perder a fila.
+function rbMarkDone(p,k,item,mode){
+ const step=item.steps[0];
+ item.status='done';item.completed=1;delete item.error;delete item.issue;step.writeConfirmed=true;step.confirmationMode=mode;
+ rescheduleHistoryChecks.delete(p+':'+k);rbLedgerPut(p,k,String(step.desiredDue).slice(0,10));sanPersist();
+}
+// Confere em bloco os cards informados e devolve os que já mostram o novo prazo. Só leitura; sem prova, nada muda.
+async function rbConfirmBlock(p,ks){
+ const done=new Set();if(!ks.length)return done;
+ rbNote='conferindo '+ks.length+(ks.length===1?' card':' cards')+' no servidor';syncMini();
+ try{
+  const got=await crmBlock(p,ks,'proof');
+  for(const k of ks){
+   const item=sanLog.items.find(i=>i.id===k),step=item?.steps?.[0];
+   if(!step||!sanHeld(item)||!blockSaved(got.get(k),{opp:k,key:step.activityId,desired:step.desiredDue,me:ME_ID}))continue;
+   rbMarkDone(p,k,item,'server_block');rbJob.check=rbJob.check.filter(v=>v!==k);rbJob.done++;rbJobSave();done.add(k);
+  }
+ }catch(e){fault('agenda','lote','conferir_bloco','operacional',e,{recoverable:true});if(rbSessionLost())throw rbPauseError(rbReloadText(),'reload');}
+ finally{rbNote='';}
+ return done;
+}
+// Fecha o grupo enviado: primeiro em bloco; quem não apareceu com o novo prazo é relido um a um, como antes.
+async function rbConfirm(p){
+ const ks=[...rbSent.keys()];if(!ks.length)return;
+ const done=await rbConfirmBlock(p,ks);let bad=0;
+ for(const k of ks){
+  const json=rbSent.get(k),item=sanLog.items.find(i=>i.id===k);
+  if(!done.has(k)){
+   const state=await rbSettle({id:k},p,item,[0,1500,3000,6000]);
+   if(state==='done'){rbJob.check=rbJob.check.filter(v=>v!==k);rbJob.done++;rbJobSave();done.add(k);}
+   else{item.error='O CRM não confirmou o novo prazo. Confira o card antes de repetir.';sanPersist();bad++;}
+  }
+  rbSent.delete(k);if(done.has(k))rbBoardCard(k,json);
+  if(rbSessionLost())throw rbPauseError(rbReloadText(),'reload');
+  if(bad>=2)throw rbPauseError('O CRM não confirmou 2 cards deste grupo. Recarregue a página: eu releio e continuo.','reload');
+ }
+}
+// Espera a pausa de proteção do CRM (429, 503, 403 repetidos), sem perder a fila. Desde a 0.10.3.0 o lote segue com a aba fora da tela.
 async function rbCalm(){
  const started=Date.now();
  while(!rbStopRequested&&!stopScan){
   if(rbSessionLost())throw rbPauseError(rbReloadText(),'reload');
   const held=['all','native','due','proof'].some(s=>traffic.paused(s));
-  if(!held&&!document.hidden&&!rbPauseRequested){rbNote='';return;}
+  if(!held&&!rbPauseRequested){rbNote='';return;}
   if(held&&Date.now()-started>300000)throw rbPauseError('O CRM continua instável depois de 5 minutos. Retome quando ele voltar.','reload');
-  rbNote=rbPauseRequested?'pausado':held?'CRM instável, continuo em '+traffic.snapshot().waitSeconds+' s':'aba fora da tela, continuo quando você voltar';
+  rbNote=rbPauseRequested?'pausado':'CRM instável, continuo em '+traffic.snapshot().waitSeconds+' s';
   syncMini();await wait(250);
  }
 }
@@ -3933,6 +4053,7 @@ function rbLogItem(x){
 }
 // Cards que ficaram sem prova antes da pausa: relê no servidor. Salvo = conta; prazo antigo no servidor = volta para a fila.
 async function rbRecheck(p){
+ {const log=currentSanLog();if(log.mode==='batch_reschedule'&&log.pipeline===p&&Array.isArray(log.items)){sanLog=log;await rbConfirmBlock(p,rbJob.check.filter(k=>sanHeld(log.items.find(i=>i.id===k))));}}
  for(const k of [...rbJob.check]){
   const log=currentSanLog(),item=log.mode==='batch_reschedule'&&log.pipeline===p?log.items?.find(i=>i.id===k):null;
   if(!item||!sanHeld(item)){rbJob.check=rbJob.check.filter(v=>v!==k);rbJobSave();continue;}
@@ -3965,8 +4086,9 @@ async function rbRun(){
   scanning=true;rbRunning=true;rbStopRequested=false;rbPauseRequested=false;stopScan=false;pauseScan=false;pausedAt=0;pausedTotal=0;scanStarted=started;popupAllowed=autoPopup.checked;popupLimit=+popupCap.value;popupClosed=0;
   lastScan={requested:rbLeft(),read:0,manualPauses:0,manualResumes:0};rbStarted=started;rbStartLeft=rbLeft();
   if(wasOpen)toggle.click();rescheduleActive=true;followGlobalStop.hidden=false;rbPauseButton.hidden=false;rbPauseButton.textContent='Pausar lote';quickSync();
+  rbSent.clear();rbBlock.clear();rbUserOk=false;
   delete rbJob.reason;delete rbJob.kind;let bad=0;const again=new Set();
-  const count=()=>{lastScan.read=rbStartLeft-rbLeft();updateProgress();syncMini();};
+  const count=()=>{lastScan.read=rbStartLeft-rbTodo();updateProgress();syncMini();};
   const drop=(k,field)=>{rbJob.queue=rbJob.queue.filter(v=>v!==k);if(field)rbJob[field]++;rbJobSave();count();};
   const skip=(k,x,reason)=>{const i=rbLogItem({id:k,name:x?.name||rows.find(v=>v.id===k)?.name||'',key:x?.key,oldDue:x?.oldDue,desired:x?.desired});i.status='skipped';i.error=reason;rbPlaced.delete(k);sanPersist();drop(k,'skipped');};
   try{
@@ -3979,15 +4101,17 @@ async function rbRun(){
     if(activePipeline()!==p){stop={kind:'other',text:'O funil mudou.'};break;}
     if(JSON.stringify(rbOptions())!==settings){stop={kind:'other',text:'A configuração mudou.'};break;}
     const k=rbJob.queue[0],row=rows.find(v=>v.id===k);
-    followGlobalStop.textContent='Parar lote ('+(rbStartLeft-rbLeft()+1)+'/'+rbStartLeft+')';scanContext='Reagendamento em lote · '+(rbStartLeft-rbLeft()+1)+'/'+rbStartLeft+' · #'+k;syncMini();
+    followGlobalStop.textContent='Parar lote ('+(rbStartLeft-rbTodo()+1)+'/'+rbStartLeft+')';scanContext='Reagendamento em lote · '+(rbStartLeft-rbTodo()+1)+'/'+rbStartLeft+' · #'+k;syncMini();
     if(!row||!liveMarkMap().has(k)){skip(k,null,'Card não está no Kanban carregado (filtro, etapa ou responsável mudou).');continue;}
     if(cardBlocked(p,k)){skip(k,null,'Pendência de execução neste card. Confira em Pendências.');continue;}
+    await rbWarm(p);
     const x=await rbNext(p,k,row);
     if(!x)continue; // parada pedida durante a espera
     if(!x.ok){if(x.read&&x.desired&&x.desired===x.oldDue)drop(k,'already');else skip(k,x,x.reason);continue;}
     const item=rbLogItem(x);sanPersist();
     await rbOne(row,p,x,item);const step=item.steps[0];
     if(item.status==='done'){bad=0;drop(k,'done');continue;}
+    if(rbSent.has(k)){bad=0;rbJob.check.push(k);drop(k);if(rbSent.size>=RB_GROUP)await rbConfirm(p);continue;}
     const lost=rbSessionLost()||!!currentExecution?.denied||!!step.httpStatus;
     if(sanHeld(item)){ // enviado, mas o servidor não confirmou: fica a conferir, sem repetir
      rbJob.check.push(k);drop(k);
@@ -4000,13 +4124,18 @@ async function rbRun(){
     if(!step.notSent){drop(k,'skipped');continue;}
     // Nada foi enviado neste card.
     if(lost)throw rbPauseError(rbReloadText(),'reload');
-    if(document.hidden||stopScan||rbStopRequested)continue; // rbCalm espera a aba voltar; a parada é tratada no começo da volta
+    if(stopScan||rbStopRequested)continue; // a parada é tratada no começo da volta
     if(!again.has(k)){again.add(k);rbJob.queue=[...rbJob.queue.filter(v=>v!==k),k];rbJobSave();if(++bad>=3)throw rbPauseError('3 cards seguidos falharam antes do envio. Recarregue a página para continuar.','reload');continue;}
     drop(k,'skipped');
    }
    if(!stop&&rbJob.queue.length&&(rbStopRequested||stopScan))stop={kind:'user',text:'Parado por você.'};
-  }catch(e){stop={kind:e.rbPause||(rbFaultKind(e.message,{session:rbSessionLost(),denied:!!currentExecution?.denied})==='card'?'other':'reload'),text:e.message};}
+   await rbConfirm(p);
+  }catch(e){stop={kind:e.rbPause||(rbFaultKind(e.message,{session:rbSessionLost(),denied:!!currentExecution?.denied})==='card'?'other':'reload'),text:e.message};
+   // O que o CRM já tinha aceitado antes da pausa é conferido agora, se a sessão ainda responde.
+   if(rbSent.size&&!rbSessionLost())try{await rbConfirmBlock(p,[...rbSent.keys()]);}catch{}
+  }
   finally{
+   rbSent.clear();rbBlock.clear();
    const processed=rbStartLeft-rbLeft();
    if(sanLog?.mode==='batch_reschedule'){
     sanLog.finishedAt=new Date().toISOString();if(stop)sanLog.stoppedReason=stop.text;
@@ -4061,7 +4190,7 @@ async function rbStart(){
  if(rbLeft())throw Error('Há um reagendamento pausado. Retome ou descarte antes de começar outro.');
  const v=rbPreview();if(v.error)throw Error(v.error);if(!v.items.length)throw Error('Nenhum card escolhido.');if(!v.days.length)throw Error(v.bad[0]?.reason||'Confira a data.');
  const n=v.items.length,o=rbOptions(),last=v.days[v.days.length-1][0];
- if(!confirm('Reagendar '+n+(n===1?' card':' cards')+' a partir de '+rbDay(o.date)+(o.cap?', até '+o.cap+' por dia':'')+'?\n\nÚltimo dia previsto: '+rbDay(last)+'. Só o prazo muda, sem novo atendimento.\nDeixe esta aba aberta na tela. Você pode pausar ou parar quando quiser.'))return;
+ if(!confirm('Reagendar '+n+(n===1?' card':' cards')+' a partir de '+rbDay(o.date)+(o.cap?', até '+o.cap+' por dia':'')+'?\n\nÚltimo dia previsto: '+rbDay(last)+'. Só o prazo muda, sem novo atendimento.\nPode usar outra aba enquanto isso; só não feche esta. Você pode pausar ou parar quando quiser.'))return;
  rbPlaced.clear();rbSavePrefs();
  rbJob={p:activePipeline(),queue:v.items.map(x=>x.id),check:[],opts:rbJobOpts(),total:n,done:0,already:0,skipped:0,placed:{},at:Date.now()};
  rbJobSave();await rbGo();
@@ -4094,7 +4223,7 @@ async function rbBoot(){
  if(auto){say('Página recarregada. Continuando o reagendamento…');await wait(800);try{await rbResume();}catch(e){say('Reagendamento pausado: '+e.message);}}
 }
 function rbMiniText(){
- if(rbRunning){const did=rbStartLeft-rbLeft(),min=did>1?Math.ceil((Date.now()-rbStarted)/did*rbLeft()/60000):0;return 'Reagendando '+Math.min(did+1,rbStartLeft)+' de '+rbStartLeft+(rbNote?' · '+rbNote:min?' · faltam ~'+min+' min':'');}
+ if(rbRunning){const left=rbTodo(),did=rbStartLeft-left,min=did>1?Math.ceil((Date.now()-rbStarted)/did*left/60000):0;return 'Reagendando '+Math.min(did+1,rbStartLeft)+' de '+rbStartLeft+(rbNote?' · '+rbNote:min?' · faltam ~'+min+' min':'');}
  return rbJob&&rbLeft()?'Reagendamento pausado · faltam '+rbLeft()+' · retomar ›':'';
 }
 function rbRefresh(){
@@ -4102,7 +4231,7 @@ function rbRefresh(){
  u.state.hidden=!j;u.setup.hidden=!!j;
  if(j){
   const n=rbLeft(),reload=j.kind==='reload';
-  u.stateTitle.textContent='Pausado · faltam '+n+' de '+j.total;u.stateText.textContent=j.reason||'A fila ficou guardada.';
+  u.stateTitle.textContent='Pausado · faltam '+j.queue.length+' de '+j.total+(j.check.length?' · '+j.check.length+' para conferir':'');u.stateText.textContent=j.reason||'A fila ficou guardada.';
   u.stateSub.textContent=rbSummary(j)+'.'+(j.p!==p?' Abra o funil '+(j.p==='1'?'Comercial':'Renovações')+' para continuar.':'');
   // Depois da recarga a sessão está em dia: aí o botão principal passa a ser Retomar.
   const needs=reload&&(rbSessionLost()||j.pageAt===rbPageAt);
@@ -5863,7 +5992,8 @@ function payText(h){
 }
 const payCents=v=>Math.round(v*100);
 async function readFinancialJSON(url,opts={},scope='batch'){
- return traffic.read(()=>performRead(url,opts,scope),scope);
+ const {slowMs,...rest}=opts;
+ return traffic.read(()=>performRead(url,rest,scope),scope,slowMs);
 }
 async function performRead(url,opts,scope){
  const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),opts.timeoutMs||(opts.cache==='no-store'?8000:20000));
@@ -6447,7 +6577,7 @@ const monUI={};
  cb.onchange=()=>{try{localStorage.setItem(MON_AUTO,cb.checked?'on':'off');}catch{say('Não foi possível guardar esta preferência.');}};
  dayView.insertBefore(s,dayView.children[1]||null); // acima de Pagamentos e contratos
 }
-function monRender(){
+function monRender(day=true){
  const st=monState,today=followDate(0),ago=d=>{const n=monDays(today,d);return n===0?'hoje':n===1?'ontem':'em '+dm(d);},s=n=>n===1?'':'s';
  monUI.btn.disabled=st.busy;
  monUI.status.textContent=st.busy?st.note:st.err?'Não conferido. '+st.err:st.at?'Conferido às '+st.at+'.':monAuto()?'A primeira conferência começa em alguns segundos.':'Ainda não conferido.';
@@ -6483,11 +6613,12 @@ function monRender(){
    });
   }
  }
- try{dayRender();syncMini();}catch(e){fault('monitor','pagamentos','desenhar','operacional',e);}
+ if(day)try{dayRender();syncMini();}catch(e){fault('monitor','pagamentos','desenhar','operacional',e);}
 }
 // Aba aberta direto num card (link do próprio monitor): espera 2 minutos, para não repetir a leitura da aba principal.
 monState.next=Date.now()+(new URLSearchParams(location.search).get('opportunity_id')?120000:8000);
-monRender();setInterval(monTick,5000);
+// Na carga desenha só a própria seção: o Meu dia usa partes montadas depois deste arquivo (renovações) e se desenha ao ser aberto e a cada conferência.
+monRender(false);setInterval(monTick,5000);
 // 0.9.0.0: faixa única no card. Uma linha com o responsável e o contrato, a cadência, uma linha com o status e a fila, e o resultado. Só muda a disposição; nenhum botão saiu.
 const stripStyle=document.createElement('style');stripStyle.textContent=`
 .sphubs-quick-claim{gap:5px 7px!important;padding:5px 14px!important}
@@ -7642,7 +7773,8 @@ function jnFreeTime(day,used,prefer=''){
 }
 // </pure:janela>
 const JN_CARDS_KEY='sphubs-janela-cards-v1',JN_MAX_PAGES=40;
-const jnRead={running:false,stop:false,text:'',done:0,total:0,error:'',at:0,complete:false};
+const JN_BLOCK_MS=120000; // com a lista recente, reabrir a janela não repete o bloco antes disso
+const jnRead={blockAt:0,running:false,stop:false,text:'',done:0,total:0,error:'',at:0,complete:false};
 const jnInfo=new Map(); // número do card → {p,nome,sub,stage,valor}. Só memória da aba.
 let jnCache=null;
 function jnCards(){
@@ -7681,8 +7813,9 @@ function jnAdopt(p,k,r){
  const s=cadGet(p,k);
  if(s?.st==='ativa'&&validDay(due)&&due!==s.next&&!(s.hist.at(-1)>due))cadPut(p,k,{...s,next:due});
 }
-function jnStore(p,k,r){
- jnCards()[k]={p,pend:r.pend.map(x=>({key:x.key,due:x.due,mine:x.mine})),others:r.others,days:r.days.slice(-12),c:r.c,n:r.n,newer:r.newer,base:r.base,at:Date.now()};
+// sig: assinatura do card na leitura em bloco feita ANTES do histórico. Sem ela (gravação da própria janela), a próxima leitura relê o card.
+function jnStore(p,k,r,sig=''){
+ jnCards()[k]={p,pend:r.pend.map(x=>({key:x.key,due:x.due,mine:x.mine})),others:r.others,days:r.days.slice(-12),c:r.c,n:r.n,newer:r.newer,base:r.base,sig,at:Date.now()};
  try{jnAdopt(p,k,r);}catch(e){fault('janela','leitura','cadencia','operacional',e);}
 }
 async function jnReadAll(force=false){
@@ -7703,15 +7836,25 @@ async function jnReadAll(force=false){
    for(const k of Object.keys(jnCards()))if(!jnInfo.has(k))delete jnCards()[k];
    jnDraw();
   }
+  // 0.10.3.0: um bloco diz quem mudou desde a última leitura; o histórico só é aberto para esses. Sem o bloco, vale a regra por tempo de antes.
+  const sigs=new Map(),ids=[...jnInfo.keys()];
+  if(force||Date.now()-jnRead.blockAt>JN_BLOCK_MS)try{
+   for(let n=0;n<ids.length;n+=BLOCK_MAX){
+    await jnWaitWriter();if(jnRead.stop)return;
+    jnRead.text='Vendo o que mudou: '+n+' de '+ids.length;jnDrawFoot();
+    for(const [k,c] of await crmBlock('1',ids.slice(n,n+BLOCK_MAX))){const s=blockSign(c);if(s)sigs.set(k,s);}
+   }
+   jnRead.blockAt=Date.now();
+  }catch(e){if(traffic.paused('batch'))throw e;fault('janela','leitura','bloco','operacional',e,{recoverable:true});}
   const all=cadAll(),cards=jnCards(),now=Date.now(),active=k=>all[jnInfo.get(k).p]?.[k]?.st==='ativa';
-  const todo=[...jnInfo.keys()].filter(k=>force||!cards[k]||now-cards[k].at>(active(k)?18e5:432e5));
+  const todo=ids.filter(k=>!cards[k]||(sigs.has(k)?cards[k].sig!==sigs.get(k):now-cards[k].at>(active(k)?18e5:432e5)));
   // Primeiro quem já está na cadência, do mais urgente para o menos.
   todo.sort((a,b)=>active(b)-active(a)||(active(a)?all[jnInfo.get(a).p][a].next.localeCompare(all[jnInfo.get(b).p][b].next):0)||+b-+a);
   jnRead.total=todo.length;let failed=0;
   for(const k of todo){
    await jnWaitWriter();if(jnRead.stop)return;
    jnRead.text='Lendo a cadência no CRM: '+jnRead.done+' de '+todo.length;
-   try{jnStore(jnInfo.get(k).p,k,await jnTimeline(k));}
+   try{jnStore(jnInfo.get(k).p,k,await jnTimeline(k),sigs.get(k));}
    catch(e){if(traffic.paused('batch')||++failed>=5)throw e;}
    if(++jnRead.done%10===0){jnSaveCards();jnDraw();}else jnDrawFoot();
   }
@@ -7780,18 +7923,14 @@ async function jnReady(fr,job,keys){
  await jnUntil(()=>{const s=fr.w.crm360CenterState;return String(s?.oppId)===job.id&&s.bootstrap&&q('.crm360-occ-save-btn')&&q('#crm360-occ-body')&&keys.every(k=>q('.crm360-occ-complete-activity[data-activity-id="'+k+'"]'));},'abrir o card',45000);
  await wait(1200);
 }
-async function jnPostpone(fr,job){
- const {d,w}=fr,next=d.querySelector('.crm360-occ-next[data-activity-id]');
- if(next?.dataset.activityId!==job.key)throw jnStop('O compromisso do card mudou. Atualize a lista.');
- const b=[...d.querySelectorAll('.crm360-occ-act-postpone')].filter(jnSeen).at(-1);if(!b)throw jnStop('Botão Reagendar do CRM não encontrado.');b.click();
- const m=await jnUntil(()=>{const x=d.querySelector('#crm360-modal-postpone');return x&&/\b(in|show)\b/.test(x.className)?x:null;},'abrir o reagendamento',10000);
- if(String(w.crm360CenterState.pendingActivityId)!==job.key)throw jnStop('O CRM abriu outro compromisso.');
- const dt=m.querySelector('#crm360-postpone-date'),tm=m.querySelector('#crm360-postpone-time'),nt=m.querySelector('#crm360-postpone-note'),ok=m.querySelector('#crm360-postpone-confirm');
- if(!dt||!tm||!ok)throw jnStop('A janela de reagendar do CRM mudou.');
- // O CRM preenche a data sozinho ao abrir; espera assentar e escreve por cima.
- await wait(400);jnSet(w,dt,job.date);jnSet(w,tm,job.time);if(nt&&job.note)jnSet(w,nt,job.note);await wait(200);
- if(dt.value!==job.date||tm.value!==job.time||String(w.crm360CenterState.pendingActivityId)!==job.key)throw jnStop('O CRM mudou os campos antes de salvar.');
- await jnSend(fr,job,'postpone_activity',()=>ok.click());
+// 0.10.3.0: adiar usa o mesmo envio direto do lote, sem abrir o card. O pedido é marcado como enviado antes de sair.
+async function jnPostpone(job){
+ const res=await rbPost(job.id,{key:job.key,date:job.date,time:job.time,note:job.note},null,()=>jnJobSet(job,{sent:Date.now()}));
+ if(res.reply==='ok')return;
+ if(res.reply==='lost')throw jnStop('O CRM não respondeu ao salvar.',{lost:true});
+ jnJobSet(job,{sent:0});
+ if(res.reply==='reload')throw jnStop([401,419].includes(res.status)?'A sessão do CRM expirou.':'O CRM recusou a gravação (HTTP '+res.status+').',{pause:true,reload:true});
+ throw jnStop('O CRM não aceitou a gravação.');
 }
 async function jnRegister(fr,job){
  const {d,w}=fr,q=s=>d.querySelector(s),on=()=>q('#crm360-occ-schedule-enabled')?.value==='1';
@@ -7829,13 +7968,13 @@ async function jnExec(job){
   if(job.date&&!future(job.date,job.time))throw jnStop('A data escolhida já passou. Escolha outra.');
   if(job.base==null)jnJobSet(job,{base:snap.base});
  }
+ if(state==='novo'&&job.how==='adiar'){step('gravando');await jnPostpone(job);step('conferindo');return jnSettle(job,['feito']);}
  if(state!=='feito'){
   step('abrindo o card');const fr=await jnFrame(job);
   try{
    await jnReady(fr,job,job.key?[job.key]:[]);step('gravando');
    if(state==='novo'){
-    if(job.how==='adiar')await jnPostpone(fr,job);
-    else{await jnRegister(fr,job);if(job.key&&job.date){step('concluindo o anterior');snap=await jnSettle(job,['concluir','feito']);if(jnJobState(job,snap)==='concluir')await jnComplete(fr,job);}}
+    await jnRegister(fr,job);if(job.key&&job.date){step('concluindo o anterior');snap=await jnSettle(job,['concluir','feito']);if(jnJobState(job,snap)==='concluir')await jnComplete(fr,job);}
    }else await jnComplete(fr,job);
   }finally{fr.close();}
   step('conferindo');snap=await jnSettle(job,['feito']);

@@ -59,18 +59,14 @@ async function jnReady(fr,job,keys){
  await jnUntil(()=>{const s=fr.w.crm360CenterState;return String(s?.oppId)===job.id&&s.bootstrap&&q('.crm360-occ-save-btn')&&q('#crm360-occ-body')&&keys.every(k=>q('.crm360-occ-complete-activity[data-activity-id="'+k+'"]'));},'abrir o card',45000);
  await wait(1200);
 }
-async function jnPostpone(fr,job){
- const {d,w}=fr,next=d.querySelector('.crm360-occ-next[data-activity-id]');
- if(next?.dataset.activityId!==job.key)throw jnStop('O compromisso do card mudou. Atualize a lista.');
- const b=[...d.querySelectorAll('.crm360-occ-act-postpone')].filter(jnSeen).at(-1);if(!b)throw jnStop('Botão Reagendar do CRM não encontrado.');b.click();
- const m=await jnUntil(()=>{const x=d.querySelector('#crm360-modal-postpone');return x&&/\b(in|show)\b/.test(x.className)?x:null;},'abrir o reagendamento',10000);
- if(String(w.crm360CenterState.pendingActivityId)!==job.key)throw jnStop('O CRM abriu outro compromisso.');
- const dt=m.querySelector('#crm360-postpone-date'),tm=m.querySelector('#crm360-postpone-time'),nt=m.querySelector('#crm360-postpone-note'),ok=m.querySelector('#crm360-postpone-confirm');
- if(!dt||!tm||!ok)throw jnStop('A janela de reagendar do CRM mudou.');
- // O CRM preenche a data sozinho ao abrir; espera assentar e escreve por cima.
- await wait(400);jnSet(w,dt,job.date);jnSet(w,tm,job.time);if(nt&&job.note)jnSet(w,nt,job.note);await wait(200);
- if(dt.value!==job.date||tm.value!==job.time||String(w.crm360CenterState.pendingActivityId)!==job.key)throw jnStop('O CRM mudou os campos antes de salvar.');
- await jnSend(fr,job,'postpone_activity',()=>ok.click());
+// 0.10.3.0: adiar usa o mesmo envio direto do lote, sem abrir o card. O pedido é marcado como enviado antes de sair.
+async function jnPostpone(job){
+ const res=await rbPost(job.id,{key:job.key,date:job.date,time:job.time,note:job.note},null,()=>jnJobSet(job,{sent:Date.now()}));
+ if(res.reply==='ok')return;
+ if(res.reply==='lost')throw jnStop('O CRM não respondeu ao salvar.',{lost:true});
+ jnJobSet(job,{sent:0});
+ if(res.reply==='reload')throw jnStop([401,419].includes(res.status)?'A sessão do CRM expirou.':'O CRM recusou a gravação (HTTP '+res.status+').',{pause:true,reload:true});
+ throw jnStop('O CRM não aceitou a gravação.');
 }
 async function jnRegister(fr,job){
  const {d,w}=fr,q=s=>d.querySelector(s),on=()=>q('#crm360-occ-schedule-enabled')?.value==='1';
@@ -108,13 +104,13 @@ async function jnExec(job){
   if(job.date&&!future(job.date,job.time))throw jnStop('A data escolhida já passou. Escolha outra.');
   if(job.base==null)jnJobSet(job,{base:snap.base});
  }
+ if(state==='novo'&&job.how==='adiar'){step('gravando');await jnPostpone(job);step('conferindo');return jnSettle(job,['feito']);}
  if(state!=='feito'){
   step('abrindo o card');const fr=await jnFrame(job);
   try{
    await jnReady(fr,job,job.key?[job.key]:[]);step('gravando');
    if(state==='novo'){
-    if(job.how==='adiar')await jnPostpone(fr,job);
-    else{await jnRegister(fr,job);if(job.key&&job.date){step('concluindo o anterior');snap=await jnSettle(job,['concluir','feito']);if(jnJobState(job,snap)==='concluir')await jnComplete(fr,job);}}
+    await jnRegister(fr,job);if(job.key&&job.date){step('concluindo o anterior');snap=await jnSettle(job,['concluir','feito']);if(jnJobState(job,snap)==='concluir')await jnComplete(fr,job);}
    }else await jnComplete(fr,job);
   }finally{fr.close();}
   step('conferindo');snap=await jnSettle(job,['feito']);
