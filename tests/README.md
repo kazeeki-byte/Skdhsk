@@ -1,3 +1,18 @@
+# SPHubs 0.10.1.0 · Monitor de pagamentos
+
+No topo do Meu dia, só leitura no CRM:
+
+- **Pagou e você ainda não viu**: todo pagamento novo, os atrasados primeiro, com o que falta na venda (marcar Ganho, assinar contrato). Cartão parcelado aparece como um só. Na primeira vez entram os últimos 7 dias.
+- **Ainda não pagou**: faturas vencidas e as que vencem hoje, por cliente, da mais antiga para a mais nova.
+- O pagamento sai sozinho quando o card foi para Ganho no dia do pagamento ou depois, não há outro card aberto do cliente e o contrato está assinado. Os outros saem no **Visto** (dá para desfazer).
+- Confere ao abrir o Kanban e a cada 15 minutos, com a aba à vista. Não procura cards enquanto houver card aberto ou lote em andamento. Dá para desligar e usar **Conferir agora**.
+- O navegador guarda só os números dos pagamentos vistos (`sphubs-monitor-pagamentos-v1`).
+
+Testes: `node tests/monitor.cjs` (CRM fictício, menos de 1 min).
+
+# SPHubs 0.10.0.1 · Janela nova, aba Cadência
+
+`node tests/janela.cjs` (~2 min, CRM fictício; `FILTRO=texto` roda um cenário, `PRINTS=pasta` salva telas): leitura da carteira, Não respondeu, desfazer, datas, tentativas clicáveis, vários marcados, proposta, resposta perdida, sessão expirada e compromisso alterado por fora.
 # SPHubs 0.9.8.0 · Lote com envio direto
 
 A tela do lote é a mesma da 0.9.7.0. Muda a gravação: em vez de abrir cada card, o lote envia o mesmo pedido do botão Reagendar do CRM (`POST opportunity_center/postpone_activity/ID` com `activity_id`, `next_date`, `next_time`, `notes`) e relê o card no servidor.

@@ -116,18 +116,19 @@ async function payTable(path,ncols,label,scope='finance'){
 
 }
 const payClientOf=html=>(String(html).match(/clients\/client\/(\d+)/)||[])[1]||'';
-async function payInvoices(cid=''){
- return (await payTable('invoices/table'+(cid?'/'+cid:''),11,'faturas')).map(({html,cells,key})=>{
+async function payInvoices(cid='',scope='finance'){
+ return (await payTable('invoices/table'+(cid?'/'+cid:''),11,'faturas',scope)).map(({html,cells,key})=>{
   const ds=cells.flatMap(payDates),st=fold(cells[10]);
   if(!/^(pago|nao pago|vencido|parcialmente pago|cancelado|rascunho)$/.test(st))throw Error('Situação de fatura não reconhecida na última coluna. Confira a listagem.');
   const amount=payNum(cells.find(t=>/R\$/.test(t))||'');
   if(!st||!ds.length||!Number.isFinite(amount))throw Error('Valor, data ou situação de fatura não reconhecidos. Confira a listagem no CRM.');
-  return {key,client:requireClient(html,cid),amount,date:ds[0],due:ds[ds.length-1],status:st};
+  const client=requireClient(html,cid);
+  return {key,client,name:monName(html)||'Cliente '+client,amount,date:ds[0],due:ds[ds.length-1],status:st};
  });
 
 }
-async function payContracts(cid=''){
- return (await payTable('contracts/table'+(cid?'/'+cid:''),9,'contratos')).map(({html,cells})=>{
+async function payContracts(cid='',scope='finance'){
+ return (await payTable('contracts/table'+(cid?'/'+cid:''),9,'contratos',scope)).map(({html,cells})=>{
   const ds=cells.flatMap(payDates),sig=cells.find(t=>/^(nao )?assinado$/.test(fold(t)));
   const value=payNum(cells.find(t=>/R\$/.test(t))||'');
   if(!id(cells[0])||!ds.length||!Number.isFinite(value))throw Error('Contrato sem número, data ou valor válido. Confira a listagem no CRM.');
@@ -260,14 +261,16 @@ async function payClientData(cid){const inv=await payInvoices(cid),ctr=await pay
 
 // Mesma avaliação para Pagamentos e Ganho. A prévia pode usar a leitura recente do funil.
 // A confirmação sempre relê o cliente e compara também o valor do card.
+function saleSince(info){const floor=followDate(-PAY_BACK_DAYS),first=followDate(-7,new Date(info.created+'T12:00:00'));return first<floor?floor:first;}
+// O contrato anterior da renovação começou antes do card. Contrato iniciado na criação do card ou depois é a venda nova.
+const saleClientContracts=(info,ctrAll)=>ctrAll.filter(v=>v.client===info.client&&!(v.id===info.rc&&v.start<info.created));
+const saleContracts=(info,ctrAll)=>saleClientContracts(info,ctrAll).filter(v=>v.start>=saleSince(info));
 function saleAssessment(card,info,invAll,ctrAll){
- const floor=followDate(-PAY_BACK_DAYS);
- const first=followDate(-7,new Date(info.created+'T12:00:00')),since=first<floor?floor:first;
+ const since=saleSince(info);
  const invoices=invAll.filter(v=>v.client===info.client);
- // O contrato anterior da renovação começou antes do card. Contrato iniciado na criação do card ou depois é a venda nova.
- const contracts=ctrAll.filter(v=>v.client===info.client&&!(v.id===info.rc&&v.start<info.created));
+ const contracts=saleClientContracts(info,ctrAll);
  const result=payClassify(card,since,invoices,contracts);
- const active=contracts.filter(v=>v.start>=since);
+ const active=saleContracts(info,ctrAll);
  const inv=invoices.filter(v=>v.date>=since&&!['cancelado','rascunho'].includes(v.status));
  const contract=active.length===1?active[0]:null;
  return {result,contract,inv};

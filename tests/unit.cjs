@@ -344,4 +344,64 @@ test('Lote 4 · fila guardada estragada é ignorada',()=>{
  assert.equal(rbJobValid(j),true);assert.equal(rbJobValid({...j,queue:['1','1']}),false);assert.equal(rbJobValid({...j,p:'3'}),false);assert.equal(rbJobValid(null),false);
 });
 }
+// ---------- Monitor de pagamentos (0.10.1.0) ----------
+{
+const {monBaseline,monGroups,monLate,monVerdict}=pure('monitor',['monBaseline','monGroups','monLate','monVerdict']);
+const pay=(id,client,day,inv,amount=100)=>({id,client,name:'Cliente '+client,day,inv,amount});
+const inv=(key,client,date,due,status='pago',amount=100)=>({key,client,name:'Cliente '+client,date,due,status,amount});
+test('Monitor 1 · primeira vez só traz os últimos 7 dias como novos',()=>{
+ assert.deepEqual(monBaseline([pay('1','5','2026-12-14','a'),pay('2','5','2026-12-15','b'),pay('3','5','2026-12-22','c')],'2026-12-22'),['1']);
+});
+test('Monitor 2 · pagamento atrasado vem antes do mais recente, mesmo com número menor',()=>{
+ const g=monGroups([pay('9','1','2026-12-22','a'),pay('4','2','2026-12-21','b'),pay('3','3','2026-12-21','c')],[inv('a','1','2026-12-22','2026-12-23'),inv('b','2','2026-12-17','2026-12-18')],new Set(['3']));
+ assert.deepEqual(g.map(x=>[x.client,x.late]),[['2',3],['1',0]]);
+});
+test('Monitor 3 · cartão parcelado vira um pagamento só, com a soma certa',()=>{
+ const g=monGroups(['1','2','3'].map(k=>pay(k,'7','2026-12-21',k,k==='3'?33.34:33.33)),[],new Set());
+ assert.equal(g.length,1);assert.equal(g[0].total,100);assert.deepEqual(g[0].ids,['1','2','3']);
+});
+test('Monitor 4 · ainda não pagou: vencidas e as de hoje, da mais antiga; futuras e pagas fora',()=>{
+ const l=monLate([inv('a','1','2026-12-01','2026-12-22','nao pago'),inv('b','2','2026-11-01','2026-12-18','vencido'),inv('c','2','2026-11-01','2026-11-30','vencido'),inv('d','2','2026-11-01','2027-01-18','nao pago'),inv('e','3','2026-11-01','2026-11-02'),inv('f','4','2026-11-01','2026-11-02','cancelado')],'2026-12-22');
+ assert.deepEqual(l.map(x=>[x.client,x.n,x.total,x.due]),[['2',2,200,'2026-11-30'],['1',1,100,'2026-12-22']]);
+});
+test('Monitor 5 · só sai sozinho com Ganho no dia do pagamento ou depois, sem card aberto e contrato assinado',()=>{
+ const g={day:'2026-12-21',sold:'2026-12-17'},c=(id,status,won='',created='2026-11-10')=>({id,status,won,created}),v=(cards,ctr='signed',partial=false)=>monVerdict(g,{cards,partial},ctr);
+ assert.equal(v([c('1','won','2026-12-22')]).auto,true);
+ for(const r of [v([c('1','won','2026-12-22')],'unsigned'),v([c('1','won','2026-12-22')],'none'),v([c('1','won','2026-12-22')],'unknown'),v([c('1','won','2026-12-22')],'signed',true),v([c('1','won','2026-12-22'),c('2','open')]),v([c('1','won','2026-12-20')]),v([c('1','open')]),v([c('1','lost')]),v([])])assert.equal(r.auto,false);
+ assert.equal(v([c('1','open')]).text,'Falta marcar Ganho');assert.match(v([c('1','open')],'unsigned').text,/Falta marcar Ganho · contrato não assinado/);
+ assert.match(v([c('1','won','2026-12-20')]).text,/já estava em Ganho/);
+ assert.match(v([c('1','open','','2026-12-30')]).text,/venda anterior/);
+});
+}
+// ---------- Janela nova, aba Cadência (0.10.0.0) ----------
+{
+const {jnReadTimeline,jnJobState,jnFreeTime}=pure('janela',['jnReadTimeline','jnJobState','jnFreeTime']);
+const cfg={renovacao:{nome:'Renovação sem resposta',passos:[1,2,3,4,5,6]}},h={text:String,dayOf:t=>/feita em 10\/12/.test(t)?'2026-12-10':''};
+const it=(i,at,body)=>({kind:'interaction',id:i,activity_id:0,created_at:at+' 10:00:00',body}),ac=(k,due,o={})=>({kind:'activity',activity_id:k,owner_id:137,status:'pending',due_at:due+':00',...o});
+const nota=n=>'Retomada '+n+'/6 · Renovação sem resposta · Objetivo.';
+test('Janela 1 · tentativa, datas e compromisso pelo histórico',()=>{
+ const r=jnReadTimeline([ac(5,'2026-12-22 09:00'),it(3,'2026-12-18',nota(2)),it(2,'2026-12-15',nota(1)),ac(4,'2026-12-18 09:00',{status:'completed',completed_at:'x'})],cfg,'137',h);
+ assert.equal(r.n,2);assert.deepEqual(r.days,['2026-12-15','2026-12-18']);assert.equal(r.newer,false);assert.deepEqual(r.pend,[{key:'5',due:'2026-12-22 09:00',mine:true}]);assert.equal(r.base,3);
+});
+test('Janela 1b · compromisso vencido (status overdue) continua aberto; cancelado não',()=>{
+ assert.deepEqual(jnReadTimeline([ac(5,'2026-12-20 09:00',{status:'overdue'}),ac(6,'2026-12-20 09:00',{status:'cancelled'})],cfg,'137',h).pend.map(x=>x.key),['5']);
+});
+test('Janela 2 · contato mais novo fora da cadência não adota; inclusão usa a data informada',()=>{
+ assert.equal(jnReadTimeline([it(4,'2026-12-19','Cliente pediu boleto'),it(3,'2026-12-18',nota(2))],cfg,'137',h).newer,true);
+ assert.equal(jnReadTimeline([it(4,'2026-12-19','Cadência · Renovação · ligação feita'),it(3,'2026-12-18',nota(2))],cfg,'137',h).newer,false);
+ assert.equal(jnReadTimeline([it(3,'2026-12-18',nota(2)+' (tentativa 2 feita em 10/12)')],cfg,'137',h).day,'2026-12-10');
+ assert.equal(jnReadTimeline(null,cfg,'137',h).c,'');
+});
+test('Janela 3 · só dá como gravado o que o servidor mostra',()=>{
+ const j={how:'registrar',base:10,note:nota(3),date:'2026-12-24',time:'09:00',key:'5'},s=(inter,pend)=>({inter,pend}),old={key:'5',due:'2026-12-21 09:00'},novo={key:'6',due:'2026-12-24 09:00'};
+ assert.equal(jnJobState(j,s([{id:9,text:nota(3)}],[old])),'novo'); // nota antiga igual não conta
+ assert.equal(jnJobState(j,s([{id:11,text:nota(3)}],[old,novo])),'concluir');assert.equal(jnJobState(j,s([{id:11,text:nota(3)}],[novo])),'feito');
+ assert.equal(jnJobState(j,s([{id:11,text:nota(3)}],[old])),'mudou'); // nota salva sem o compromisso
+ const a={how:'adiar',key:'5',date:'2026-12-24',time:'09:00'};
+ assert.equal(jnJobState(a,s([],[old])),'novo');assert.equal(jnJobState(a,s([],[{...old,due:'2026-12-24 09:00'}])),'feito');assert.equal(jnJobState(a,s([],[novo])),'mudou');
+});
+test('Janela 4 · horário livre',()=>{
+ const u=new Set(['2026-12-24 09:00','2026-12-24 09:15']);assert.equal(jnFreeTime('2026-12-24',u),'09:30');assert.equal(jnFreeTime('2026-12-24',u,'14:10'),'14:10');assert.equal(jnFreeTime('2026-12-24',u,'09:15'),'09:30');
+});
+}
 console.log('unit: '+count+' testes aprovados');

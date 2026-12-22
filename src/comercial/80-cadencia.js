@@ -24,7 +24,7 @@ function cadAll(){
    if(!/^\d+$/.test(k)||!P||!validDay(s.start||'')||!validDay(s.next||'')||!Number.isInteger(s.n)||s.n<0||s.n>P.passos.length)continue;
    const st=['ativa','respondeu','perdido','removida'].includes(s.st)?s.st:'ativa';
    if(st!=='ativa'&&(s.fim||'')<old)continue;
-   (out[p]||(out[p]={}))[k]={c:s.c,n:s.n,start:s.start,next:s.next,st,fim:validDay(s.fim||'')?s.fim:'',resp:Number.isInteger(s.resp)?s.resp:null,hist:Array.isArray(s.hist)?s.hist.filter(validDay).slice(-12):[],set:validDay(s.set||'')?s.set:s.start};
+   (out[p]||(out[p]={}))[k]={c:s.c,n:s.n,start:s.start,next:s.next,st,fim:validDay(s.fim||'')?s.fim:'',resp:Number.isInteger(s.resp)?s.resp:null,hist:Array.isArray(s.hist)?s.hist.filter(validDay).slice(-12):[],set:validDay(s.set||'')?s.set:s.start,...(validDay(s.fix||'')?{fix:s.fix}:{})};
   }
  }
  return out;
@@ -122,6 +122,8 @@ const cadHistSeen=new Map();
 function cadAdoptHistory(p,k,hist,slot){
  if(!hist||!validDay(hist.day||''))return '';
  const s=cadGet(p,k),P=cadCfg()[hist.c];if(!P)return '';
+ // 0.10.0.0: tentativa ajustada à mão na janela nova: notas até o dia do ajuste não desfazem a escolha.
+ if(s?.fix&&hist.day<=s.fix)return '';
  if(s&&s.st==='ativa'&&(s.c!==hist.c||hist.n<=s.n||hist.day<(s.hist.at(-1)||s.set||s.start)))return '';
  if(s&&s.st!=='ativa'&&!(hist.day>(s.fim||'')))return '';
  const inc=cadInclusion(hist.c,hist.n,hist.day);if(!inc)return '';
