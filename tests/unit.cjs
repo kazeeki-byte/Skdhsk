@@ -343,4 +343,32 @@ test('Lote 4 · fila guardada estragada é ignorada',()=>{
  assert.equal(rbJobValid(j),true);assert.equal(rbJobValid({...j,queue:['1','1']}),false);assert.equal(rbJobValid({...j,p:'3'}),false);assert.equal(rbJobValid(null),false);
 });
 }
+// ---------- Janela nova, aba Cadência (0.10.0.0) ----------
+{
+const {jnReadTimeline,jnJobState,jnFreeTime}=pure('janela',['jnReadTimeline','jnJobState','jnFreeTime']);
+const cfg={renovacao:{nome:'Renovação sem resposta',passos:[1,2,3,4,5,6]}},h={text:String,dayOf:t=>/feita em 10\/12/.test(t)?'2026-12-10':''};
+const it=(i,at,body)=>({kind:'interaction',interaction_id:i,created_at:at+' 10:00:00',body}),ac=(k,due,o={})=>({kind:'activity',activity_id:k,owner_id:137,status:'pending',due_at:due+':00',...o});
+const nota=n=>'Retomada '+n+'/6 · Renovação sem resposta · Objetivo.';
+test('Janela 1 · tentativa, datas e compromisso pelo histórico',()=>{
+ const r=jnReadTimeline([ac(5,'2026-12-22 09:00'),it(3,'2026-12-18',nota(2)),it(2,'2026-12-15',nota(1)),ac(4,'2026-12-18 09:00',{status:'completed',completed_at:'x'})],cfg,'137',h);
+ assert.equal(r.n,2);assert.deepEqual(r.days,['2026-12-15','2026-12-18']);assert.equal(r.newer,false);assert.deepEqual(r.pend,[{key:'5',due:'2026-12-22 09:00',mine:true}]);assert.equal(r.base,3);
+});
+test('Janela 2 · contato mais novo fora da cadência não adota; inclusão usa a data informada',()=>{
+ assert.equal(jnReadTimeline([it(4,'2026-12-19','Cliente pediu boleto'),it(3,'2026-12-18',nota(2))],cfg,'137',h).newer,true);
+ assert.equal(jnReadTimeline([it(4,'2026-12-19','Cadência · Renovação · ligação feita'),it(3,'2026-12-18',nota(2))],cfg,'137',h).newer,false);
+ assert.equal(jnReadTimeline([it(3,'2026-12-18',nota(2)+' (tentativa 2 feita em 10/12)')],cfg,'137',h).day,'2026-12-10');
+ assert.equal(jnReadTimeline(null,cfg,'137',h).c,'');
+});
+test('Janela 3 · só dá como gravado o que o servidor mostra',()=>{
+ const j={how:'registrar',base:10,note:nota(3),date:'2026-12-24',time:'09:00',key:'5'},s=(inter,pend)=>({inter,pend}),old={key:'5',due:'2026-12-21 09:00'},novo={key:'6',due:'2026-12-24 09:00'};
+ assert.equal(jnJobState(j,s([{id:9,text:nota(3)}],[old])),'novo'); // nota antiga igual não conta
+ assert.equal(jnJobState(j,s([{id:11,text:nota(3)}],[old,novo])),'concluir');assert.equal(jnJobState(j,s([{id:11,text:nota(3)}],[novo])),'feito');
+ assert.equal(jnJobState(j,s([{id:11,text:nota(3)}],[old])),'mudou'); // nota salva sem o compromisso
+ const a={how:'adiar',key:'5',date:'2026-12-24',time:'09:00'};
+ assert.equal(jnJobState(a,s([],[old])),'novo');assert.equal(jnJobState(a,s([],[{...old,due:'2026-12-24 09:00'}])),'feito');assert.equal(jnJobState(a,s([],[novo])),'mudou');
+});
+test('Janela 4 · horário livre',()=>{
+ const u=new Set(['2026-12-24 09:00','2026-12-24 09:15']);assert.equal(jnFreeTime('2026-12-24',u),'09:30');assert.equal(jnFreeTime('2026-12-24',u,'14:10'),'14:10');assert.equal(jnFreeTime('2026-12-24',u,'09:15'),'09:30');
+});
+}
 console.log('unit: '+count+' testes aprovados');

@@ -1,3 +1,7 @@
+# SPHubs 0.10.0.0 · Janela nova, aba Cadência
+
+`node tests/janela.cjs` (~2 min, CRM fictício; `FILTRO=texto` roda um cenário, `PRINTS=pasta` salva telas): leitura da carteira, Não respondeu, desfazer, datas, tentativas clicáveis, vários marcados, proposta, resposta perdida, sessão expirada e compromisso alterado por fora.
+
 # SPHubs 0.9.7.0 · Reagendar em lote com um botão
 
 Mais ▾ → Lote (ou o contador de vencidos do Meu dia) abre uma tela só: quantos atrasados são seus, **A partir de**, **Máximo por dia** e **Reagendar N cards**. Uma confirmação e ele roda todos em sequência, sem o limite de 20.

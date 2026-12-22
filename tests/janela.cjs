@@ -1,0 +1,140 @@
+// node tests/janela.cjs · Janela nova, aba Cadência, de ponta a ponta contra um CRM fictício (servidor no Node; o quadro escondido é uma
+// página de verdade com jQuery e os botões nativos). Sem acesso ao CRM. FILTRO=texto roda só um cenário. PRINTS=pasta salva as telas.
+const {chromium}=require('playwright');
+const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
+const jq=fs.readFileSync(process.env.JQUERY_PATH||require.resolve('jquery/dist/jquery.min.js'),'utf8');
+const script=fs.readFileSync(path.join(__dirname,'..','sphubs-gerenciador.user.js'),'utf8');
+const day=n=>{const d=new Date(Date.now()-3*3600e3);d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10);};
+const util=d=>{while([0,6].includes(new Date(d+'T12:00:00Z').getUTCDay())||/-(01-01|04-21|05-01|09-07|10-12|11-02|11-15|11-20|12-25)$/.test(d)){const x=new Date(d+'T12:00:00Z');x.setUTCDate(x.getUTCDate()+1);d=x.toISOString().slice(0,10);}return d;};
+const REN='Renovação sem resposta';
+
+// Página do Kanban dentro do quadro escondido, com o mesmo comportamento conferido no CRM real em 22/12/2026:
+// trocar o canal desliga o "Programar próximo passo"; o reagendar abre com data errada já preenchida.
+function kanban(){
+ const $=jQuery,q=new URLSearchParams(location.search),id=q.get('opportunity_id'),base='/admin/crm_kanban360/opportunity_center/';
+ if(!id){$('body').append('<div id="crm360-kanban-board"></div>');return;}
+ const st=window.crm360CenterState={oppId:Number(id),bootstrap:null};
+ $.fn.modal=function(a){this.toggleClass('in',a==='show').toggle(a==='show');return this;};
+ $.ajax({url:'/admin/zpro_attendance/bootstrap/'+id});
+ function load(){$.ajax({url:base+'load/'+id}).done(j=>{st.bootstrap=j.data.bootstrap;render(j.card);});}
+ function render(c){
+  const p=c.acts.filter(a=>a.status==='pending').sort((a,b)=>a.due_at.localeCompare(b.due_at));
+  $('body').html('<form id="crm360-occ-interaction-form"><input type="hidden" id="crm360-occ-schedule-enabled" value="0"><textarea id="crm360-occ-body"></textarea><select id="crm360-occ-next-owner"><option value="137">Caio Nunes Amelotti</option></select><button type="button" id="crm360-occ-next-step-toggle">Programar</button><input id="crm360-occ-next-date" type="date"><input id="crm360-occ-next-time" type="time"><button type="submit" class="crm360-occ-save-btn">Registrar nota</button></form>'
+   +(p[0]?'<span class="crm360-occ-next" data-activity-id="'+p[0].activity_id+'">x</span><button class="crm360-occ-act-postpone">Reagendar</button>':'')
+   +p.map(a=>'<input type="checkbox" class="crm360-occ-complete-activity" data-activity-id="'+a.activity_id+'">').join('')
+   +'<div id="crm360-modal-postpone" class="modal" style="display:none"><input type="date" id="crm360-postpone-date"><input type="time" id="crm360-postpone-time"><input id="crm360-postpone-note"><button id="crm360-postpone-confirm">ok</button></div>');
+  let ch='note';const nomes={note:'Nota',call:'Ligação',whatsapp:'WhatsApp',proposal:'Proposta'};
+  for(const k in nomes)$('<button class="crm360-occ-channel-btn" id="crm360-channel-tab-'+k+'-'+id+'">').text(nomes[k]).toggleClass('is-active',k==='note').appendTo('body').on('click',function(){ch=k;$('.crm360-occ-channel-btn').removeClass('is-active');$(this).addClass('is-active');$('.crm360-occ-save-btn').text('Registrar '+nomes[k]);$('#crm360-occ-schedule-enabled').val('0');});
+  $('#crm360-occ-next-step-toggle').on('click',()=>$('#crm360-occ-schedule-enabled').val('1'));
+  $('form').on('submit',e=>{e.preventDefault();$.ajax({url:base+'save_interaction/'+id,type:'POST',data:{channel:ch,body:$('#crm360-occ-body').val(),on:$('#crm360-occ-schedule-enabled').val(),date:$('#crm360-occ-next-date').val(),time:$('#crm360-occ-next-time').val()}}).done(load);});
+  $('.crm360-occ-complete-activity').on('click',function(){$.ajax({url:base+'complete_activity/'+id,type:'POST',data:{activity_id:$(this).attr('data-activity-id')}}).done(load);});
+  $('.crm360-occ-act-postpone').on('click',()=>{st.pendingActivityId=Number(p[0].activity_id);$('#crm360-modal-postpone').modal('show');setTimeout(()=>$('#crm360-postpone-date').val('2020-01-01'),150);});
+  $('#crm360-postpone-confirm').on('click',()=>$.ajax({url:base+'postpone_activity/'+id,type:'POST',data:{activity_id:st.pendingActivityId,date:$('#crm360-postpone-date').val(),time:$('#crm360-postpone-time').val(),note:$('#crm360-postpone-note').val()}}).done(load));
+ }
+ load();
+}
+let seq=9000;
+// n = tentativas já registradas; due = dia do compromisso ('' = sem compromisso)
+function card(id,nome,p,n,due,extra={}){
+ const c={id,nome,p,stage:p==='2'?'Renovação':'Novo Lead',owner:'Caio Nunes Amelotti',inter:[],acts:[],...extra};
+ for(let i=1;i<=n;i++)c.inter.push({kind:'interaction',interaction_id:++seq,opportunity_id:id,created_at:day(-3*(n-i)-3)+' 10:00:00',body:'Retomada '+i+'/6 · '+REN+' · Objetivo. Próxima: tentativa '+(i+1)+'/6.'});
+ if(due)c.acts.push({kind:'activity',activity_id:++seq,interaction_id:0,opportunity_id:id,owner_id:137,status:'pending',completed_at:null,due_at:due+' 09:'+String(id%4*15).padStart(2,'0')+':00',created_at:day(-3)+' 10:00:00'});
+ return c;
+}
+const crm=(...l)=>({cards:new Map(l.map(c=>[String(c.id),c])),posts:[],zpro:0,on:null});
+const base3=()=>crm(card(201,'Clínica Vale Verde','2',1,day(-2)),card(202,'Padaria Dois Irmãos','2',2,day(0)),card(203,'Hotel Serra','2',3,util(day(4))),card(204,'Gráfica Azul','1',0,util(day(2))),card(205,'Outro Dono','2',1,day(-1),{owner:'Fulana'}));
+async function open(browser,s){
+ const cx=await browser.newContext({timezoneId:'America/Sao_Paulo',viewport:{width:1366,height:820},deviceScaleFactor:process.env.PRINTS?2:1}),p=await cx.newPage();p.setDefaultTimeout(15000);
+ p.erros=[];p.on('pageerror',e=>p.erros.push(e.message));p.on('dialog',d=>{p.dialogos=(p.dialogos||0)+1;d.accept();});
+ await cx.route('**/*',async r=>{
+  const q=r.request(),u=new URL(q.url());
+  if(u.pathname==='/jq.js')return r.fulfill({contentType:'text/javascript',body:jq});
+  if(u.pathname.endsWith('/kanban'))return r.fulfill({contentType:'text/html',body:'<!doctype html><html><head><meta charset="utf-8"><script src="/jq.js"></script></head><body><script>('+kanban+')()</script></body></html>'});
+  if(/zpro_attendance/.test(u.pathname)){s.zpro++;return r.fulfill({json:{}});}
+  if(u.pathname.endsWith('/opportunities'))return r.fulfill({contentType:'text/html',body:'<table><thead><tr><th>Título</th><th>Funil</th><th>Etapa</th><th>Status</th><th>Responsável</th><th>Valor</th></tr></thead><tbody>'+[...s.cards.values()].map(c=>'<tr><td><a class="crm360-opp-list-title" href="/admin/crm_kanban360/opportunities/detail/'+c.id+'">'+c.nome+'</a><div class="crm360-opp-list-sub">Contato</div></td><td>'+(c.p==='2'?'RNV Renovações':'Comercial')+'</td><td>'+c.stage+'</td><td>Aberta</td><td>'+c.owner+'</td><td>R$ 450,00</td></tr>').join('')+'</tbody></table>'});
+  const m=u.pathname.match(/\/opportunity_center\/(\w+)\/(\d+)$/);if(!m)return r.abort();
+  const c=s.cards.get(m[2]),f=new URLSearchParams(q.postData()||'');
+  if(m[1]==='load')return r.fulfill({json:{success:true,card:c,data:{bootstrap:{current_staff_id:137,opportunity:{id:c.id,owner_id:137,pipeline_id:+c.p,status:'open'}}}}}).catch(()=>{});
+  if(m[1]==='timeline'){if(u.searchParams.get('type')==='system_change')return r.fulfill({json:{data:{items:[]}}});return r.fulfill({json:{data:{opportunity_id:c.id,items:[...c.inter,...c.acts].reverse(),counts:{activity_pending:c.acts.filter(a=>a.status==='pending').length}}}}).catch(()=>{});}
+  s.posts.push({r:m[1],id:m[2],...Object.fromEntries(f)});
+  const act=s.on?await s.on(m[1],m[2],s.posts.length):null;
+  if(typeof act==='number')return r.fulfill({status:act,json:{success:false}}).catch(()=>{});
+  if(act==='sumiu')return r.abort().catch(()=>{});
+  const now=new Date(Date.now()-3*3600e3).toISOString().slice(0,19).replace('T',' ');
+  if(m[1]==='save_interaction'){const i=++seq;c.inter.push({kind:'interaction',interaction_id:i,opportunity_id:c.id,created_at:now,body:f.get('body')});if(f.get('on')==='1')c.acts.push({kind:'activity',activity_id:++seq,interaction_id:i,opportunity_id:c.id,owner_id:137,status:'pending',completed_at:null,due_at:f.get('date')+' '+f.get('time')+':00',created_at:now});}
+  if(m[1]==='complete_activity')Object.assign(c.acts.find(a=>String(a.activity_id)===f.get('activity_id')),{status:'completed',completed_at:now});
+  if(m[1]==='postpone_activity')c.acts.find(a=>String(a.activity_id)===f.get('activity_id')).due_at=f.get('date')+' '+f.get('time')+':00';
+  if(act==='perdida')return r.abort().catch(()=>{});
+  return r.fulfill({json:{success:true}}).catch(()=>{});
+ });
+ const start=async()=>{await p.evaluate(()=>localStorage.setItem('sphubs-silent-alerts-v058','off'));await p.addScriptTag({content:script});};
+ await p.goto('https://teste.invalid/admin/crm_kanban360/kanban?pipeline_id=2');await start();
+ p.on('load',()=>{p.volta=start();});
+ p.j=p.locator('#sphubs-janela-v1');p.linha=n=>p.j.locator('tbody tr',{hasText:n});p.rodape=t=>p.j.locator('footer').getByText(t).waitFor({timeout:60000});
+ await p.locator('#sphubs-carteira-v02').getByRole('button',{name:'Cadência',exact:true}).first().click();
+ await p.j.getByText(/Lido às/).waitFor({timeout:30000});return p;
+}
+const pend=c=>c.acts.filter(a=>a.status==='pending'),cad=(p,k,f='2')=>p.evaluate(([k,f])=>JSON.parse(localStorage.getItem('sphubs-cadencia-v085')||'{}')[f]?.[k],[k,f]);
+(async()=>{
+ const browser=await chromium.launch();let n=0;
+ async function test(name,s,fn){if(process.env.FILTRO&&!new RegExp(process.env.FILTRO,'i').test(name))return;const p=await open(browser,s),t=Date.now();
+  try{await fn(p,s);assert.deepEqual(p.erros,[]);assert.equal(s.zpro,0,'o painel de WhatsApp não pode carregar no quadro escondido');console.log(++n,name,'('+Math.round((Date.now()-t)/1000)+' s)');}
+  catch(e){console.error('FALHOU',name,p.erros,'\n',await p.evaluate(()=>document.querySelector('#sphubs-janela-v1')?.shadowRoot.querySelector('.w')?.innerText.slice(0,2500)).catch(()=>''),'\n',s.posts,await p.evaluate(()=>localStorage.getItem('sphubs-janela-fila-v1')).catch(()=>''));throw e;}
+  finally{await p.context().close();}}
+ const print=async(p,x)=>{if(process.env.PRINTS)await p.screenshot({path:process.env.PRINTS+'/'+x+'.png'});};
+
+ await test('Lê a cadência do CRM, só os cards do Caio, sem gravar nada',base3(),async(p,s)=>{
+  await p.j.getByRole('button',{name:'Para hoje (2)'}).waitFor();assert.equal(await p.j.locator('tbody tr').count(),2);
+  assert.match(await p.linha('Clínica Vale Verde').innerText(),/atraso/);assert.equal(await p.j.getByText('Outro Dono').count(),0);
+  assert.deepEqual([(await cad(p,'201')).n,(await cad(p,'202')).n,(await cad(p,'203')).n],[1,2,3]);
+  await print(p,'1-cadencia');await p.j.getByRole('button',{name:'Fora da cadência (1)'}).click();await p.linha('Gráfica Azul').waitFor();assert.equal(s.posts.length,0);
+ });
+ await test('Não respondeu: um clique grava nota, novo compromisso e conclui o anterior',base3(),async(p,s)=>{
+  const old=pend(s.cards.get('202'))[0].activity_id;await p.linha('Padaria').getByRole('button',{name:'Não respondeu'}).click();
+  await p.rodape(/Padaria Dois Irmãos: não respondeu/);assert.equal(s.posts.length,0);await print(p,'2-desfazer');await p.rodape('Tudo gravado');
+  const c=s.cards.get('202');assert.deepEqual(s.posts.map(x=>x.r),['save_interaction','complete_activity']);assert.equal(s.posts[0].channel,'call');assert.match(s.posts[0].body,/^Retomada 3\/6 · Renovação sem resposta · /);
+  assert.equal(pend(c).length,1);assert.notEqual(pend(c)[0].activity_id,old);assert.equal(pend(c)[0].due_at.slice(0,10),util(day(3)));
+  const x=await cad(p,'202');assert.equal(x.n,3);assert.equal(x.next,util(day(3)));assert.equal(p.dialogos||0,0);assert.equal(await p.locator('iframe').count(),0);
+ });
+ await test('Desfazer em 6 s: nada chega ao CRM',base3(),async(p,s)=>{
+  await p.linha('Padaria').getByRole('button',{name:'Não respondeu'}).click();await p.j.getByRole('button',{name:'Desfazer'}).click();await p.waitForTimeout(7000);
+  assert.equal(s.posts.length,0);assert.equal((await cad(p,'202')).n,2);await p.linha('Padaria').waitFor();
+ });
+ await test('Mudar a data, atrasadas para outro dia e respondeu',base3(),async(p,s)=>{
+  await p.j.getByRole('button',{name:/^Passar para \d\d\/\d\d$/}).first().click();await p.rodape('Tudo gravado');
+  assert.deepEqual(s.posts.map(x=>[x.r,x.id]),[['postpone_activity','201']]);assert.equal(pend(s.cards.get('201'))[0].due_at.slice(0,10),util(day(1)));assert.equal((await cad(p,'201')).n,1);
+  await p.linha('Padaria').getByLabel(/Próximo contato/).fill(util(day(8)));await p.rodape(/data mudada/);await p.rodape('Tudo gravado');
+  assert.equal(pend(s.cards.get('202'))[0].due_at.slice(0,10),util(day(8)));assert.equal((await cad(p,'202')).next,util(day(8)));
+  await p.j.getByRole('button',{name:/^Próximos dias/}).click();await p.linha('Hotel Serra').getByRole('button',{name:'Respondeu',exact:true}).click();await p.waitForTimeout(6500);
+  assert.equal((await cad(p,'203')).st,'respondeu');assert.equal(s.posts.length,2);await p.j.getByRole('button',{name:'Em conversa (1)'}).waitFor();
+ });
+ await test('Clicar numa tentativa, para frente e para trás; a leitura não desfaz o ajuste',base3(),async(p,s)=>{
+  await p.linha('Padaria').getByRole('button',{name:/^1ª tentativa/}).click();await p.rodape('Tudo gravado');assert.equal((await cad(p,'202')).n,0);
+  await p.j.getByRole('button',{name:'Atualizar'}).click();await p.waitForTimeout(500);await p.j.getByText(/Lido às/).waitFor({timeout:30000});assert.equal((await cad(p,'202')).n,0);
+  await p.j.getByRole('button',{name:/^Próximos dias/}).click();await p.linha('Hotel Serra').getByRole('button',{name:/^6ª tentativa/}).click();await p.rodape('Tudo gravado');assert.equal((await cad(p,'203')).n,5);assert.match(s.posts.at(-1).note,/levado para a tentativa 6\/6/);
+ });
+ await test('Vários marcados de uma vez e card fora da cadência',base3(),async(p,s)=>{
+  await p.j.getByLabel('Marcar todos').check();await p.j.locator('aside').getByText('2 clientes marcados').waitFor();await p.j.locator('aside').getByRole('button',{name:'Não respondeu'}).click();await p.rodape(/faltam 1/);await print(p,'3-gravando');await p.rodape('Tudo gravado');
+  assert.deepEqual([(await cad(p,'201')).n,(await cad(p,'202')).n],[2,3]);assert.equal(s.posts.length,4);
+  await p.j.getByRole('button',{name:/^Fora da cadência/}).click();await p.linha('Gráfica Azul').getByRole('button',{name:'Pôr na cadência'}).click();await p.rodape('Tudo gravado');const x=await cad(p,'204','1');assert.equal(x.c,'novo');assert.equal(x.n,0);assert.equal(x.next,util(day(1)));
+ });
+ await test('Proposta enviada troca de cadência; card sem compromisso ganha um',crm(card(202,'Padaria','2',2,day(0)),card(206,'Sem Data','2',1,'')),async(p,s)=>{
+  await p.j.getByRole('button',{name:/^Todos \(/}).click();await p.linha('Padaria').locator('.nm').click();await p.j.locator('aside').getByRole('button',{name:'Proposta enviada'}).click();await p.rodape('Tudo gravado');
+  assert.equal(s.posts[0].channel,'proposal');assert.equal((await cad(p,'202')).c,'proposta');assert.equal(pend(s.cards.get('202')).length,1);
+  await p.linha('Sem Data').locator('.nm').click();await p.j.locator('aside').getByRole('button',{name:'Adiar 3 dias'}).click();await p.rodape('Tudo gravado');assert.equal(s.posts.at(-1).r,'save_interaction');assert.equal(pend(s.cards.get('206')).length,1);assert.equal((await cad(p,'206')).n,1);
+ });
+ await test('Resposta perdida ao salvar: relê e não repete a nota',base3(),async(p,s)=>{
+  s.on=(r,k,i)=>i===1?'perdida':null;await p.linha('Padaria').getByRole('button',{name:'Não respondeu'}).click();await p.rodape('Tudo gravado');
+  assert.deepEqual(s.posts.map(x=>x.r),['save_interaction','complete_activity']);assert.equal(pend(s.cards.get('202')).length,1);assert.equal((await cad(p,'202')).n,3);
+ });
+ await test('Sessão expira ao concluir: pausa, recarrega e termina sem repetir',base3(),async(p,s)=>{
+  s.on=(r,k,i)=>i===2?419:null;await p.linha('Padaria').getByRole('button',{name:'Não respondeu'}).click();await p.j.getByRole('button',{name:'Recarregar e continuar'}).waitFor({timeout:60000});
+  assert.equal((await cad(p,'202')).n,2);await p.j.getByRole('button',{name:'Recarregar e continuar'}).click();await p.rodape('Tudo gravado');
+  assert.deepEqual(s.posts.map(x=>x.r),['save_interaction','complete_activity','complete_activity']);assert.equal((await cad(p,'202')).n,3);assert.equal(pend(s.cards.get('202')).length,1);
+ });
+ await test('Compromisso mudou no CRM antes de gravar: para e avisa, sem gravar',base3(),async(p,s)=>{
+  await p.linha('Padaria').getByRole('button',{name:'Não respondeu'}).click();pend(s.cards.get('202'))[0].activity_id=99999;await p.rodape(/1 gravação com problema/);
+  assert.equal(s.posts.length,0);await p.j.getByText(/mudou no CRM/).first().waitFor();await print(p,'4-problema');await p.j.getByRole('button',{name:'Descartar'}).click();await p.rodape('Tudo gravado');assert.equal((await cad(p,'202')).n,2);
+ });
+ await browser.close();
+})().catch(e=>{console.error(e);process.exit(1);});
