@@ -9,6 +9,7 @@ const weekend=d=>[0,6].includes(new Date(d+'T12:00:00Z').getUTCDay())||/-(12-25|
 
 function pageCode(){
  const $=jQuery;localStorage.setItem('sphubs-silent-alerts-v058','off');
+ window.csrfData={token_name:'csrf_token_name',hash:'ficticio'};
  window.CRM360_JS_BUILD='occ-kanban-no-dom-autopen-fix-20260828';
  const baseline=JSON.stringify({body:'',attachment:'0',scheduleEnabled:'0'}),base='/admin/crm_kanban360/opportunity_center/';
  const st=window.crm360CenterState={bootstrap:null,open:false,oppId:'',interactionBaseline:baseline,scheduleEditMode:false,historyView:'all',processing:false};
@@ -20,6 +21,7 @@ function pageCode(){
   const card=$('<div class="crm360-card crm360-kanban-card" data-opportunity-id="'+c.id+'" data-owner-id="'+c.owner+'"><a class="crm360-card-title crm360-kanban-card-title" data-crm360-open-opportunity="'+c.id+'">Empresa Exemplo '+c.id+'</a><span class="crm360-card-task-signal"></span></div>').appendTo(board);
   signal(card,c.due);card.find('a').on('click',()=>open(String(c.id)));
  }
+ window.crm360KanbanUpdateCard=c=>{window.atualizados=(window.atualizados||0)+1;signal($('.crm360-card[data-opportunity-id="'+c.id+'"]'),c.due);};
  const overlay=$('<div id="crm360-opp-center-overlay" style="display:none;width:520px;position:fixed;top:0;left:0;background:#fff"><div class="crm360-occ-drawer" role="dialog" aria-modal="true"><div id="crm360-opp-center-content"></div></div></div>').appendTo('body');
  const modal=$('<div id="crm360-modal-postpone" class="modal" style="display:none;position:fixed;top:120px;left:60px;background:#fff;z-index:50"><input type="date" id="crm360-postpone-date"><input type="time" id="crm360-postpone-time"><input id="crm360-postpone-note"><div class="modal-footer"><button type="button" data-dismiss="modal">Cancelar</button><button type="button" id="crm360-postpone-confirm">Reagendar</button></div></div>').appendTo('body');
  modal.find('[data-dismiss]').on('click',()=>modal.modal('hide'));
@@ -60,11 +62,14 @@ async function open(browser,s){
    const act=s.onPost?await s.onPost(m[2],s.posts.length):null;
    if(typeof act==='number')return r.fulfill({status:act,json:{success:false}}).catch(()=>{});
    if(act==='sumiu')return r.abort().catch(()=>{});
-   assert.equal(f.get('activity_id'),String(c.act));c.due=f.get('date')+' '+f.get('time');
+   if(act==='recusa')return r.fulfill({json:{success:false,message:'Data não permitida'}}).catch(()=>{});
+   assert.equal(q.resourceType(),'fetch');assert.equal(f.get('csrf_token_name'),'ficticio');assert.equal(f.get('notes'),'');
+   assert.equal(f.get('activity_id'),String(c.act));c.due=f.get('next_date')+' '+f.get('next_time');
    if(act==='lento')await new Promise(k=>setTimeout(k,s.lento));
    if(act==='perdida')return r.abort().catch(()=>{});
-   return r.fulfill({json:{success:true,activity_id:c.act,opportunity_id:c.id,next_activity:{id:c.act,due_at:c.due+':00'},timeline_html:'',card0:c}}).catch(()=>{});
+   return r.fulfill({json:{success:true,activity_id:c.act,opportunity_id:c.id,next_activity:{id:c.act,due_at:c.due+':00'},card:c}}).catch(()=>{});
   }
+  if(m[1]==='load'&&q.resourceType()==='xhr')s.abertos=(s.abertos||0)+1;
   s.gets++;const bad=s.onGet?s.onGet(m[2],s.gets,q):null;if(bad)return r.fulfill({status:bad,json:{}});
   if(m[1]==='timeline')return r.fulfill({json:{data:{opportunity_id:c.id,items:boot(s,c).timeline.items,counts:{activity_pending:1,activity_overdue:new Date(c.due.replace(' ','T')+'-03:00')<new Date()?1:0}}}});
   return r.fulfill({json:{success:true,data:{bootstrap:boot(s,c)},card:c}});
@@ -93,6 +98,7 @@ const jobs=p=>p.evaluate(()=>localStorage.getItem('sphubs-rb-fila-v097'));
   await p.painel.getByText('Reagendar 35 cards',{exact:true}).click();
   if(process.env.PRINTS){await p.waitForTimeout(9000);await p.screenshot({path:process.env.PRINTS+'/2-rodando.png'});}
   await fim(p);assert.equal(p.confirms.length,1);assert.equal(s.posts.length,35);assert.equal(new Set(s.posts).size,35);assert.ok(!s.posts.includes('136'));conferir(s,10);assert.equal(await jobs(p),null);
+  assert.ok(!s.abertos,'abriu card');assert.equal(await p.evaluate(()=>window.atualizados),35);
  });
  for(const code of [419,403])await test('HTTP '+code+' ao salvar: recarrega, relê e continua sem repetir os salvos',crm(5),async(p,s)=>{
   s.onPost=(id,k)=>k===3?code:null;await abrirLote(p);await p.painel.getByText('Reagendar 5 cards',{exact:true}).click();
@@ -110,13 +116,18 @@ const jobs=p=>p.evaluate(()=>localStorage.getItem('sphubs-rb-fila-v097'));
  await test('CRM leva 15 s para salvar (caso do #2130): espera e segue',Object.assign(crm(3),{lento:15000}),async(p,s)=>{
   s.onPost=(id,k)=>k===1?'lento':null;await abrirLote(p);await p.painel.getByText('Reagendar 3 cards',{exact:true}).click();await fim(p);assert.equal(s.posts.length,3);conferir(s,10);
  });
- await test('Salvou, mas a resposta se perdeu: relê no servidor, pede recarga e não repete o POST',crm(3),async(p,s)=>{
-  s.onPost=(id,k)=>k===1?'perdida':null;await abrirLote(p);await p.painel.getByText('Reagendar 3 cards',{exact:true}).click();
-  await texto(p,/foi salvo, mas a janela do CRM ficou presa/,120000);await p.painel.getByText('Recarregar e continuar',{exact:true}).click();await fim(p);assert.equal(s.posts.length,3);conferir(s,10);
+ await test('Salvou, mas a resposta se perdeu: relê no servidor e segue sem repetir o POST',crm(3),async(p,s)=>{
+  s.onPost=(id,k)=>k===1?'perdida':null;await abrirLote(p);await p.painel.getByText('Reagendar 3 cards',{exact:true}).click();await fim(p);assert.equal(s.posts.length,3);conferir(s,10);
  });
  await test('CRM não gravou e não respondeu: depois da recarga lê o prazo antigo e reenvia uma vez',crm(3),async(p,s)=>{
   s.onPost=(id,k)=>k===1?'sumiu':null;await abrirLote(p);await p.painel.getByText('Reagendar 3 cards',{exact:true}).click();
-  await texto(p,/não confirmou o card #101/,120000);assert.equal(s.posts.length,1);await p.painel.getByText('Recarregar e continuar',{exact:true}).click();await fim(p);assert.deepEqual(s.posts.filter(x=>x==='101').length,2);conferir(s,10);
+  await texto(p,/não confirmou 1 card/,120000);assert.equal(s.posts.length,3);assert.equal(s.posts.filter(x=>x==='101').length,1);await p.painel.getByText('Recarregar e continuar',{exact:true}).click();await fim(p);assert.deepEqual(s.posts.filter(x=>x==='101').length,2);conferir(s,10);
+ });
+ await test('CRM recusa um card: pula com o motivo e segue',crm(3),async(p,s)=>{
+  s.onPost=(id,k)=>k===1?'recusa':null;await abrirLote(p);await p.painel.getByText('Reagendar 3 cards',{exact:true}).click();await fim(p);await texto(p,/2 reagendados · 1 pulados/);assert.equal(s.posts.length,3);
+ });
+ await test('Dois cards seguidos sem confirmação: para e não repete',crm(4),async(p,s)=>{
+  s.onPost=()=>'sumiu';await abrirLote(p);await p.painel.getByText('Reagendar 4 cards',{exact:true}).click();await texto(p,/não confirmou 2 cards seguidos/,120000);assert.equal(s.posts.length,2);assert.equal(new Set(s.posts).size,2);
  });
  await test('Leitura falha com 502 uma vez: tenta de novo sozinho',crm(3),async(p,s)=>{
   let f=0;s.onGet=(id,k,q)=>id==='101'&&q.resourceType()==='fetch'&&!f++?502:null;await abrirLote(p);await p.painel.getByText('Reagendar 3 cards',{exact:true}).click();await fim(p);assert.equal(s.posts.length,3);

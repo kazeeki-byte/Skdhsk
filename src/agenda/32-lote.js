@@ -1,5 +1,5 @@
 // 0.9.7.0: Reagendar em lote com um botão. Escolha a data e o máximo por dia, confirme uma vez e ele roda todos em sequência.
-// Por baixo, cada card continua sendo conferido: leitura no servidor -> data com vaga -> modal nativo do CRM -> prova da gravação.
+// Por baixo, cada card continua sendo conferido: leitura no servidor -> data com vaga -> envio direto (sem abrir o card, 0.9.8.0) -> releitura no servidor.
 // Se o CRM demora, espera e relê o card antes de decidir. HTTP 401/403/419: pausa, pede para recarregar e retoma de onde parou.
 // Só reenvia um card depois de ler no servidor que o prazo antigo continua lá, e só se o CRM recusou o envio ou a página foi recarregada.
 var rbUI=null;
@@ -277,106 +277,53 @@ async function rbReadServer(r,p){
  return {id:r.id,name:r.name,read:true,ok:false,include:true,key,oldDue,stageId,server:true,
   title:norm(a.title||a.subject),link:id(a.interaction_id)};
 }
-// Fecha pelo X nativo. Se o CRM pedir descarte: "Continuar editando", nunca descartar.
-let rbOpenOn=null; // card que a troca direta já deixou aberto na Central
-async function rbClose(r,step,deadline,next=null){if(await rbSwitch(r,next,step,deadline)){step.closeDiagnostic='switched_to_next';return;}rbOpenOn=null;const t=Date.now();await rescheduleCloseForProof(r,step,deadline);step.closeMs=Date.now()-t;step.closeDiagnostic='closed_normally';}
-// 0.6.9.6.0: troca direta. Só com o formulário limpo, sem modal e sem histórico pendente; senão devolve false (fecha pelo X).
-// O clique é o mesmo do Kanban: o CRM chama a própria abertura da Central, que pede confirmação se houver alteração.
-async function rbSwitch(r,next,step,deadline){
- if(!next?.row||!next.x||rbPauseRequested||rbStopRequested||stopScan)return false;
- const p=activePipeline();let d,n;
- try{d=verifyDrawer(r);n=rescheduleNative(d,r);}catch{return false;}
- const clean=()=>rescheduleFormClean(n,d)&&!busyInside(d)&&!hasOtherModal()&&!rescheduleUnsavedPresent()&&!rescheduleModal()&&!rescheduleHistoryPending(p,r.id);
- if(!clean()||cardBlocked(p,next.x.id,{ignoreSan:true})||!followValid(next.x.date,next.x.time))return false;
- const a=liveCard(next.row);if(!a)return false;
- assertScan();if(verifyDrawer(r)!==d||!clean()||liveCard(next.row)!==a||rbPauseRequested||rbStopRequested)return false;
- const t=Date.now();step.switchClicked=true;a.click();
- const unsaved=()=>{if(!rescheduleUnsavedPresent())return;step.discardWarning=true;throw Error('CRM pediu confirmação de descarte ao trocar de card.');};
- try{
-  await until(()=>{unsaved();const dd=drawer();if(!dd)throw Error('A Central fechou durante a troca de card.');return drawerIdentity(dd).includes(r.id)?null:true;},'sair do card anterior',0,deadline);
-  await until(()=>{unsaved();return readyCard(next.row);},'próximo card e histórico estabilizarem',700,deadline);
-  verifyDrawer(next.row);
- }catch(e){
-  if(step.discardWarning){step.keepEditing='not_clicked';const m=rescheduleUnsavedModal(),b=rescheduleKeepButton(m);if(b){assertScan();b.click();step.keepEditing='clicked';const end=Math.min(deadline,Date.now()+3000);while(rescheduleUnsavedPresent()&&Date.now()<end){await wait(100);}if(!rescheduleUnsavedPresent())step.keepEditing='confirmed_closed';}
-   e.message+=step.keepEditing==='confirmed_closed'?' Mantive o card aberto, sem descartar nada.':' Use "Continuar editando" no aviso; não descarte.';}
-  rbOpenOn=null;e.message='Troca de card: '+e.message;throw e;
- }
- step.switchMs=Date.now()-t;rbOpenOn=next.row.id;
- if(lastScan){lastScan.switchCalls=(lastScan.switchCalls||0)+1;lastScan.switchMs=(lastScan.switchMs||0)+step.switchMs;}
- return true;
-}
-// Um card do lote. Retorna 'next' para seguir ou 'stop' quando o card precisa de decisão (rbRun relê no servidor antes de parar). Nunca repete POST.
+// 0.9.8.0: grava sem abrir o card. É o mesmo pedido do botão Reagendar do CRM (atividade, data, hora, observação vazia), então não espera
+// a tela do card nem o painel de WhatsApp. O registro é salvo ANTES do envio e nada é reenviado sem reler o servidor.
 const RB_SLOW_MS=60000;
-async function rbOne(r,p,x,item,next=null){
- const step=item.steps[0],started=Date.now();let deadline=started+60000;let d=null,trace=null,clicked=false,n=null,modalGuard=null,modalCtx={},approved=null;
- const skip=async reason=>{item.status='skipped';item.error=reason;sanPersist();await rbClose(r,step,deadline,next);return 'next';};
- const early=async reason=>{item.status='skipped';item.error=reason;sanPersist();if(rbOpenOn===r.id&&drawer())await rbClose(r,step,deadline,next);rbOpenOn=null;return 'next';};
+async function rbPost(k,x,step,onSend){
+ const c=window.csrfData;if(!c?.token_name||!c.hash)throw Error('Token do CRM não encontrado. Recarregue a página.');
+ const url='/admin/crm_kanban360/opportunity_center/postpone_activity/'+k;
+ return traffic.read(async()=>{
+  const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),RB_SLOW_MS),body=new URLSearchParams({activity_id:x.key,next_date:x.date,next_time:x.time,notes:''});body.set(c.token_name,c.hash);
+  onSend();
+  try{
+   const r=await fetch(url,{method:'POST',body,credentials:'same-origin',redirect:'error',signal:abort.signal,headers:{'X-Requested-With':'XMLHttpRequest',Accept:'application/json'}});
+   if(!r.ok)traffic.failure(r.status,r.headers.get('Retry-After')||'','proof',url,'POST');
+   let j=null;try{j=await r.json();}catch{}
+   return {reply:rbReply(r.status,j),status:r.status,json:j};
+  }catch{return {reply:'lost',status:0,json:null};}
+  finally{clearTimeout(timer);}
+ },'proof');
+}
+// Mostra o novo prazo no Kanban com a função do próprio CRM. Só visual: uma falha aqui não muda o resultado.
+function rbBoardCard(k,json){
+ try{const card=json?.card||json?.data?.card;
+  if(card&&typeof window.crm360KanbanUpdateCard==='function')window.crm360KanbanUpdateCard(card,{opportunityId:k});
+  else if(typeof window.crm360KanbanRefreshCard==='function')window.crm360KanbanRefreshCard(k);
+ }catch{}
+}
+// Um card do lote, já lido e com data (rbNext). Termina em done, skipped (nada gravado; notSent = dá para tentar de novo) ou uncertain.
+async function rbOne(r,p,x,item){
+ const step=item.steps[0],started=Date.now();let sent=false;
+ const skip=reason=>{item.status='skipped';item.error=reason;sanPersist();};
  try{
-  await scanGate(deadline);
-  if(cardBlocked(p,x.id,{ignoreSan:true}))return await early('Pendência individual deste card; nada enviado.');
-  if(!followValid(x.date,x.time))return await early('O novo prazo deixou de ser válido (data no passado); nada enviado.');
-  const t0=Date.now();if(rbOpenOn===r.id&&drawer()){rbOpenOn=null;await until(()=>readyCard(r),'card e histórico estabilizarem',300,deadline);d=verifyDrawer(r);step.openedBySwitch=true;}else{rbOpenOn=null;d=await openForExec(r,deadline);}step.openMs=Date.now()-t0;
-  // Idempotência: só leitura. Prazo já igual ao desejado = already_done, sem POST.
-  let tasks;try{tasks=pendingTasks(d,r);}catch(e){return await skip(e.message);}
-  if(tasks.length!==1)return await skip('O card não tem exatamente 1 atividade pendente minha agora.');
-  const live=tasks[0];
-  if(live.key!==x.key)return await skip('A atividade pendente mudou desde a prévia.');
-  if(x.server){
-   const b=window.crm360CenterState?.bootstrap,o=b?.opportunity;
-   if(!o||id(o.id??o.opportunity_id)!==x.id||id(o.stage_id)!==x.stageId||id(o.pipeline_id)!==p||id(o.owner_id)!==ME_ID||id(b.current_staff_id)!==ME_ID||!stageOf(d))return await skip('Etapa, card ou responsável divergente.');
-   if(x.title&&rescheduleTitle(live.title)!==rescheduleTitle(x.title)||x.link&&x.link!=='0'&&live.link.match(/#([0-9]+)$/)?.[1]!==x.link)return await skip('A atividade mudou desde a prévia.');
-  }else if(rescheduleTitle(live.title)!==rescheduleTitle(x.title)||live.link!==x.link)return await skip('A atividade mudou desde a prévia.');
-
-
-  if(!x.server&&stageOf(d)!==x.stage)return await skip('A etapa mudou desde a prévia.');
-  const target=rescheduleTarget(d,r);if(!taskSame(live,target.task))return await skip('Atividade não identificada de forma única.');
-  approved=live;const stage=x.server?stageOf(d):x.stage,date=x.date,time=x.time,desired=x.desired;
-  const form=one('#crm360-occ-edit-form',d),sig=quickFormSignature(form),interactionForm=one('#crm360-occ-interaction-form',d),interactionSig=quickFormSignature(interactionForm);if(!sig)return await skip('Formulário não identificado.');
-  n=rescheduleNative(d,r);
-  // Logo após abrir, o CRM ainda pode estar regravando a linha de base do formulário: espera até 1,5 s (só leitura).
-  if(!rescheduleFormClean(n,d)){const tw=Date.now();try{await until(()=>rescheduleFormClean(rescheduleNative(verifyDrawer(r),r),d)?true:null,'formulário limpo',0,Math.min(deadline,Date.now()+1500));}catch{}step.formCleanWaitMs=Date.now()-tw;n=rescheduleNative(d,r);}
-  if(!rescheduleFormClean(n,d)){item.status='skipped';item.error='Formulário nativo não está limpo. Card mantido aberto, sem descartar nada.';step.notSent=true;return 'stop';}
-  if(!rescheduleHeaderMatches(d,approved.key))return await skip('Próxima ação não corresponde à atividade alvo.');
-  if(live.due===x.desired){item.status='already_done';item.completed=1;step.idempotent=true;sanPersist();rbLedgerPut(p,x.id,x.date);await rbClose(r,step,deadline,next);return 'next';}
-  if(live.due!==x.oldDue)return await skip('O prazo mudou desde a prévia ('+live.due+').');
-  if(!rbCapacity(p,x))return await skip('Dia sem vaga na conferência atual. Refaça a prévia.');
-  // Daqui em diante: mesmo caminho validado do reagendamento individual (v0.6.9.2.1).
-  assertScan();const opened=performance.now();modalGuard=rescheduleInteractionGuard();rescheduleOpenModalDirect(n,approved.key,modalCtx);
-  const modal=await until(()=>{const m=rescheduleModal();return m===modalCtx.modal&&(m.classList.contains('in')||m.classList.contains('show'))?m:null;},'modal Reagendar',250,deadline);const dt=one('#crm360-postpone-date',modal),tm=one('#crm360-postpone-time',modal),note=one('#crm360-postpone-note',modal),save=one('#crm360-postpone-confirm',modal);if(![dt,tm,note,save].every(sanWritable)||norm(note.value))throw Error('Modal não identificado ou observação já preenchida.');step.modalMs=Math.round(performance.now()-opened);setField(dt,date);setField(tm,time);await scanGate(deadline);
-  const same=activityRows(verifyDrawer(r),r).filter(v=>v.key===approved.key&&v.open&&v.mine&&v.due===approved.due&&v.text===approved.text);if(modalGuard.interrupted||!rescheduleFormClean(rescheduleNative(d,r),d)||String(n.s.pendingActivityId)!==approved.key||n.s.pendingActivityAction!=='postpone'||!rescheduleHeaderMatches(d,approved.key)||same.length!==1||verifyDrawer(r)!==d||ownerOf(d)!=='mine'||!isOpenOpportunity(d)||stageOf(d)!==stage||!noDraft(d)||quickFormSignature(form)!==sig||rescheduleModal()!==modal||one('#crm360-postpone-date',modal)!==dt||one('#crm360-postpone-time',modal)!==tm||one('#crm360-postpone-note',modal)!==note||one('#crm360-postpone-confirm',modal)!==save||dt.value!==date||tm.value!==time||norm(note.value)||!rescheduleHit(save)||!followValid(date,time))throw Error('Alvo, formulário ou prazo mudou; nada enviado pelo gerenciador.');
-  // Journal persistido ANTES do clique.
-  sanInvalidateAgenda(r);try{trace=startNativeTrace(r,{oldKey:approved.key,newKey:approved.key,date,time,stage});trace.mark('reschedule_click');}catch{}item.status='writing';sanPersist();assertScan();
-  mutationContext(d,r,stage,{modal,pipeline:p});assertIntent(r);requireTask(d,r,approved.key);
- if(!rbCapacity(p,x)||modalGuard.interrupted||!rescheduleFormClean(rescheduleNative(d,r),d)||String(n.s.pendingActivityId)!==approved.key||n.s.pendingActivityAction!=='postpone'||!rescheduleHit(save)||rescheduleModal()!==modal)throw Error('Estado mudou antes do envio. Nenhum POST autorizado.');
-  // 0.9.7.0: no CRM lento a resposta passou de 12 s (card real de 21/12) e o lote parava com tudo salvo. Agora espera até 60 s.
-  const sentAt=performance.now();deadline=Date.now()+RB_SLOW_MS+30000;clicked=true;save.click();
-  await until(()=>{const code=rbRefusedStatus(trace?.finish());if(code){step.httpStatus=code;throw Error('O CRM recusou a gravação (HTTP '+code+').');}return !rescheduleModal()&&!hasOtherModal();},'o CRM salvar o novo prazo',300,Date.now()+RB_SLOW_MS);step.clickToModalClosedMs=Math.round(performance.now()-sentAt);modalGuard.stop();modalGuard=null;
-  await scanGate(deadline);const liveOK=await rescheduleObserveLive(r,d,stage,approved,desired,trace,step,deadline);
-  step.formDiagnostic={editFormSame:one('#crm360-occ-edit-form',d)===form,editSignatureUnchanged:quickFormSignature(form)===sig,interactionFormSame:one('#crm360-occ-interaction-form',d)===interactionForm,interactionSignatureUnchanged:interactionSig===null?null:quickFormSignature(interactionForm)===interactionSig,editTracked:quickEditedForms.has(form),draftEmpty:noDraft(d),unsavedModalVisible:rescheduleUnsavedPresent()};
-  if(!liveOK)throw Error('Prova da gravação insuficiente. Card mantido aberto; confira o prazo manualmente.');
-  rescheduleHistoryChecks.set(p+':'+r.id,{activity:{key:approved.key,title:approved.title,link:approved.link},desired,stage});
-  step.historyStatusAtConfirmation='pending';step.writeConfirmed=true;step.confirmationMode=step.liveProofSource;step.serverAccepted=rescheduleServerEvidence(trace?.finish(),desired);item.status='uncertain';sanPersist();rbLedgerPut(p,x.id,x.date);trace?.mark('reschedule_verified');
-  step.dirtyAfterPost=n.api.hasUnsavedChanges();step.scheduleEditModeAfterPost=n.s.scheduleEditMode;
-  if(step.dirtyAfterPost!==false||step.scheduleEditModeAfterPost!==false||!rescheduleFormClean(n,verifyDrawer(r)))step.historyRefresh={result:'form_not_clean_preserved'};
-  else if(step.liveProof==='match')step.historyRefresh={result:'match',source:'live_history'};
-  else step.historyRefresh=await rescheduleServerRefresh(n,r,stage,approved,desired,trace,deadline);
-  if(step.historyRefresh.result!=='match'){
-   // Gravação confirmada, mas sem histórico conferido: não fecha, bloqueia o card e para o lote.
-   item.status='uncertain';item.error='Gravação confirmada, mas o histórico não foi conferido ('+step.historyRefresh.result+'). Card mantido aberto. Confira o prazo e libere na aba Pendências. Não repita.';sanPersist();return 'stop';
-  }
-  step.historyStatusAtConfirmation=step.historyRefresh.source==='live_history'?'matched':'matched_server_reload';item.status='done';item.completed=1;rescheduleHistoryChecks.delete(p+':'+r.id);sanPersist();
-  await rbClose(r,step,deadline,next);sanPersist();return 'next';
+  assertScan();
+  if(cardBlocked(p,x.id,{ignoreSan:true}))return skip('Pendência individual deste card; nada enviado.');
+  if(!followValid(x.date,x.time))return skip('O novo prazo deixou de ser válido (data no passado); nada enviado.');
+  if(!rbCapacity(p,x))return skip('Dia sem vaga na conferência atual. Refaça a prévia.');
+  sanInvalidateAgenda(r);
+  const res=await rbPost(x.id,x,step,()=>{item.status='writing';sanPersist();sent=true;});
+  step.postMs=Date.now()-started;
+  if(res.reply==='reload'){step.httpStatus=res.status;throw Error('O CRM recusou a gravação (HTTP '+res.status+').');}
+  item.status='uncertain';sanPersist();
+  const state=await rbSettle(r,p,item,res.reply==='ok'?[0,1500,3000,6000]:[0,3000,6000,10000]);
+  if(state==='done'){rbBoardCard(x.id,res.json);return;}
+  if(res.reply==='refused'&&state==='old')return skip('O CRM não aceitou o novo prazo'+(res.json?.message?': '+norm(String(res.json.message)).slice(0,120):'')+'. O prazo antigo continua.');
+  throw Error('O CRM não confirmou o novo prazo. Confira o card antes de repetir.');
  }catch(e){
-  if(!clicked&&modalCtx.prev)step.modalAbort=rescheduleAbortModal(n,modalCtx,r,d);
-  if(clicked){try{const t=trace?.finish();step.serverAccepted=rescheduleServerEvidence(t,x.desired);const code=rbRefusedStatus(t);if(code)step.httpStatus=code;}catch{}if(!step.writeConfirmed){step.confirmationMode='manual_pending';item.status='uncertain';}}
-  else if(item.status==='pending'||item.status==='writing'){item.status='skipped';step.notSent=true;} // nada foi clicado: nenhum POST
-  if(item.status==='done'&&e.closeHit)step.closeHit=e.closeHit;
-  item.error=(item.error?item.error+' ':'')+e.message;sanPersist();return 'stop';
+  if(sent)item.status='uncertain';else{item.status='skipped';step.notSent=true;}
+  item.error=e.message;sanPersist();
  }finally{
-  try{modalGuard?.stop();}catch{}
-  try{trace?.mark('end');trace?.stop();if(trace){const t=trace.finish();step.serverAccepted=clicked?rescheduleServerEvidence(t,x.desired):step.serverAccepted;
-   // Mantém o rastreio completo apenas quando há algo a conferir (economiza espaço local).
-   step.nativeTrace=item.status==='done'?{events:t?.events?.length||0,dropped:t?.dropped||0}:t;}}catch{}
   step.elapsedMs=Date.now()-started;try{sanPersist();}catch(e){fault('saneamento','registro','gravar_pendencia','critica',e,{recoverable:true});}
  }
 }
@@ -390,12 +337,11 @@ function rbFaultKind(message,{transient=false,session=false,denied=false,status=
  if(/falha de leitura|falha de rede|conexao/.test(m))return 'wait';
  return 'card';
 }
-// Recusa definitiva do POST de reagendamento (token, sessão ou permissão): o CRM respondeu sem gravar.
-function rbRefusedStatus(t){
- const es=t?.events||[],sends=es.filter(e=>e.event==='net:send:postpone_activity');
- if(sends.length!==1)return 0;
- const replies=es.filter(e=>/^net:(direct|done):postpone_activity$/.test(e.event)&&e.requestId===sends[0].requestId).map(e=>e.status);
- return replies.length&&replies.every(s=>s===replies[0])&&[401,403,419].includes(replies[0])?replies[0]:0;
+// Resposta do POST de reagendamento: 'ok', 'refused' (o CRM respondeu que não aceitou), 'reload' (sessão, token ou permissão) ou 'lost' (não dá para saber).
+function rbReply(status,j){
+ if([401,403,419].includes(status))return 'reload';
+ if(status<200||status>299||!j||typeof j!=='object')return 'lost';
+ return j.success===true?'ok':j.success===false?'refused':'lost';
 }
 // Fila guardada no navegador: só números de card, datas e contagens.
 function rbJobValid(j){
@@ -446,10 +392,6 @@ async function rbCalm(){
   rbNote=rbPauseRequested?'pausado':held?'CRM instável, continuo em '+traffic.snapshot().waitSeconds+' s':'aba fora da tela, continuo quando você voltar';
   syncMini();await wait(250);
  }
-}
-async function rbCloseCard(r){
- rbOpenOn=null;
- try{if(!drawer())return true;if(rescheduleModal()||hasOtherModal()||rescheduleUnsavedPresent())return false;await rescheduleCloseForProof(r,{},Date.now()+20000);return !drawer();}catch{return false;}
 }
 // Confere um card no servidor e escolhe a data com vaga. Falha passageira: espera e tenta de novo, sem envolver você.
 async function rbNext(p,k,row){
@@ -513,7 +455,6 @@ async function rbRun(){
    scanContext='Reagendamento em lote · conferindo os cards da pausa';
    if(rbJob.check.length)await rbRecheck(p);
    replaceSanLog({pipeline:p,mode:'batch_reschedule',startedAt:new Date(started).toISOString(),items:[]});
-   let ahead=null;
    while(rbJob.queue.length){
     await rbCalm();
     if(rbStopRequested||stopScan){stop={kind:'user',text:'Parado por você.'};break;}
@@ -521,55 +462,40 @@ async function rbRun(){
     if(JSON.stringify(rbOptions())!==settings){stop={kind:'other',text:'A configuração mudou.'};break;}
     const k=rbJob.queue[0],row=rows.find(v=>v.id===k);
     followGlobalStop.textContent='Parar lote ('+(rbStartLeft-rbLeft()+1)+'/'+rbStartLeft+')';scanContext='Reagendamento em lote · '+(rbStartLeft-rbLeft()+1)+'/'+rbStartLeft+' · #'+k;syncMini();
-    const leave=async(x,reason)=>{if(rbOpenOn===k&&drawer()&&!await rbCloseCard(row))throw rbPauseError(reason+' O card ficou aberto; feche e retome.');skip(k,x,reason);};
     if(!row||!liveMarkMap().has(k)){skip(k,null,'Card não está no Kanban carregado (filtro, etapa ou responsável mudou).');continue;}
-    if(cardBlocked(p,k)){await leave(null,'Pendência de execução neste card. Confira em Pendências.');continue;}
-    const x=ahead?.id===k?ahead:await rbNext(p,k,row);ahead=null;
+    if(cardBlocked(p,k)){skip(k,null,'Pendência de execução neste card. Confira em Pendências.');continue;}
+    const x=await rbNext(p,k,row);
     if(!x)continue; // parada pedida durante a espera
-    if(!x.ok){if(x.read&&x.desired&&x.desired===x.oldDue){if(rbOpenOn===k&&drawer())await rbCloseCard(row);drop(k,'already');}else await leave(x,x.reason);continue;}
-    // Adianta a conferência do próximo para trocar de card direto. Se falhar, ela é refeita na vez dele.
-    const k2=rbJob.queue[1],row2=k2&&rows.find(v=>v.id===k2);
-    if(row2&&!cardBlocked(p,k2)&&liveMarkMap().has(k2)){try{ahead=await rbReadServer(row2,p);rbPlaced.delete(k2);rbAssign({pipeline:p,items:[ahead]});if(ahead.ok)rbPlaced.set(k2,ahead.date);else ahead=null;}catch{ahead=null;}}
+    if(!x.ok){if(x.read&&x.desired&&x.desired===x.oldDue)drop(k,'already');else skip(k,x,x.reason);continue;}
     const item=rbLogItem(x);sanPersist();
-    const res=await rbOne(row,p,x,item,ahead?.ok?{row:row2,x:ahead}:null),step=item.steps[0];
-    if(item.status==='done'||item.status==='already_done'){bad=0;drop(k,item.status==='done'?'done':'already');
-     if(res==='stop'&&!await rbCloseCard(row)){if(rbSessionLost()||currentExecution?.denied)throw rbPauseError(rbReloadText(),'reload');throw rbPauseError('O card #'+k+' foi reagendado, mas não fechou. Feche o card e retome.');}
-     continue;}
-    if(res==='next'){ // nada enviado
-     if(/^Dia sem vaga/.test(item.error||'')&&!again.has(k)){again.add(k);rbPlaced.delete(k);sanLog.items=sanLog.items.filter(v=>v!==item);sanPersist();continue;}
-     rbPlaced.delete(k);drop(k,'skipped');continue;
-    }
+    await rbOne(row,p,x,item);const step=item.steps[0];
+    if(item.status==='done'){bad=0;drop(k,'done');continue;}
     const lost=rbSessionLost()||!!currentExecution?.denied||!!step.httpStatus;
-    if(sanHeld(item)){ // o CRM recebeu o clique, mas a tela não provou a gravação
-     if(lost){rbJob.check.push(k);drop(k);throw rbPauseError(rbReloadText(step.httpStatus),'reload');}
-     say(scanContext+' · CRM demorou. Relendo o card no servidor antes de decidir…');
-     const state=await rbSettle(row,p,item);
-     if(state==='done')drop(k,'done');else{rbJob.check.push(k);drop(k);bad++;}
-     if(rbSessionLost()||currentExecution?.denied)throw rbPauseError(rbReloadText(),'reload');
-     if(!await rbCloseCard(row))throw rbPauseError(state==='done'?'O card #'+k+' foi salvo, mas a janela do CRM ficou presa. Recarregue a página para continuar.':'O CRM não confirmou o card #'+k+'. Recarregue a página: eu releio esse card e continuo.','reload');
-     if(state==='done')bad=0;else if(bad>=2)throw rbPauseError('O CRM não confirmou 2 cards seguidos. Recarregue a página: eu releio os dois e continuo.','reload');
+    if(sanHeld(item)){ // enviado, mas o servidor não confirmou: fica a conferir, sem repetir
+     rbJob.check.push(k);drop(k);
+     if(lost)throw rbPauseError(rbReloadText(step.httpStatus),'reload');
+     if(++bad>=2)throw rbPauseError('O CRM não confirmou 2 cards seguidos. Recarregue a página: eu releio os dois e continuo.','reload');
      continue;
     }
+    rbPlaced.delete(k);
+    if(/^Dia sem vaga/.test(item.error||'')&&!again.has(k)){again.add(k);sanLog.items=sanLog.items.filter(v=>v!==item);sanPersist();continue;}
+    if(!step.notSent){drop(k,'skipped');continue;}
     // Nada foi enviado neste card.
     if(lost)throw rbPauseError(rbReloadText(),'reload');
-    if(document.hidden)await rbCalm();
-    if(stopScan||rbStopRequested){await rbCloseCard(row);continue;}
-    const closed=await rbCloseCard(row),why=/gravação pode ter ocorrido/.test(item.error||'')?'O CRM demorou para abrir o card. Nada foi enviado.':item.error||'Card não reagendado. Nada foi enviado.';
-    if(!closed)throw rbPauseError(why+' O card #'+k+' ficou aberto; feche e retome.');
-    if(!again.has(k)){again.add(k);rbPlaced.delete(k);rbJob.queue=[...rbJob.queue.filter(v=>v!==k),k];rbJobSave();if(++bad>=3)throw rbPauseError('3 cards seguidos não abriram direito no CRM. Recarregue a página para continuar.','reload');continue;}
-    item.error=why;sanPersist();rbPlaced.delete(k);drop(k,'skipped');
+    if(document.hidden||stopScan||rbStopRequested)continue; // rbCalm espera a aba voltar; a parada é tratada no começo da volta
+    if(!again.has(k)){again.add(k);rbJob.queue=[...rbJob.queue.filter(v=>v!==k),k];rbJobSave();if(++bad>=3)throw rbPauseError('3 cards seguidos falharam antes do envio. Recarregue a página para continuar.','reload');continue;}
+    drop(k,'skipped');
    }
    if(!stop&&rbJob.queue.length&&(rbStopRequested||stopScan))stop={kind:'user',text:'Parado por você.'};
   }catch(e){stop={kind:e.rbPause||(rbFaultKind(e.message,{session:rbSessionLost(),denied:!!currentExecution?.denied})==='card'?'other':'reload'),text:e.message};}
   finally{
-   if(rbOpenOn&&drawer()){const r=rows.find(v=>v.id===rbOpenOn);if(r&&!rbSessionLost())await rbCloseCard(r);}
    const processed=rbStartLeft-rbLeft();
    if(sanLog?.mode==='batch_reschedule'){
     sanLog.finishedAt=new Date().toISOString();if(stop)sanLog.stoppedReason=stop.text;
-    sanLog.lastRun={elapsedSeconds:Math.round((Date.now()-started)/1000),elapsedMs:Date.now()-started,cards:rbStartLeft,switchCalls:lastScan.switchCalls||0,switchMs:lastScan.switchMs||0,processed,avgMsPerCard:Math.round((Date.now()-started)/Math.max(1,processed)),popupTemporaryCloses:popupClosed,gateCalls:lastScan.gateCalls||0,gateWaitMs:lastScan.gateWaitMs||0,openCalls:lastScan.openCalls||0,openMs:lastScan.openMs||0,closeCalls:lastScan.closeCalls||0,closeMs:lastScan.closeMs||0};
+    sanLog.lastRun={elapsedSeconds:Math.round((Date.now()-started)/1000),elapsedMs:Date.now()-started,cards:rbStartLeft,processed,avgMsPerCard:Math.round((Date.now()-started)/Math.max(1,processed))};
     try{sanPersist();}catch(e){fault('saneamento','registro','gravar_pendencia','critica',e,{recoverable:true});}
    }
-   lastScan=prior;rbOpenOn=null;scanning=false;rbRunning=false;rbStopRequested=false;rbPauseRequested=false;rbNote='';rescheduleActive=false;followGlobalStop.hidden=true;followGlobalStop.textContent=stopLabel;stopScan=false;pauseScan=false;pausedAt=0;popupAllowed=false;scanContext='';rbPauseButton.hidden=true;
+   lastScan=prior;scanning=false;rbRunning=false;rbStopRequested=false;rbPauseRequested=false;rbNote='';rescheduleActive=false;followGlobalStop.hidden=true;followGlobalStop.textContent=stopLabel;stopScan=false;pauseScan=false;pausedAt=0;popupAllowed=false;scanContext='';rbPauseButton.hidden=true;
    rbFinish(stop,p);
   }
  });
@@ -580,7 +506,7 @@ function rbFinish(stop,p){
  const j=rbJob;for(const k of [...boardSelection])if(boardPid===p&&!j.queue.includes(k))boardSelection.delete(k);
  rbLast={text:rbSummary(j),stop:stop?.text||''};
  // Sem parada e só com cards a conferir: a fila acabou; eles ficam em Pendências, mas podem ser relidos pelo mesmo botão.
- if(stop||j.check.length){j.kind=stop?.kind||'check';j.reason=stop?.text||'O CRM não confirmou '+j.check.length+' card(s). Os demais foram concluídos.';j.pageAt=rbPageAt;try{rbJobSave();}catch{}}
+ if(stop||j.check.length){j.kind=stop?.kind||'reload';j.reason=stop?.text||'O CRM não confirmou '+j.check.length+' card(s). Os demais foram concluídos.';j.pageAt=rbPageAt;try{rbJobSave();}catch{}}
  else{rbJobClear();rbPlaced.clear();}
  if(body.hidden)toggle.click();
  try{if(!drawer()){scan();if(rbUI.source==='due'||!boardSelection.size)dueLoad();}}catch{}
