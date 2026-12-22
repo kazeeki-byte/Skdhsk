@@ -8,7 +8,7 @@ const day=n=>{const d=new Date(Date.now()-3*3600e3);d.setUTCDate(d.getUTCDate()+
 const weekend=d=>[0,6].includes(new Date(d+'T12:00:00Z').getUTCDay())||/-(12-25|01-01)$/.test(d);
 
 function pageCode(){
- const $=jQuery;localStorage.setItem('sphubs-silent-alerts-v058','off');
+ const $=jQuery;localStorage.setItem('sphubs-silent-alerts-v058','off');localStorage.setItem('sphubs-monitor-auto-v1','off');
  window.csrfData={token_name:'csrf_token_name',hash:'ficticio'};
  window.CRM360_JS_BUILD='occ-kanban-no-dom-autopen-fix-20260828';
  const baseline=JSON.stringify({body:'',attachment:'0',scheduleEnabled:'0'}),base='/admin/crm_kanban360/opportunity_center/';

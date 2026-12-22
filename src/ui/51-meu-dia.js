@@ -65,6 +65,7 @@ function dayRender(){
  u.chips.replaceChildren();
  const chip=(n,label,go,warn)=>{const b=el('button',undefined,u.chips,'dayChip'+(n&&warn?' warn':'')+(n?'':' zero'));b.type='button';el('strong',String(n),b);el('span',label,b);b.onclick=()=>{try{go();}catch(e){say(e.message);}};};
  const to=e=>{if(!e)return;if(e.tagName==='DETAILS')e.open=true;e.scrollIntoView({block:'start',behavior:'smooth'});};
+ try{if(monState.pays)chip(monState.groups.length,'pagamentos novos',()=>to(monUI.box),true);}catch{/* monitor ainda não montado */}
  chip(cadIds.length,'retomadas',()=>to(cadDayUI?.box));
  chip(todo.length+resume.length,'a classificar / retornos',()=>to(todo.length||!resume.length?u.fc:u.resume.parentElement));
  chip(due.length,'vencidos'+(due.length?' ('+assigned.length+' seus · '+free.length+' fora da cadência)':''),()=>{if(free.length)myOverdue();else to(u.due);});

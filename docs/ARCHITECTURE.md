@@ -39,6 +39,7 @@ O Tampermonkey continua baixando **um arquivo só**, `sphubs-gerenciador.user.js
 | `comercial/80-cadencia.js` | ~405 | cadência de retomadas e resultados da cadência |
 | `ui/51-meu-dia.js` | ~75 | aba Meu dia |
 | `financeiro/61-pagamentos-e-ganho.js` | ~430 | Pagamentos e contratos, Conferir Ganho |
+| `financeiro/62-monitor-pagamentos.js` | ~290 | 0.9.9.0: monitor de pagamentos (`monGroups`/`monLate`/`monVerdict` puros, leitura de Pagamentos e Faturas, card e contrato de cada pagamento novo) |
 | `ui/52-faixa-e-tema.js` | ~27 | CSS da faixa única e tema |
 | `comercial/81-renovacoes.js` | ~565 | análise de renovações, perda confirmada, observação do CRM |
 | `comercial/82-perdas.js` | ~170 | 0.9.4.0: motivos de perda (`lossClassify`/`lossIndicators` puros, captura, importação só leitura, área Perdas). Ver `docs/LOSS_REASONS.md` |

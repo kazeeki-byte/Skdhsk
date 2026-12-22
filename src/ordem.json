@@ -19,6 +19,7 @@
  "comercial/80-cadencia.js",
  "ui/51-meu-dia.js",
  "financeiro/61-pagamentos-e-ganho.js",
+ "financeiro/62-monitor-pagamentos.js",
  "ui/52-faixa-e-tema.js",
  "comercial/81-renovacoes.js",
  "comercial/82-perdas.js",

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         SPHubs - Gerenciador de Carteira
 // @namespace    caio-sp-segmed
-// @version      0.9.8.0
+// @version      0.9.9.0
 // @description  Atendimento por card com cadência de retomadas, retomada de marcados, preservação do retorno, rascunhos e conferência financeira
 // @match        https://app.crmsphubs.com.br/admin/*
 // @run-at       document-idle
@@ -12,6 +12,7 @@
 // ==/UserScript==
 (() => {
 'use strict';
+// 0.9.9.0: Monitor de pagamentos no topo do Meu dia: mostra todo pagamento novo (atrasados primeiro) com o que falta na venda, quem ainda não pagou e um contador no painel. Confere sozinho a cada 15 minutos com o Kanban aberto. O pagamento sai sozinho quando o card está em Ganho e o contrato assinado; os outros saem no Visto. Só leitura no CRM.
 // 0.9.8.0: Lote mais rápido: o Reagendar em lote grava sem abrir o card, com o mesmo pedido do botão Reagendar do CRM. Cada card continua lido no servidor antes e relido depois; na dúvida, nada é reenviado. No teste real (22/12, 3 cards) foram 3 a 6 s por card, contra cerca de 38 s. A tela do lote não mudou.
 // 0.9.7.0: Reagendar em lote com um botão: escolha a data e o máximo por dia, confirme uma vez e ele roda todos, sem o limite de 20 e sem a conferência e a autorização manuais (cada card continua conferido no servidor antes e depois de gravar). Quando o CRM demora a salvar, espera até 60 s e relê o card antes de decidir. HTTP 401, 403 ou 419: pausa, pede para recarregar a página e retoma de onde parou; um card só é reenviado depois de ler no servidor que o prazo antigo continua lá. Liberar em Pendências um card do lote retoma o lote sozinho.
 // 0.9.6.2: Ações do card não esperam mais leituras longas de fundo. Os painéis WhatsApp e Assistente são recolhidos mesmo quando o CRM, lento por uma leitura em andamento, os monta depois dos 12 s (a vigia conta a partir de quando cada painel aparece, até 60 s); as leituras do card aberto (contrato, compromissos) passam à frente das leituras de fundo (Desempenho, Perdas, Renovações) na fila única; a lista do Desempenho é lida uma vez por página. Ler Kanban, Carregar carteira e as filas continuam congelando a faixa do card de propósito, porque elas mesmas comandam a tela do CRM.
@@ -118,7 +119,7 @@
 // 0.6.8: leitura de agenda tolerante a transições do Kanban; observador de avisos só durante execuções;
 // rastreio nativo completo (rede, histórico após reabertura, atributos do card). Gravações e provas inalteradas.
 // 0.9.1.0: configuração central. Versão e identidade do usuário num lugar só; as conferências de identidade continuam onde estavam.
-const VERSION='0.9.8.0';
+const VERSION='0.9.9.0';
 const ME_ID='137',ME_NAME='Caio Nunes Amelotti';
 // 0.9.1.0: registro central de falhas. Guarda só o que ajuda a diagnosticar: quando, versão, módulo, operação, etapa,
 // categoria (critica | operacional | visual), um código técnico, se a operação pode ser recuperada e quantas vezes repetiu.
@@ -1729,7 +1730,7 @@ const areaOf={},areaLast={};
 const subnav=el('div',undefined,panel,'subnav');subnav.hidden=true;panel.insertBefore(subnav,runControls);
 // 0.8.8.0: painel recolhido fica estreito e mostra o resumo do dia; um clique abre o Meu dia.
 const mini=el('button','',panel,'miniDay');mini.type='button';mini.hidden=true;panel.insertBefore(mini,head.nextSibling);mini.onclick=()=>{if(rbRunning)return;if(body.hidden)toggle.click();showTab(rbJob?'resched':'day');};
-function syncMini(){const closed=body.hidden;panel.classList.toggle('collapsed',closed);size.hidden=closed;let t='';if(closed){try{const p=activePipeline();if(DEFAULTS[p]){const c=cadDueIds(p).length,h=holdEntries().filter(e=>e.pipeline===p&&e.blocked).length;t=(p==='1'?'Comercial':'Renovações')+' · '+c+(c===1?' retomada':' retomadas')+' para hoje'+(h?' · '+h+(h===1?' pendência':' pendências'):'')+' · abrir Meu dia ›';}}catch{}}try{if(closed&&sentinel.missing.length)t=(t?t.replace(/ · abrir Meu dia ›$/,''):'SPHubs')+' · ⚠ CRM mudou · ver Ajustes ›';}catch{}try{if(closed)t=rbMiniText()||t;}catch{}mini.textContent=t;mini.hidden=!t;mini.classList.toggle('warn',/pendênc|CRM mudou|pausado/.test(t));}
+function syncMini(){const closed=body.hidden;panel.classList.toggle('collapsed',closed);size.hidden=closed;let t='';if(closed){try{const p=activePipeline();if(DEFAULTS[p]){const c=cadDueIds(p).length,h=holdEntries().filter(e=>e.pipeline===p&&e.blocked).length;t=(p==='1'?'Comercial':'Renovações')+' · '+c+(c===1?' retomada':' retomadas')+' para hoje'+(h?' · '+h+(h===1?' pendência':' pendências'):'')+' · abrir Meu dia ›';}}catch{}}try{if(closed&&sentinel.missing.length)t=(t?t.replace(/ · abrir Meu dia ›$/,''):'SPHubs')+' · ⚠ CRM mudou · ver Ajustes ›';}catch{}try{const n=monState.groups.length;if(closed&&n)t=n+(n===1?' pagamento novo':' pagamentos novos')+' · '+(t||'abrir Meu dia ›');}catch{}try{if(closed)t=rbMiniText()||t;}catch{}mini.textContent=t;mini.hidden=!t;mini.classList.toggle('warn',/pendênc|CRM mudou|pausado/.test(t));}
 setInterval(()=>{if(body.hidden)syncMini();},15000);setTimeout(syncMini,1200);subnav.setAttribute('aria-label','Seções da área');
 // Preserve intro text as help, not permanent clutter.
 const intro=body.firstElementChild;intro.remove();
@@ -5792,6 +5793,7 @@ function dayRender(){
  u.chips.replaceChildren();
  const chip=(n,label,go,warn)=>{const b=el('button',undefined,u.chips,'dayChip'+(n&&warn?' warn':'')+(n?'':' zero'));b.type='button';el('strong',String(n),b);el('span',label,b);b.onclick=()=>{try{go();}catch(e){say(e.message);}};};
  const to=e=>{if(!e)return;if(e.tagName==='DETAILS')e.open=true;e.scrollIntoView({block:'start',behavior:'smooth'});};
+ try{if(monState.pays)chip(monState.groups.length,'pagamentos novos',()=>to(monUI.box),true);}catch{/* monitor ainda não montado */}
  chip(cadIds.length,'retomadas',()=>to(cadDayUI?.box));
  chip(todo.length+resume.length,'a classificar / retornos',()=>to(todo.length||!resume.length?u.fc:u.resume.parentElement));
  chip(due.length,'vencidos'+(due.length?' ('+assigned.length+' seus · '+free.length+' fora da cadência)':''),()=>{if(free.length)myOverdue();else to(u.due);});
@@ -5922,18 +5924,19 @@ async function payTable(path,ncols,label,scope='finance'){
 
 }
 const payClientOf=html=>(String(html).match(/clients\/client\/(\d+)/)||[])[1]||'';
-async function payInvoices(cid=''){
- return (await payTable('invoices/table'+(cid?'/'+cid:''),11,'faturas')).map(({html,cells,key})=>{
+async function payInvoices(cid='',scope='finance'){
+ return (await payTable('invoices/table'+(cid?'/'+cid:''),11,'faturas',scope)).map(({html,cells,key})=>{
   const ds=cells.flatMap(payDates),st=fold(cells[10]);
   if(!/^(pago|nao pago|vencido|parcialmente pago|cancelado|rascunho)$/.test(st))throw Error('Situação de fatura não reconhecida na última coluna. Confira a listagem.');
   const amount=payNum(cells.find(t=>/R\$/.test(t))||'');
   if(!st||!ds.length||!Number.isFinite(amount))throw Error('Valor, data ou situação de fatura não reconhecidos. Confira a listagem no CRM.');
-  return {key,client:requireClient(html,cid),amount,date:ds[0],due:ds[ds.length-1],status:st};
+  const client=requireClient(html,cid);
+  return {key,client,name:monName(html)||'Cliente '+client,amount,date:ds[0],due:ds[ds.length-1],status:st};
  });
 
 }
-async function payContracts(cid=''){
- return (await payTable('contracts/table'+(cid?'/'+cid:''),9,'contratos')).map(({html,cells})=>{
+async function payContracts(cid='',scope='finance'){
+ return (await payTable('contracts/table'+(cid?'/'+cid:''),9,'contratos',scope)).map(({html,cells})=>{
   const ds=cells.flatMap(payDates),sig=cells.find(t=>/^(nao )?assinado$/.test(fold(t)));
   const value=payNum(cells.find(t=>/R\$/.test(t))||'');
   if(!id(cells[0])||!ds.length||!Number.isFinite(value))throw Error('Contrato sem número, data ou valor válido. Confira a listagem no CRM.');
@@ -6066,14 +6069,16 @@ async function payClientData(cid){const inv=await payInvoices(cid),ctr=await pay
 
 // Mesma avaliação para Pagamentos e Ganho. A prévia pode usar a leitura recente do funil.
 // A confirmação sempre relê o cliente e compara também o valor do card.
+function saleSince(info){const floor=followDate(-PAY_BACK_DAYS),first=followDate(-7,new Date(info.created+'T12:00:00'));return first<floor?floor:first;}
+// O contrato anterior da renovação começou antes do card. Contrato iniciado na criação do card ou depois é a venda nova.
+const saleClientContracts=(info,ctrAll)=>ctrAll.filter(v=>v.client===info.client&&!(v.id===info.rc&&v.start<info.created));
+const saleContracts=(info,ctrAll)=>saleClientContracts(info,ctrAll).filter(v=>v.start>=saleSince(info));
 function saleAssessment(card,info,invAll,ctrAll){
- const floor=followDate(-PAY_BACK_DAYS);
- const first=followDate(-7,new Date(info.created+'T12:00:00')),since=first<floor?floor:first;
+ const since=saleSince(info);
  const invoices=invAll.filter(v=>v.client===info.client);
- // O contrato anterior da renovação começou antes do card. Contrato iniciado na criação do card ou depois é a venda nova.
- const contracts=ctrAll.filter(v=>v.client===info.client&&!(v.id===info.rc&&v.start<info.created));
+ const contracts=saleClientContracts(info,ctrAll);
  const result=payClassify(card,since,invoices,contracts);
- const active=contracts.filter(v=>v.start>=since);
+ const active=saleContracts(info,ctrAll);
  const inv=invoices.filter(v=>v.date>=since&&!['cancelado','rascunho'].includes(v.status));
  const contract=active.length===1?active[0]:null;
  return {result,contract,inv};
@@ -6239,6 +6244,218 @@ const resultStyle=document.createElement('style');resultStyle.textContent=`
 .sphubs-result .sr-menu-title{font:700 10px Arial,sans-serif;letter-spacing:.04em;text-transform:uppercase;color:#53687c}
 .sphubs-result .sr-tools{gap:6px}
 `;document.head.append(resultStyle);
+// 0.9.9.0: Monitor de pagamentos no topo do Meu dia. Só leitura: as listagens Pagamentos e Faturas do CRM (as mesmas consultas das páginas),
+// a busca de Oportunidades, o GET /load do card e os contratos do cliente. Nada é gravado no CRM.
+// No navegador ficam só os números dos pagamentos já vistos (sphubs-monitor-pagamentos-v1); nomes e valores ficam na memória da aba.
+// Pagamento novo é reconhecido pelo NÚMERO: a data não tem hora e o número não segue a ordem das datas.
+// <pure:monitor>
+const MON_FIRST_DAYS=7,MON_OPEN=['vencido','nao pago','parcialmente pago'];
+function monDays(a,b){return Math.round((Date.parse(a+'T12:00:00Z')-Date.parse(b+'T12:00:00Z'))/864e5);}
+// Primeira vez neste navegador: só os últimos 7 dias entram como novos; o que é mais antigo já conta como visto.
+function monBaseline(pays,today){return pays.filter(x=>monDays(today,x.day)>MON_FIRST_DAYS).map(x=>x.id);}
+// Pagamentos ainda não vistos, um grupo por cliente e dia (cartão parcelado lança todas as parcelas de uma vez). Atrasados primeiro.
+function monGroups(pays,invoices,done){
+ const byInv=new Map(invoices.map(x=>[x.key,x])),map=new Map();
+ for(const x of pays){
+  if(done.has(x.id))continue;
+  const k=x.client+'|'+x.day,g=map.get(k)||{key:k,client:x.client,name:x.name,day:x.day,ids:[],total:0,late:0,sold:''},i=byInv.get(x.inv);
+  g.ids.push(x.id);g.total=Math.round((g.total+x.amount)*100)/100;
+  if(i){g.late=Math.max(g.late,monDays(x.day,i.due));if(!g.sold||i.date<g.sold)g.sold=i.date;}
+  map.set(k,g);
+ }
+ return [...map.values()].sort((a,b)=>b.late-a.late||b.day.localeCompare(a.day)||a.name.localeCompare(b.name));
+}
+// Quem ainda não pagou: faturas vencidas e as que vencem até hoje, por cliente, da mais antiga para a mais nova.
+function monLate(invoices,today){
+ const map=new Map();
+ for(const x of invoices){
+  if(!MON_OPEN.includes(x.status)||x.status!=='vencido'&&x.due>today)continue;
+  const g=map.get(x.client)||{client:x.client,name:x.name,n:0,total:0,due:x.due,partial:false};
+  g.n++;g.total=Math.round((g.total+x.amount)*100)/100;if(x.due<g.due)g.due=x.due;if(x.status==='parcialmente pago')g.partial=true;
+  map.set(x.client,g);
+ }
+ return [...map.values()].sort((a,b)=>a.due.localeCompare(b.due)||a.name.localeCompare(b.name));
+}
+// O que falta fazer num pagamento. found = {cards,partial}; contract = 'signed' | 'unsigned' | 'none' | 'unknown'.
+// Sai sozinho só com certeza: um Ganho marcado no dia do pagamento ou depois, nenhum card aberto e contrato assinado.
+function monCard(g,cards){
+ const last=a=>a.slice().sort((x,y)=>(y.won||y.created).localeCompare(x.won||x.created))[0];
+ return last(cards.filter(c=>c.status==='won'&&c.won>=g.day))||last(cards.filter(c=>c.status==='open'))||last(cards.filter(c=>c.status==='won'))||last(cards)||null;
+}
+function monVerdict(g,found,contract){
+ if(!found.cards.length)return {auto:false,kind:'warn',text:'Card não encontrado. Confira no CRM.'};
+ const c=monCard(g,found.cards),open=found.cards.filter(x=>x.status==='open'),unsigned=contract==='unsigned'?' · contrato não assinado':contract==='none'?' · sem contrato na venda':contract==='unknown'?' · confira o contrato':'';
+ if(c.status==='won'&&c.won>=g.day){
+  if(open.length)return {auto:false,kind:'warn',text:'Card em Ganho, mas há outro card aberto deste cliente (#'+open[0].id+')'+unsigned};
+  if(contract==='signed'&&!found.partial)return {auto:true,kind:'ok',text:'Card em Ganho e contrato assinado'};
+  return {auto:false,kind:'warn',text:'Card em Ganho'+(unsigned||' · confira se é o card desta venda')};
+ }
+ if(c.status==='open'){
+  if(g.sold&&c.created&&monDays(c.created,g.sold)>7)return {auto:false,kind:'',text:'Pagamento de venda anterior ao card aberto'};
+  return {auto:false,kind:'warn',text:'Falta marcar Ganho'+unsigned};
+ }
+ if(c.status==='won')return {auto:false,kind:'',text:'Venda já estava em Ganho antes deste pagamento'+unsigned};
+ return {auto:false,kind:'warn',text:'O card está em Perdido. Confira no CRM.'};
+}
+// </pure:monitor>
+const MON_KEY='sphubs-monitor-pagamentos-v1',MON_AUTO='sphubs-monitor-auto-v1',MON_EVERY=15*60000,MON_RETRY=5*60000,MON_MAX_CARDS=4;
+const monState={busy:false,note:'',err:'',at:'',pays:null,inv:null,groups:[],late:[],auto:[],undo:null,next:0};
+const monFound=new Map(),monVerdicts=new Map();// só na memória da aba
+let monDoneMemory=null;
+// Lista guardada estragada ou ausente vale como primeira vez: volta a mostrar os últimos 7 dias, nunca esconde.
+function monDone(){
+ try{const v=JSON.parse(localStorage.getItem(MON_KEY)||'null');if(Array.isArray(v?.done)&&v.done.every(x=>/^\d+$/.test(x)))return new Set(v.done);}catch{}
+ return monDoneMemory&&new Set(monDoneMemory);
+}
+function monSave(set){
+ monDoneMemory=[...set];
+ try{localStorage.setItem(MON_KEY,JSON.stringify({done:monDoneMemory}));}catch(e){fault('monitor','pagamentos','salvar','operacional',e);}
+}
+// Relê antes de gravar: outra aba pode ter marcado outros pagamentos.
+function monMark(ids,seen=true){const s=monDone()||new Set();for(const k of ids)seen?s.add(k):s.delete(k);monSave(s);}
+const monAuto=()=>{try{return localStorage.getItem(MON_AUTO)!=='off';}catch{return true;}};
+function monName(html){
+ const t=document.createElement('template');t.innerHTML=String(html??'');
+ return norm([...t.content.querySelectorAll('a[href]')].find(a=>/clients\/client\/\d+/.test(a.getAttribute('href')))?.textContent);
+}
+async function monPayments(){
+ return (await payTable('payments/table',7,'pagamentos','batch')).map(({html,cells})=>{
+  const key=(html.match(/\/payments\/payment\/(\d+)/)||[])[1],inv=(html.match(/\/invoices\/(?:list_invoices|invoice|view)\/(\d+)/)||[])[1]||'';
+  const amount=payNum(cells[5]),day=payDates(cells[6])[0];
+  if(!key||!day||!Number.isFinite(amount))throw Error('Pagamento sem número, valor ou data. Confira a listagem no CRM.');
+  const client=requireClient(html);
+  return {id:key,inv,client,name:monName(html)||'Cliente '+client,amount,day};
+ });
+}
+function monCompute(){
+ const done=monDone();if(!done||!monState.pays)return;
+ monState.groups=monGroups(monState.pays,monState.inv,done);monState.late=monLate(monState.inv,followDate(0));
+}
+// Card do cliente: a busca é pelo nome, mas só vale o card cujo código de cliente no CRM é o mesmo do pagamento.
+async function monSearch(name){
+ const url='/admin/crm_kanban360/opportunities?q='+encodeURIComponent(name);
+ const html=await traffic.read(async()=>{const r=await fetch(url,{credentials:'same-origin',redirect:'error'});if(!r.ok){traffic.failure(r.status,r.headers.get('Retry-After')||'','batch',url);throw Error('Busca de cards: código '+r.status+'.');}return r.text();},'batch');
+ return lossListIds(html).ids;
+}
+async function monLoad(k){
+ const j=await readFinancialJSON('/admin/crm_kanban360/opportunity_center/load/'+k,{},'batch'),o=j?.data?.bootstrap?.opportunity;
+ if(!o||[o.id,o.opportunity_id].some(v=>v!=null&&String(v)!==k))throw Error('Identificação do card divergente na leitura do CRM.');
+ const day=v=>/^\d{4}-\d{2}-\d{2}/.test(v||'')?v.slice(0,10):'',nc=id(j.data.bootstrap.rnv_panel?.new_contract_id),rc=id(o.renewal_contract_id);
+ return {id:k,client:id(o.client_id),p:id(o.pipeline_id),status:String(o.status||''),won:day(o.won_at),created:day(o.created_at),rc:rc!=='0'&&rc!==nc?rc:''};
+}
+async function monFind(client,name){
+ const old=monFound.get(client);
+ if(old&&(old.cards.length||Date.now()-old.at<3600000)){
+  for(let i=0;i<old.cards.length;i++)old.cards[i]=await monLoad(old.cards[i].id);
+  old.cards=old.cards.filter(c=>c.client===client);if(old.cards.length||Date.now()-old.at<3600000)return old;
+ }
+ const base=norm(name).replace(/[\s.,-]+(ltda|me|epp|eireli|s\/?a|ss)\.?$/i,''),short=base.split(' ').slice(0,3).join(' ');
+ let ids=await monSearch(base);if(!ids.length&&short!==base)ids=await monSearch(short);
+ const cards=[];
+ for(const k of ids.slice(0,MON_MAX_CARDS)){const c=await monLoad(k);if(c.client===client)cards.push(c);}
+ const found={cards,partial:ids.length>MON_MAX_CARDS,at:Date.now()};monFound.set(client,found);return found;
+}
+async function monContract(client,card){
+ if(!card?.created)return 'unknown';
+ const list=saleContracts({client,created:card.created,rc:card.rc},await payContracts(client,'batch'));
+ return !list.length?'none':list.some(x=>x.signed===false)?'unsigned':list.every(x=>x.signed===true)?'signed':'unknown';
+}
+const monBlocked=()=>document.hidden||scanning||busy||rbRunning||followRunning||quickRunning||resultRunning||payState.busy||!!drawer();
+// Um cliente por vez, com pausa, e só com o Kanban livre: card aberto ou lote em andamento têm a vez.
+async function monResolve(){
+ for(const g of monState.groups.slice()){
+  if(monVerdicts.get(g.key)?.round===monState.round)continue;
+  if(monBlocked())return false;
+  monState.note='Conferindo o card de '+g.name+'…';monRender();
+  let v;
+  try{
+   const found=await monFind(g.client,g.name),card=monCard(g,found.cards);
+   v=monVerdict(g,found,card?await monContract(g.client,card):'none');v.card=card;
+  }catch(e){v={auto:false,kind:'warn',text:'Card não conferido: '+e.message};if(traffic.paused('batch')){monVerdicts.set(g.key,{...v,round:monState.round});throw e;}}
+  v.round=monState.round;monVerdicts.set(g.key,v);
+  if(v.auto){monMark(g.ids);monState.auto.unshift({...g,card:v.card});monCompute();}
+  monRender();await wait(1500);
+ }
+ return true;
+}
+async function monCheck(){
+ if(monState.busy)return;
+ monState.busy=true;monState.err='';monState.note='Lendo pagamentos e faturas…';monRender();
+ try{
+  const pays=await monPayments(),inv=(await payInvoices('','batch'));
+  if(!monDone())monSave(new Set(monBaseline(pays,followDate(0))));
+  Object.assign(monState,{pays,inv,round:Date.now(),at:new Date().toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}),next:Date.now()+MON_EVERY});
+  monCompute();monRender();await monResolve();
+ }catch(e){monState.err=e.message;monState.next=Date.now()+MON_RETRY;}
+ finally{monState.busy=false;monState.note='';monRender();}
+}
+function monTick(){
+ if(monState.busy||!monAuto()||monBlocked()||traffic.paused('batch'))return;
+ if(Date.now()>=monState.next){monCheck();return;}
+ // Cards que ficaram por conferir porque havia um card aberto ou um lote andando.
+ if(monState.pays&&!monState.err&&monState.groups.some(g=>monVerdicts.get(g.key)?.round!==monState.round)){
+  monState.busy=true;
+  monResolve().catch(e=>{monState.err=e.message;monState.next=Date.now()+MON_RETRY;}).finally(()=>{monState.busy=false;monState.note='';monRender();});
+ }
+}
+const monUrl=c=>'/admin/crm_kanban360/kanban?pipeline_id='+c.p+'&opportunity_id='+c.id;
+function monOpen(c){
+ if(activePipeline()===c.p&&!drawer()&&liveCard({id:c.id})){sanOpenReport({id:c.id},c.p);return;}
+ if(!window.open(monUrl(c),'_blank'))say('O Chrome bloqueou a nova aba. Clique de novo em Abrir card #'+c.id+'.');
+}
+const monUI={};
+{
+ const s=el('div',undefined,null,'section');s.dataset.monitor='';monUI.box=s;el('h4','Monitor de pagamentos',s);
+ const row=el('div',undefined,s,'row');monUI.btn=btn(row,'Conferir agora',monCheck);monUI.status=el('span','',row,'muted');
+ monUI.newHead=el('h4','',s);monUI.news=el('div',undefined,s,'sanList');
+ monUI.undo=btn(s,'',()=>{if(!monState.undo)return;monMark(monState.undo.ids,false);monState.undo=null;monCompute();monRender();});
+ monUI.auto=el('p','',s,'muted');
+ monUI.lateHead=el('h4','',s);monUI.late=el('div',undefined,s,'sanList');
+ const lab=el('label',undefined,s),cb=el('input',undefined,lab);cb.type='checkbox';cb.checked=monAuto();lab.append(' Conferir sozinho a cada 15 minutos com o Kanban aberto');
+ cb.onchange=()=>{try{localStorage.setItem(MON_AUTO,cb.checked?'on':'off');}catch{say('Não foi possível guardar esta preferência.');}};
+ dayView.insertBefore(s,dayView.children[1]||null); // acima de Pagamentos e contratos
+}
+function monRender(){
+ const st=monState,today=followDate(0),ago=d=>{const n=monDays(today,d);return n===0?'hoje':n===1?'ontem':'em '+dm(d);},s=n=>n===1?'':'s';
+ monUI.btn.disabled=st.busy;
+ monUI.status.textContent=st.busy?st.note:st.err?'Não conferido. '+st.err:st.at?'Conferido às '+st.at+'.':monAuto()?'A primeira conferência começa em alguns segundos.':'Ainda não conferido.';
+ monUI.status.className=st.err&&!st.busy?'warn':'muted';
+ const ready=!!st.pays;for(const k of ['newHead','news','lateHead','late'])monUI[k].hidden=!ready;
+ monUI.undo.hidden=!st.undo;if(st.undo)monUI.undo.textContent='Desfazer Visto de '+st.undo.name;
+ monUI.auto.hidden=!st.auto.length;monUI.auto.textContent='Saíram sozinhos (card em Ganho e contrato assinado): '+st.auto.map(g=>g.name+' · '+payMoney(g.total)).join('; ')+'.';
+ monUI.news.replaceChildren();monUI.late.replaceChildren();
+ if(ready){
+  monUI.newHead.textContent='Pagou e você ainda não viu ('+st.groups.length+')';
+  if(!st.groups.length)el('p','Nenhum pagamento novo.',monUI.news,'muted');
+  for(const g of st.groups){
+   const c=el('div',undefined,monUI.news,'sanItem'),v=monVerdicts.get(g.key);
+   el('strong',g.name+' · '+payMoney(g.total),c);
+   el('p','Pagou '+ago(g.day)+(g.late>0?', '+g.late+' dia'+s(g.late)+' após o vencimento':'')+(g.ids.length>1?' · '+g.ids.length+' pagamentos':''),c,g.late>0?'warn':'muted');
+   el('p',v?v.text:'Card ainda não conferido',c,v?.kind==='warn'?'warn':v?.kind==='ok'?'good':'muted');
+   const row=el('div',undefined,c,'row');if(v?.card)btn(row,'Abrir card #'+v.card.id,()=>monOpen(v.card));
+   btn(row,'Visto',()=>{monMark(g.ids);st.undo=g;monCompute();monRender();});
+  }
+  const total=st.late.reduce((a,x)=>a+x.total,0);
+  monUI.lateHead.textContent='Ainda não pagou ('+st.late.length+')'+(st.late.length?' · '+payMoney(total):'');
+  if(!st.late.length)el('p','Nenhuma fatura vencida ou vencendo hoje.',monUI.late,'muted');
+  for(const x of st.late){
+   const c=el('div',undefined,monUI.late,'sanItem'),n=monDays(today,x.due);el('strong',x.name+' · '+payMoney(x.total),c);
+   el('p',(n>0?'Vencida há '+n+' dia'+s(n)+' ('+dm(x.due)+')':'Vence hoje')+(x.n>1?' · '+x.n+' faturas':'')+(x.partial?' · parte já paga':''),c,n>0?'warn':'muted');
+   const found=monFound.get(x.client),card=found&&monCard({day:'9999'},found.cards);
+   if(card)btn(c,'Abrir card #'+card.id,()=>monOpen(card));
+   else btn(c,'Achar e abrir o card',async()=>{
+    say('Procurando o card de '+x.name+'…');monFound.delete(x.client);
+    const hit=monCard({day:'9999'},(await monFind(x.client,x.name)).cards);monRender();
+    if(!hit)throw Error('Card não encontrado pelo cliente. Confira no CRM.');
+    monOpen(hit);
+   });
+  }
+ }
+ try{dayRender();syncMini();}catch(e){fault('monitor','pagamentos','desenhar','operacional',e);}
+}
+// Aba aberta direto num card (link do próprio monitor): espera 2 minutos, para não repetir a leitura da aba principal.
+monState.next=Date.now()+(new URLSearchParams(location.search).get('opportunity_id')?120000:8000);
+monRender();setInterval(monTick,5000);
 // 0.9.0.0: faixa única no card. Uma linha com o responsável e o contrato, a cadência, uma linha com o status e a fila, e o resultado. Só muda a disposição; nenhum botão saiu.
 const stripStyle=document.createElement('style');stripStyle.textContent=`
 .sphubs-quick-claim{gap:5px 7px!important;padding:5px 14px!important}
