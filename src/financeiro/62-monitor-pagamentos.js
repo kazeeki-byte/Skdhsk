@@ -1,4 +1,4 @@
-// 0.9.9.0: Monitor de pagamentos no topo do Meu dia. Só leitura: as listagens Pagamentos e Faturas do CRM (as mesmas consultas das páginas),
+// 0.10.1.0: Monitor de pagamentos no topo do Meu dia. Só leitura: as listagens Pagamentos e Faturas do CRM (as mesmas consultas das páginas),
 // a busca de Oportunidades, o GET /load do card e os contratos do cliente. Nada é gravado no CRM.
 // No navegador ficam só os números dos pagamentos já vistos (sphubs-monitor-pagamentos-v1); nomes e valores ficam na memória da aba.
 // Pagamento novo é reconhecido pelo NÚMERO: a data não tem hora e o número não segue a ordem das datas.
@@ -114,8 +114,8 @@ async function monContract(client,card){
  const list=saleContracts({client,created:card.created,rc:card.rc},await payContracts(client,'batch'));
  return !list.length?'none':list.some(x=>x.signed===false)?'unsigned':list.every(x=>x.signed===true)?'signed':'unknown';
 }
-const monBlocked=()=>document.hidden||scanning||busy||rbRunning||followRunning||quickRunning||resultRunning||payState.busy||!!drawer();
-// Um cliente por vez, com pausa, e só com o Kanban livre: card aberto ou lote em andamento têm a vez.
+const monBlocked=()=>document.hidden||scanning||busy||rbRunning||followRunning||quickRunning||resultRunning||payState.busy||jnRun.running||!!drawer();
+// Um cliente por vez, com pausa, e só com o Kanban livre: card aberto, lote ou fila da janela Cadência têm a vez.
 async function monResolve(){
  for(const g of monState.groups.slice()){
   if(monVerdicts.get(g.key)?.round===monState.round)continue;
