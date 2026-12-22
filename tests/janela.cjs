@@ -37,7 +37,7 @@ let seq=9000;
 // n = tentativas já registradas; due = dia do compromisso ('' = sem compromisso)
 function card(id,nome,p,n,due,extra={}){
  const c={id,nome,p,stage:p==='2'?'Renovação':'Novo Lead',owner:'Caio Nunes Amelotti',inter:[],acts:[],...extra};
- for(let i=1;i<=n;i++)c.inter.push({kind:'interaction',interaction_id:++seq,opportunity_id:id,created_at:day(-3*(n-i)-3)+' 10:00:00',body:'Retomada '+i+'/6 · '+REN+' · Objetivo. Próxima: tentativa '+(i+1)+'/6.'});
+ for(let i=1;i<=n;i++)c.inter.push({kind:'interaction',id:++seq,activity_id:0,opportunity_id:id,created_at:day(-3*(n-i)-3)+' 10:00:00',body:'Retomada '+i+'/6 · '+REN+' · Objetivo. Próxima: tentativa '+(i+1)+'/6.'});
  if(due)c.acts.push({kind:'activity',activity_id:++seq,interaction_id:0,opportunity_id:id,owner_id:137,status:'pending',completed_at:null,due_at:due+' 09:'+String(id%4*15).padStart(2,'0')+':00',created_at:day(-3)+' 10:00:00'});
  return c;
 }
@@ -55,13 +55,13 @@ async function open(browser,s){
   const m=u.pathname.match(/\/opportunity_center\/(\w+)\/(\d+)$/);if(!m)return r.abort();
   const c=s.cards.get(m[2]),f=new URLSearchParams(q.postData()||'');
   if(m[1]==='load')return r.fulfill({json:{success:true,card:c,data:{bootstrap:{current_staff_id:137,opportunity:{id:c.id,owner_id:137,pipeline_id:+c.p,status:'open'}}}}}).catch(()=>{});
-  if(m[1]==='timeline'){if(u.searchParams.get('type')==='system_change')return r.fulfill({json:{data:{items:[]}}});return r.fulfill({json:{data:{opportunity_id:c.id,items:[...c.inter,...c.acts].reverse(),counts:{activity_pending:c.acts.filter(a=>a.status==='pending').length}}}}).catch(()=>{});}
+  if(m[1]==='timeline'){if(u.searchParams.get('type')==='system_change')return r.fulfill({json:{data:{items:[]}}});return r.fulfill({json:{data:{opportunity_id:c.id,items:[...c.inter,...c.acts].reverse().map(x=>x.status==='pending'&&x.due_at<new Date(Date.now()-3*3600e3).toISOString().slice(0,19).replace('T',' ')?{...x,status:'overdue'}:x),counts:{activity_pending:c.acts.filter(a=>a.status==='pending').length}}}}).catch(()=>{});}
   s.posts.push({r:m[1],id:m[2],...Object.fromEntries(f)});
   const act=s.on?await s.on(m[1],m[2],s.posts.length):null;
   if(typeof act==='number')return r.fulfill({status:act,json:{success:false}}).catch(()=>{});
   if(act==='sumiu')return r.abort().catch(()=>{});
   const now=new Date(Date.now()-3*3600e3).toISOString().slice(0,19).replace('T',' ');
-  if(m[1]==='save_interaction'){const i=++seq;c.inter.push({kind:'interaction',interaction_id:i,opportunity_id:c.id,created_at:now,body:f.get('body')});if(f.get('on')==='1')c.acts.push({kind:'activity',activity_id:++seq,interaction_id:i,opportunity_id:c.id,owner_id:137,status:'pending',completed_at:null,due_at:f.get('date')+' '+f.get('time')+':00',created_at:now});}
+  if(m[1]==='save_interaction'){const i=++seq;c.inter.push({kind:'interaction',id:i,activity_id:0,opportunity_id:c.id,created_at:now,body:f.get('body')});if(f.get('on')==='1')c.acts.push({kind:'activity',activity_id:++seq,interaction_id:i,opportunity_id:c.id,owner_id:137,status:'pending',completed_at:null,due_at:f.get('date')+' '+f.get('time')+':00',created_at:now});}
   if(m[1]==='complete_activity')Object.assign(c.acts.find(a=>String(a.activity_id)===f.get('activity_id')),{status:'completed',completed_at:now});
   if(m[1]==='postpone_activity')c.acts.find(a=>String(a.activity_id)===f.get('activity_id')).due_at=f.get('date')+' '+f.get('time')+':00';
   if(act==='perdida')return r.abort().catch(()=>{});

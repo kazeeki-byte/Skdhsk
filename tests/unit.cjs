@@ -347,11 +347,14 @@ test('Lote 4 · fila guardada estragada é ignorada',()=>{
 {
 const {jnReadTimeline,jnJobState,jnFreeTime}=pure('janela',['jnReadTimeline','jnJobState','jnFreeTime']);
 const cfg={renovacao:{nome:'Renovação sem resposta',passos:[1,2,3,4,5,6]}},h={text:String,dayOf:t=>/feita em 10\/12/.test(t)?'2026-12-10':''};
-const it=(i,at,body)=>({kind:'interaction',interaction_id:i,created_at:at+' 10:00:00',body}),ac=(k,due,o={})=>({kind:'activity',activity_id:k,owner_id:137,status:'pending',due_at:due+':00',...o});
+const it=(i,at,body)=>({kind:'interaction',id:i,activity_id:0,created_at:at+' 10:00:00',body}),ac=(k,due,o={})=>({kind:'activity',activity_id:k,owner_id:137,status:'pending',due_at:due+':00',...o});
 const nota=n=>'Retomada '+n+'/6 · Renovação sem resposta · Objetivo.';
 test('Janela 1 · tentativa, datas e compromisso pelo histórico',()=>{
  const r=jnReadTimeline([ac(5,'2026-12-22 09:00'),it(3,'2026-12-18',nota(2)),it(2,'2026-12-15',nota(1)),ac(4,'2026-12-18 09:00',{status:'completed',completed_at:'x'})],cfg,'137',h);
  assert.equal(r.n,2);assert.deepEqual(r.days,['2026-12-15','2026-12-18']);assert.equal(r.newer,false);assert.deepEqual(r.pend,[{key:'5',due:'2026-12-22 09:00',mine:true}]);assert.equal(r.base,3);
+});
+test('Janela 1b · compromisso vencido (status overdue) continua aberto; cancelado não',()=>{
+ assert.deepEqual(jnReadTimeline([ac(5,'2026-12-20 09:00',{status:'overdue'}),ac(6,'2026-12-20 09:00',{status:'cancelled'})],cfg,'137',h).pend.map(x=>x.key),['5']);
 });
 test('Janela 2 · contato mais novo fora da cadência não adota; inclusão usa a data informada',()=>{
  assert.equal(jnReadTimeline([it(4,'2026-12-19','Cliente pediu boleto'),it(3,'2026-12-18',nota(2))],cfg,'137',h).newer,true);

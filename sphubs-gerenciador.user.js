@@ -7432,7 +7432,9 @@ for(const b of [tabs.desemp,areas.desemp])b.addEventListener('click',()=>{dsRend
 function jnReadTimeline(items,cfg,me,{text,dayOf}){
  const list=Array.isArray(items)?items.filter(Boolean):[],names=Object.entries(cfg);
  const num=v=>/^\d+$/.test(String(v??''))?String(v):'',slot=v=>String(v||'').replace('T',' ').slice(0,16);
- const inter=list.filter(i=>i.kind==='interaction'&&num(i.interaction_id)).map(i=>({id:+i.interaction_id,at:slot(i.created_at),text:text(i.body||i.summary||'')})).sort((a,b)=>b.at.localeCompare(a.at)||b.id-a.id);
+ // Conferido no CRM real em 22/12/2026: o contato traz o próprio número em id (interaction_id só existe na atividade) e o
+ // compromisso vencido vem com status overdue, não pending.
+ const inter=list.filter(i=>i.kind==='interaction'&&num(i.id)).map(i=>({id:+i.id,at:slot(i.created_at),text:text(i.body||i.summary||'')})).sort((a,b)=>b.at.localeCompare(a.at)||b.id-a.id);
  const notes=[];let newer=false;
  for(const x of inter){
   const m=/Retomada (\d{1,2})\/(\d{1,2}) · ([^·\n]+?) ·/.exec(x.text),hit=m&&names.find(([,P])=>P.nome===m[3].trim());
@@ -7442,7 +7444,7 @@ function jnReadTimeline(items,cfg,me,{text,dayOf}){
  }
  const last=notes[0]||null,days=[];
  if(last){let want=last.n;for(const x of notes){if(x.c!==last.c||x.n!==want)continue;days.unshift(x.day);if(--want<1)break;}}
- const pend=list.filter(i=>i.kind==='activity'&&num(i.activity_id)&&i.status==='pending'&&!i.completed_at).map(i=>({key:num(i.activity_id),due:slot(i.due_at),mine:num(i.owner_id)===String(me)})).sort((a,b)=>a.due.localeCompare(b.due));
+ const pend=list.filter(i=>i.kind==='activity'&&num(i.activity_id)&&['pending','overdue'].includes(i.status)&&!i.completed_at).map(i=>({key:num(i.activity_id),due:slot(i.due_at),mine:num(i.owner_id)===String(me)})).sort((a,b)=>a.due.localeCompare(b.due));
  return {c:last?.c||'',n:last?.n||0,day:last?.day||'',days,newer:!!last&&newer,pend,base:inter.reduce((m,x)=>Math.max(m,x.id),0),inter};
 }
 // Decide, com o que o servidor mostra agora, em que ponto está uma gravação. Nunca supõe que gravou.
