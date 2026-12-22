@@ -41,6 +41,8 @@ async function main(){
   try{
    await fn({p,D,reads,boot,itens:m=>m.locator('.sanItem').allInnerTexts()});
    assert.deepEqual(errors,[]);
+   // 0.10.2.0 registrava "Cannot access … before initialization" a cada abertura do Kanban.
+   await p.waitForTimeout(300);assert.doesNotMatch(await p.evaluate(()=>JSON.stringify({...localStorage})),/before initialization/);
    // Só as consultas conhecidas; POST apenas nas listagens.
    for(const x of reads)assert.match(x,/^(POST \/admin\/(payments|invoices)\/table|POST \/admin\/contracts\/table\/\d+|GET \/admin\/crm_kanban360\/(opportunities|opportunity_center\/load\/\d+))$/);
    console.log(++count,name);
