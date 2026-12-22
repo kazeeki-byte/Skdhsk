@@ -7,6 +7,7 @@
  "core/13-eventos-comerciais.js",
  "crm/20-leitura-do-crm.js",
  "crm/23-leitura-em-bloco.js",
+ "crm/24-saneamento-direto.js",
  "agenda/30-fila-e-provas.js",
  "diagnostico/40-shadow-e-rastreio.js",
  "ui/50-painel.js",

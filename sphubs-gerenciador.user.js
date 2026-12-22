@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         SPHubs - Gerenciador de Carteira
 // @namespace    caio-sp-segmed
-// @version      0.10.3.0
+// @version      0.10.4.0
 // @description  Atendimento por card com cadência de retomadas, retomada de marcados, preservação do retorno, rascunhos e conferência financeira
 // @match        https://app.crmsphubs.com.br/admin/*
 // @run-at       document-idle
@@ -122,7 +122,7 @@
 // 0.6.8: leitura de agenda tolerante a transições do Kanban; observador de avisos só durante execuções;
 // rastreio nativo completo (rede, histórico após reabertura, atributos do card). Gravações e provas inalteradas.
 // 0.9.1.0: configuração central. Versão e identidade do usuário num lugar só; as conferências de identidade continuam onde estavam.
-const VERSION='0.10.3.0';
+const VERSION='0.10.4.0';
 const ME_ID='137',ME_NAME='Caio Nunes Amelotti';
 // 0.9.1.0: registro central de falhas. Guarda só o que ajuda a diagnosticar: quando, versão, módulo, operação, etapa,
 // categoria (critica | operacional | visual), um código técnico, se a operação pode ser recuperada e quantas vezes repetiu.
@@ -966,7 +966,7 @@ function alertSnapshot(){return {dialogs:alertDialogs().length,controls:alertDia
 function checkOperationAccess(){
  if(currentExecution?.denied)throw Error('HTTP 403. Acesso recusado nesta operação. Confira o card antes de prosseguir.');
 }
-function assertScan(){checkOperationAccess();traffic.guard(loadingBoard?'board':quickRunning||followRunning||resultRunning?'all':'native');if(document.hidden&&!rbRunning)throw Error('A aba saiu da tela. Confira o card antes de continuar.');if(stopScan)throw Error('Leitura interrompida.');if(!scanning||activePipeline()!==pid||location.pathname.replace(/\/$/,'')!=='/admin/crm_kanban360/kanban')throw Error('Funil ou página alterados.');}
+function assertScan(){checkOperationAccess();traffic.guard(loadingBoard?'board':quickRunning||followRunning||resultRunning?'all':'native');if(document.hidden&&!rbRunning&&!sanDirect)throw Error('A aba saiu da tela. Confira o card antes de continuar.');if(stopScan)throw Error('Leitura interrompida.');if(!scanning||activePipeline()!==pid||location.pathname.replace(/\/$/,'')!=='/admin/crm_kanban360/kanban')throw Error('Funil ou página alterados.');}
 function proofDeadline(deadline){if(deadline&&Date.now()>=deadline)throw Error('Prazo de confirmação atingido; a gravação pode ter ocorrido. Confira o histórico e a aba Pendências. Não repita a operação.');}
 const gateQuiet=quietWindow();let gateRun=null;
 const gateAlertSelector='#crm360-commitment-alert-host,#crm360-overdue-commitment-dialog,.crm360-overdue-commitment-dialog';
@@ -1128,6 +1128,21 @@ async function crmBlock(p,ids,scope='batch'){
  }
  return out;
 }
+// Gravação direta: o mesmo pedido que o botão do CRM envia. onSend roda imediatamente antes de sair. Nunca repete.
+async function crmPost(url,fields,onSend){
+ const c=window.csrfData;if(!c?.token_name||!c.hash)throw Error('Token do CRM não encontrado. Recarregue a página.');
+ return traffic.read(async()=>{
+  const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),RB_SLOW_MS),body=new URLSearchParams(fields);body.set(c.token_name,c.hash);
+  onSend();
+  try{
+   const r=await fetch(url,{method:'POST',body,credentials:'same-origin',redirect:'error',signal:abort.signal,headers:{'X-Requested-With':'XMLHttpRequest',Accept:'application/json'}});
+   if(!r.ok)traffic.failure(r.status,r.headers.get('Retry-After')||'','proof',url,'POST');
+   let j=null;try{j=await r.json();}catch{}
+   return {reply:rbReply(r.status,j),status:r.status,json:j};
+  }catch{return {reply:'lost',status:0,json:null};}
+  finally{clearTimeout(timer);}
+ },'proof');
+}
 // <pure:bloco>
 function blockCards(ids,changed){
  if(!Array.isArray(changed))throw Error('O CRM não respondeu a leitura em bloco.');
@@ -1158,6 +1173,224 @@ function blockSaved(c,{opp,key,desired,me}){
  return !!c&&String(c.id)===opp&&String(c.owner_id)===me&&c.status==='open'&&!c.won_at&&!c.lost_at&&!!blockId(key)&&blockId(c.next_activity_id)===String(key)&&!!desired&&blockSlot(c.next_due_at)===desired;
 }
 // </pure:bloco>
+// 0.10.4.0: saneamento sem abrir os cards. São os mesmos pedidos dos botões do CRM: Salvar alterações (update_opportunity), tags (sync_tags) e etapa (move_stage).
+// Cada card é relido antes de cada gravação e só conta como concluído depois da conferência no servidor. Nenhuma atividade é enviada.
+const SAN_GROUP=15,SAN_KEEP=['title','amount','probability','priority','source','expected_close_date','description'];
+let sanDirect=false;
+// <pure:sanDireto>
+const sanIds=v=>(Array.isArray(v)?v:[]).map(t=>String(t&&typeof t==='object'?t.id:t)).sort();
+function sanDue(a){return {agendaKey:String(a?.id??a?.activity_id??'')||'',slot:String(a?.due_at||'').replace('T',' ').slice(0,16)};}
+// Card da leitura em bloco no formato da prévia. null = faltou dado: o card é lido por inteiro.
+function sanFromBlock(c,p,k){
+ if(!c||String(c.id)!==k||String(c.pipeline_id)!==p||c.status!=='open'||c.won_at||c.lost_at||!Array.isArray(c.tags)||!/^[1-9]\d*$/.test(String(c.owner_id))||!/^[1-9]\d*$/.test(String(c.stage_id))||!c.stage_name||!('next_activity_id' in c))return null;
+ const key=String(c.next_activity_id||'');
+ return {owner:String(c.owner_id),stage:String(c.stage_id),stageName:String(c.stage_name).trim(),tags:sanIds(c.tags),pendingEvidence:[],agendaKey:key==='0'?'':key,slot:key&&key!=='0'?String(c.next_due_at||'').replace('T',' ').slice(0,16):''};
+}
+// O formulário inteiro, como o botão Salvar alterações envia: só o responsável muda.
+function sanOwnerFields(pairs,owner,lock){
+ if(pairs.filter(([n])=>n==='owner_id').length!==1)throw Error('Formulário de responsável indisponível.');
+ return [...pairs.map(([n,v])=>[n,n==='owner_id'?owner:String(v).replace(/\r?\n/g,'\r\n')]),['lock_version',String(lock)]];
+}
+// Campos do card que a troca de responsável não pode mudar. Devolve o nome do primeiro que mudou.
+function sanFieldChanged(a,b,keep){
+ const same=(x,y)=>{x=String(x??'').replace(/\r\n/g,'\n').trim();y=String(y??'').replace(/\r\n/g,'\n').trim();return x===y||x!==''&&y!==''&&Number.isFinite(+x)&&+x===+y;};
+ return keep.find(f=>!same(a?.[f],b?.[f]))||'';
+}
+// </pure:sanDireto>
+const sanAgendaMoved=(a,b)=>!!a.slot&&(a.agendaKey!==b.agendaKey||a.slot!==b.slot);
+// Estado do card no servidor: dados da Central conferidos com o formulário que o CRM monta para ela.
+async function sanReadServer(k,p){
+ const j=await readFinancialJSON('/admin/crm_kanban360/opportunity_center/load/'+k,{cache:'no-store',timeoutMs:25000},'proof'),b=j.data?.bootstrap,o=b?.opportunity;
+ if(!o||id(o.id??o.opportunity_id)!==k||id(o.pipeline_id)!==p||id(b.current_staff_id)!==ME_ID)throw Error('Confirme o usuário, o card e o funil no CRM.');
+ if(o.won_at||o.lost_at||!['open','aberto'].includes(fold(o.status)))throw Error('Card fechado.');
+ const doc=new DOMParser().parseFromString(String(j.data.html||''),'text/html'),form=one('#crm360-occ-edit-form',doc),os=sanSelect(doc,'#crm360-occ-edit-form select[name="owner_id"]'),ts=sanSelect(doc,'#crm360-occ-tag-select'),ss=sanSelect(doc,'select.crm360-occ-stage-select');
+ const owner=id(o.owner_id),stage=id(o.stage_id),stageName=norm(ss.selectedOptions[0]?.textContent),tags=[...ts.selectedOptions].map(t=>t.value).sort(),lock=Number(o.lock_version);
+ if(!SAN_OWNERS[owner])throw Error('O responsável atual não é Caio, Paulo nem Thiago. O Saneamento não altera este card.');
+ if(os.value!==owner||!sanOption(os,owner,SAN_OWNERS[owner]))throw Error('Responsável não confirmado entre os dados e o formulário.');
+ if(!stage||ss.value!==stage||!stageName||p==='1'&&fold(stageName)!==fold(SAN_STAGES[stage]))throw Error('Etapa não confirmada entre os dados e a lista.');
+ if(!ts.multiple||new Set(tags).size!==tags.length||savedTagsMatch(b,tags)!==true)throw Error('Tags atuais ambíguas.');
+ if(!Number.isFinite(lock))throw Error('Versão do card não informada pelo CRM.');
+ return {view:{owner,stage,stageName,tags,pendingEvidence:[],...sanDue(b.next_activity)},opp:o,lock,form,os,ts,ss,can:b.permissions||{}};
+}
+async function sanReadRetry(k,p,waits=[0,3000,6000]){
+ let last;
+ for(const ms of waits){
+  if(ms)await wait(ms);
+  if(rbSessionLost())throw rbPauseError(rbReloadText(),'reload');
+  try{return await sanReadServer(k,p);}catch(e){last=e;if(!e.transient)throw e;}
+ }
+ throw last;
+}
+function sanStepRequest(live,step,k){
+ const path='/admin/crm_kanban360/opportunity_center/';
+ if(step.kind==='owner'){
+  if(live.can.can_change_owner===false||live.os.disabled||!sanOption(live.os,step.after.owner,SAN_OWNERS[step.after.owner]))throw Error('Formulário de responsável indisponível.');
+  return [path+'update_opportunity/'+k,sanOwnerFields([...new FormData(live.form)],step.after.owner,live.lock)];
+ }
+ if(live.view.owner!==ME_ID)throw Error('Tags/etapa: card não pertence a você.');
+ if(step.kind==='tag'){
+  if(live.ts.disabled||step.after.tags.some(t=>!step.before.tags.includes(t)&&(!sanTagCatalog[t]||!sanOption(live.ts,t,sanTagCatalog[t]))))throw Error('Tag não confirmada neste card.');
+  return [path+'sync_tags/'+k,step.after.tags.map(t=>['tag_ids[]',t])];
+ }
+ if(step.kind==='stage'){
+  if(live.can.can_move===false||live.ss.disabled||!sanOption(live.ss,step.after.stage,step.after.stageName))throw Error('Etapa indisponível neste card.');
+  return [path+'move_stage/'+k,[['stage_id',step.after.stage],['lock_version',String(live.lock)],['expected_stage_id',live.view.stage]]];
+ }
+ throw Error('Operação desconhecida.');
+}
+// Anota a prova de uma operação. Compromisso que mudou de horário vai para conferência; o que só passou a aparecer, não.
+function sanProof(item,n,x,view,mode){
+ const rec=item.steps[n];rec.writeConfirmed=true;rec.confirmationMode=mode;rec.agendaOutcome=sanAgendaMoved(x.before,view)?'diverged':'same';delete rec.issue;
+ if(rec.agendaOutcome==='diverged')item.agendaReview={reason:'O compromisso visível mudou durante o saneamento. O script não alterou nenhuma atividade.',before:x.before.slot,after:view.slot||'sem horário',state:''};
+ item.completed=Math.max(item.completed,n+1);
+}
+// Um card aprovado. Volta 'sent' (aceito, falta a conferência do grupo) ou o estado final já anotado no item.
+async function sanSendCard(p,x,item){
+ let base=null,json=null;
+ for(let n=0;n<x.steps.length;n++){
+  const step=x.steps[n],rec=item.steps[n],started=Date.now();
+  let live,request;
+  try{
+   live=await sanReadRetry(x.id,p);
+   if(!sanEqual(live.view,step.before)||n===0&&sanAgendaMoved(x.before,live.view)){
+    if(n===0){item.status='skipped';item.error='Dados mudaram após a prévia; nada gravado.';sanPersist();return 'skipped';}
+    throw Error('O CRM não confirmou a alteração anterior. Confira o card antes de repetir.');
+   }
+   if(n>0){sanProof(item,n-1,x,live.view,'server_reread');item.status='partial';sanPersist();sanCheckFields(x.steps[n-1],base,live.opp);}
+   request=sanStepRequest(live,step,x.id);
+  }catch(e){
+   if(n===0){item.status=e.transient||e.rbPause?'pending':'skipped';item.error=e.message;}else{if(item.status!=='partial')item.status='uncertain';item.error=e.message;}
+   sanPersist();throw e;
+  }
+  base=live.opp;
+  const res=await crmPost(request[0],request[1],()=>{item.status='writing';sanPersist();});
+  rec.postMs=Date.now()-started;item.status='uncertain';sanPersist();json=res.json;
+  if(res.reply==='reload'){rec.httpStatus=res.status;item.error='O CRM recusou a gravação (HTTP '+res.status+').';sanPersist();throw rbPauseError(rbReloadText(res.status),'reload');}
+  if(res.reply==='ok')continue;
+  // Sem resposta clara: só o servidor diz se gravou. Nunca reenvia.
+  let after=null;
+  for(const ms of res.reply==='lost'?[0,3000,6000,10000]:[0]){
+   if(ms)await wait(ms);
+   try{after=(await sanReadRetry(x.id,p)).view;}catch(e){if(e.rbPause){item.error=e.message;sanPersist();throw e;}}
+   if(after&&sanEqual(after,step.after))break;
+  }
+  if(after&&sanEqual(after,step.after))continue;
+  const why='O CRM não aceitou a alteração'+(res.json?.message?': '+norm(String(res.json.message)).slice(0,120):'')+'.';
+  if(res.reply==='refused'&&after&&sanEqual(after,step.before)){item.status=item.completed?'partial':'skipped';item.error=why;sanPersist();return item.status;}
+  item.error='O CRM não confirmou a alteração. Confira o card antes de repetir.';sanPersist();return 'uncertain';
+ }
+ sanSent.set(x.id,{x,item,base,json});return 'sent';
+}
+const sanSent=new Map();
+function sanCheckFields(step,before,after){
+ if(step.kind!=='owner')return;const f=sanFieldChanged(before,after,SAN_KEEP);
+ if(f)throw rbPauseError('O campo "'+f+'" mudou junto com o responsável. Confira o card antes de continuar.','other');
+}
+// Fecha o grupo: em bloco quando o card termina com você; um a um quando não, quando o último passo foi o responsável ou quando o bloco não confirma.
+async function sanConfirmGroup(p){
+ const waiting=[...sanSent.values()];if(!waiting.length)return;
+ let got=new Map(),bad=0,stop=null;
+ const blockIds=waiting.filter(({x})=>x.steps.at(-1).kind!=='owner'&&x.steps.at(-1).after.owner===ME_ID).map(({x})=>x.id);
+ if(blockIds.length)try{got=await crmBlock(p,blockIds,'proof');}catch(e){fault('saneamento','direto','conferir_bloco','operacional',e,{recoverable:true});}
+ for(const {x,item,base,json} of waiting){
+  const last=x.steps.at(-1),n=x.steps.length-1;let view=sanFromBlock(got.get(x.id),p,x.id),mode='server_block';
+  if(!view||!sanEqual(view,last.after)){
+   view=null;mode='server_reread';
+   for(const ms of [0,1500,3000,6000]){
+    if(ms)await wait(ms);
+    try{const live=await sanReadRetry(x.id,p);if(sanEqual(live.view,last.after)){view=live.view;sanCheckFields(last,base,live.opp);break;}}
+    catch(e){if(e.rbPause){stop=stop||e;break;}if(!e.transient)break;}
+   }
+  }
+  sanSent.delete(x.id);
+  if(view){sanProof(item,n,x,view,mode);item.status='done';delete item.error;if(stop)item.error=stop.message;sanPersist();rbBoardCard(x.id,json);}
+  else{item.status='uncertain';item.error='O CRM não confirmou a alteração. Confira o card antes de repetir.';sanPersist();bad++;}
+  if(stop)break;
+ }
+ if(stop)throw stop;
+ if(bad>=2)throw rbPauseError('O CRM não confirmou '+bad+' cards deste grupo.','other');
+}
+// O botão Parar do topo vale para a conferência e para a execução.
+function sanRunning(on){sanDirect=on;if(on)followGlobalStop.dataset.label=followGlobalStop.textContent;followGlobalStop.textContent=on?'Parar saneamento':followGlobalStop.dataset.label;followGlobalStop.hidden=!on;}
+// Pausa pedida, proteção do CRM (429, 503) e sessão. Não depende da aba estar na tela.
+async function sanCalm(){
+ const started=Date.now();
+ while(!stopScan){
+  if(rbSessionLost())throw rbPauseError(rbReloadText(),'reload');
+  if(activePipeline()!==pid)throw rbPauseError('O funil mudou.','other');
+  const held=['all','native','proof'].some(s=>traffic.paused(s));if(!held&&!pauseScan)return;
+  if(held&&Date.now()-started>300000)throw rbPauseError('O CRM continua instável depois de 5 minutos.','other');
+  say(scanContext+(pauseScan?' · PAUSADO por você. Use Pausar / Retomar para continuar.':' · CRM instável, continuo em '+traffic.snapshot().waitSeconds+' s'));await wait(250);
+ }
+}
+async function sanPrepare(){
+ const started=Date.now(),keys=checkedBoardSelection();sanGuard();const opt=sanOptions();
+ if(!Object.values(opt).some(Boolean))throw Error('Escolha ao menos uma alteração.');
+ sanInvalidate();const items=[],ids=[...keys],p=pid;let stopped='';
+ await sanSession(ids,async()=>{
+  sanRunning(true);
+  try{
+   scanContext='Saneamento · conferindo '+ids.length+' cards';say(scanContext+'. Nada é gravado.');
+   let got=new Map();try{got=await crmBlock(p,ids,'proof');}catch(e){fault('saneamento','direto','ler_bloco','operacional',e,{recoverable:true});}
+   for(const k of ids){
+    await sanCalm();if(stopScan)throw Error('Conferência interrompida. Nada foi gravado.');
+    const name=rows.find(x=>x.id===k)?.name||'';let result;
+    if(cardBlocked(p,k))result={id:k,name,ok:false,reason:'Pendência de execução deste card. Confira na aba Pendências.'};
+    else try{
+     let before=sanFromBlock(got.get(k),p,k);
+     if(!before||!SAN_OWNERS[before.owner]||p==='1'&&fold(before.stageName)!==fold(SAN_STAGES[before.stage]))before=(await sanReadRetry(k,p)).view;
+     const steps=sanBuild(before,opt);
+     result={id:k,name,before,steps,ok:!!steps.length,include:!!steps.length,reason:steps.length?'':'Já está conforme a configuração.'};
+    }catch(e){if(e.rbPause)throw e;result={id:k,name,ok:false,reason:e.message};}
+    items.push(result);lastScan.read=items.length;updateProgress();
+   }
+   sanPlan={pipeline:p,ids,options:opt,items,preflightMs:Date.now()-started};
+   say('Conferência concluída. Nenhuma alteração gravada. Revise e autorize.');
+  }catch(e){stopped=e.message;}finally{sanRunning(false);}
+ });
+ if(stopped)throw Error(stopped);
+ if(sanPlan?.items.some(x=>x.ok)){sanConfig.open=false;sanReview.scrollIntoView({block:'nearest'});}
+}
+async function sanExecute(){
+ if(!sanCurrent()||!sanConsent.checked)throw Error('Revise e autorize a prévia atual.');
+ const issue=compatibilityProblem();if(issue)throw Error(issue);
+ const batch=sanPlan.items.filter(x=>x.ok&&x.include),plan=sanPlan,p=pid;if(!batch.length)throw Error('Nenhum card aprovado.');
+ let text='';
+ await sanSession(batch,async()=>{
+  if(sanPlan!==plan||!sanCurrent())throw Error('Prévia mudou.');
+  const started=Date.now();let stop=null,bad=0;
+  replaceSanLog({pipeline:p,startedAt:new Date(started).toISOString(),preflightMs:plan.preflightMs,items:batch.map(x=>({id:x.id,name:x.name,status:'pending',total:x.steps.length,completed:0,steps:x.steps.map(s=>({kind:s.kind,before:s.before,after:s.after}))}))});
+  sanRunning(true);sanSent.clear();
+  try{
+   for(const [n,x] of batch.entries()){
+    scanContext='Saneamento · '+(n+1)+' de '+batch.length+' · #'+x.id;
+    await sanCalm();if(stopScan){stop='Parado por você.';break;}
+    say(scanContext+'. Pode usar outra aba; só não feche esta.');
+    const item=sanLog.items.find(i=>i.id===x.id),t=Date.now();
+    if(cardBlocked(p,x.id,{ignoreSan:true})){item.status='skipped';item.error='Pendência individual; não gravado.';sanPersist();}
+    else{
+     sanInvalidateAgenda({id:x.id});let state;
+     try{state=await sanSendCard(p,x,item);}
+     catch(e){if(e.rbPause)throw e;state=sanHeld(item)?'uncertain':item.status==='pending'?'unread':'skipped';}
+     finally{item.elapsedMs=Date.now()-t;sanPersist();}
+     bad=['uncertain','partial','unread'].includes(state)?bad+1:0;
+     if(bad>=2)throw rbPauseError('2 cards seguidos ficaram sem confirmação.','other');
+    }
+    lastScan.read=n+1;updateProgress();
+    if(sanSent.size>=SAN_GROUP)await sanConfirmGroup(p);
+   }
+  }catch(e){stop=e.message;}
+  // O que o CRM já aceitou é conferido mesmo depois de uma parada.
+  if(sanSent.size&&!rbSessionLost())try{scanContext='Saneamento · conferindo no servidor';say(scanContext);await sanConfirmGroup(p);}catch(e){stop=stop||e.message;}
+  for(const {item} of sanSent.values())item.error='Enviado, mas sem conferência. Confira o card antes de repetir.';
+  sanSent.clear();sanRunning(false);
+  const count=f=>sanLog.items.filter(f).length,done=count(i=>i.status==='done'),held=count(sanHeld),left=count(i=>i.status==='pending'),skipped=count(i=>i.status==='skipped'),agenda=count(i=>i.agendaReview),secs=Math.round((Date.now()-started)/1000);
+  sanLog.finishedAt=new Date().toISOString();sanLog.lastRun={elapsedSeconds:secs};sanPersist();sanPlan=null;
+  text=(stop?'Saneamento parado: '+stop+' ':'Saneamento finalizado. ')+done+' de '+batch.length+' concluídos em '+Math.floor(secs/60)+' min '+secs%60+' s'+(skipped?' · '+skipped+' pulados':'')+(left?' · '+left+' não iniciados':'')+(held?' · '+held+' em Pendências':'')+(agenda?' · '+agenda+' agenda(s) a conferir':'')+'. Nenhuma atividade concluída.';
+  say(text);
+ }).finally(()=>{if(sanDirect)sanRunning(false);});
+ if(!drawer()&&activePipeline()===p&&text){try{scan();}catch{}say(text);}
+}
 // Uma aba duplicada recebe uma cópia de sessionStorage. Ela nunca herda autorização.
 let journal=read(sessionStorage,EKEY);
 journal=journal.items?{...logOnly(journal),restored:true,stop:'Fila anterior apenas para conferência. Gere uma nova prévia para os itens não iniciados.'}:null;
@@ -1869,7 +2102,7 @@ function syncBoardMarks(){
   if(!host){host=el('div',undefined);host.setAttribute('data-sphubs-board-mark',k);host.style.cssText='display:flex;align-items:center;gap:6px;padding:3px 6px;margin:2px 0 4px;border:1px solid #91a4b5;border-radius:5px;background:#eaf0f7;color:#22374c;font:12px/1.35 Arial,sans-serif;cursor:default;';host.draggable=false;
    const lab=el('label',undefined,host);lab.style.cssText='display:flex;align-items:center;gap:5px;margin:0;cursor:pointer;';const cb=el('input',undefined,lab);cb.type='checkbox';cb.style.cssText='margin:0;width:15px;height:15px;accent-color:#326c9d;cursor:pointer;';cb.setAttribute('aria-label','Marcar oportunidade '+k+' no SPHubs');lab.append(document.createTextNode('Selecionar'));const mark=el('span','',host);mark.style.cssText='margin-left:auto;font-size:11px';
    for(const ev of ['click','dblclick','pointerdown','pointerup','mousedown','mouseup','touchstart','touchend','keydown','keyup','change'])host.addEventListener(ev,e=>e.stopPropagation());host.addEventListener('dragstart',e=>{e.preventDefault();e.stopPropagation();});
-   cb.addEventListener('change',()=>{try{ensureBoardIdle();if(!boardMode||activePipeline()!==boardPid||liveMarkMap().get(k)!==c)throw Error('Card mudou. Marque novamente.');if(cb.checked){if(boardSelection.size>=50)throw Error('Limite de 50 marcações atingido.');boardSelection.add(k);}else boardSelection.delete(k);sanInvalidate();syncBoardMarks();}catch(e){cb.checked=boardSelection.has(k);say(e.message);}});
+   cb.addEventListener('change',()=>{try{ensureBoardIdle();if(!boardMode||activePipeline()!==boardPid||liveMarkMap().get(k)!==c)throw Error('Card mudou. Marque novamente.');if(cb.checked){if(boardSelection.size>=BOARD_MAX)throw Error('Limite de '+BOARD_MAX+' marcações atingido.');boardSelection.add(k);}else boardSelection.delete(k);sanInvalidate();syncBoardMarks();}catch(e){cb.checked=boardSelection.has(k);say(e.message);}});
    c.prepend(host);
   }
   const cb=one('input[type=checkbox]',host),mark=one('span',host);const checked=boardSelection.has(k);if(cb){if(cb.checked!==checked)cb.checked=checked;if(cb.disabled===enabled)cb.disabled=!enabled;}if(host.dataset.sphubsChecked!==String(checked)){host.dataset.sphubsChecked=String(checked);host.style.background=checked?'#c9e1fa':'#eaf0f7';host.style.borderColor=checked?'#326c9d':'#91a4b5';}if(mark){const text=selection.has(k)?'Na agenda':checked?'Marcado':'';if(mark.textContent!==text)mark.textContent=text;}
@@ -2013,7 +2246,7 @@ const SAN_OWNERS={[ME_ID]:ME_NAME,'1':'Paulo Santos','24':'Thiago Lopes'};
 const SAN_TAGS={'11':'Caio','2':'PAULO','4':'Thiago'};
 const SAN_OWNER_TAG={[ME_ID]:'11','1':'2','24':'4'};
 const SAN_STAGES={'1':'Novo Lead','5':'Negociação','15':'Janela 24h','2':'Quente','3':'AG. ASS./PAG'};
-const SAN_LIMIT=10;
+const BOARD_MAX=200; // marcações por vez no Kanban
 let sanStagePipeline='',sanRenewalStages={};
 const SAN_KEY='sphubs-saneamento-journal-v050';
 let sanPlan=null,sanLog=read(localStorage,SAN_KEY);if(!Array.isArray(sanLog.items))sanLog=null;
@@ -2072,7 +2305,7 @@ const sanTagCatalog={'5':'Amanda','9':'Ana','11':'Caio','3':'Delmar','1':'Indica
 const sanAdd=field(sanExtra,'Adicionar uma tag','select',[['','Nenhuma'],...Object.entries(sanTagCatalog)]);
 const sanRemove=field(sanExtra,'Remover uma tag','select',[['','Nenhuma'],...Object.entries(sanTagCatalog)]);
 el('p','Sincroniza Caio/PAULO/Thiago sem remover tags comerciais. Transferir para Paulo preserva tags por padrão. As atividades não são alteradas.',sanConfig,'muted');
-const sanWarn=el('p','Até 10 cards por execução · Comercial e RNV. Tags agrupadas quando o card permite. Agenda antes oculta pode ficar a conferir, sem concluir tarefas.',sanConfig,'warn');
+const sanWarn=el('p','Todos os marcados de uma vez · Comercial e RNV. Grava sem abrir os cards e continua se você for para outra aba. Cada card é relido antes de gravar e conferido depois.',sanConfig,'warn');
 const sanPreview=btn(sanConfig,'Conferir marcados (sem gravar)',sanPrepare);sanPreview.classList.add('primary');
 const sanReview=el('div',undefined,sanView,'section');el('h4','2 · Revise o antes e o depois',sanReview);const sanInfo=el('p','Nenhuma conferência realizada.',sanReview,'muted');const sanList=el('div',undefined,sanReview,'sanList');
 const sanConsentLabel=el('label',undefined,sanReview);const sanConsent=el('input',undefined,sanConsentLabel);sanConsent.type='checkbox';sanConsentLabel.append(document.createTextNode(' Autorizo as alterações exibidas nos cards liberados.'));
@@ -2082,7 +2315,7 @@ function sanSelectRetry(includeReviewed=false){
  ensureBoardIdle();
  const log=read(localStorage,SAN_KEY);if(log.pipeline!==activePipeline()||!DEFAULTS[log.pipeline])throw Error('Abra o funil do relatório.');
  const ids=log.items?.filter(i=>(i.status==='pending'&&i.completed===0)||(includeReviewed&&i.status==='manual_review'&&i.completed<i.total)).map(i=>i.id)||[];
- if(!ids.length||new Set(ids).size!==ids.length||ids.length>50)throw Error('Nenhum lote não iniciado válido.');
+ if(!ids.length||new Set(ids).size!==ids.length||ids.length>BOARD_MAX)throw Error('Nenhum lote não iniciado válido.');
  const live=liveMarkMap();if(ids.some(k=>!live.has(k)))throw Error('Carregue a carteira completa e remova filtros antes de selecionar.');
  scan();if(ids.some(k=>!rows.some(r=>r.id===k)))throw Error('Cards pendentes não localizados.');
  boardSelection.clear();for(const k of ids)boardSelection.add(k);boardPid=log.pipeline;boardMode=true;
@@ -2101,7 +2334,7 @@ function sanPersist(){
 function sanUncertain(){const x=currentSanLog();return Array.isArray(x.items)&&x.items.some(sanHeld);}
 function sanInvalidate(){sanPlan=null;sanConfig.open=true;sanConsent.checked=false;sanRender();}
 function sanCurrent(){const live=sanPlan?liveMarkMap():new Map();return !!sanPlan&&sanPlan.pipeline===activePipeline()&&boardPid===sanPlan.pipeline&&JSON.stringify(sanPlan.options)===JSON.stringify(sanOptions())&&sanPlan.ids.length===boardSelection.size&&sanPlan.ids.every(k=>boardSelection.has(k)&&live.has(k));}
-function sanRefresh(){sanStageOptions();const n=boardPid===activePipeline()?boardSelection.size:0;sanCount.textContent=`${n} marcados no Kanban`;sanPreview.disabled=scanning||!n||!DEFAULTS[activePipeline()];const current=sanCurrent();if(!current)sanConsent.checked=false;const eligible=current?sanPlan.items.filter(x=>x.ok&&x.include).length:0;sanConsent.disabled=scanning||!eligible;sanExec.disabled=scanning||!eligible||eligible>SAN_LIMIT||!sanConsent.checked;sanExec.textContent=eligible?`Executar ${eligible} cards aprovados`:'Executar saneamento aprovado';if(eligible>SAN_LIMIT)sanExec.textContent='Reduza a aprovação para até '+SAN_LIMIT+' cards';sanInfo.textContent=!sanPlan?'Nenhuma conferência realizada.':!current?'Seleção ou configuração mudou. Faça nova conferência.':`${sanPlan.items.filter(x=>x.ok).length} liberados · ${sanPlan.items.filter(x=>!x.ok).length} sem alteração ou bloqueados · ${eligible} aprováveis (máx. ${SAN_LIMIT})`;sanAck.hidden=!sanUncertain();sanPending.hidden=!sanLog?.items?.some(i=>i.status==='pending'&&i.completed===0);sanPending.disabled=scanning||busy;sanRetry.hidden=!sanLog?.items?.some(i=>i.status==='manual_review'&&i.completed<i.total);sanRetry.disabled=scanning||busy;rbRefresh();}
+function sanRefresh(){sanStageOptions();const n=boardPid===activePipeline()?boardSelection.size:0;sanCount.textContent=`${n} marcados no Kanban`;sanPreview.disabled=scanning||!n||!DEFAULTS[activePipeline()];const current=sanCurrent();if(!current)sanConsent.checked=false;const eligible=current?sanPlan.items.filter(x=>x.ok&&x.include).length:0;sanConsent.disabled=scanning||!eligible;sanExec.disabled=scanning||!eligible||!sanConsent.checked;sanExec.textContent=eligible?`Executar ${eligible} cards aprovados`:'Executar saneamento aprovado';sanInfo.textContent=!sanPlan?'Nenhuma conferência realizada.':!current?'Seleção ou configuração mudou. Faça nova conferência.':`${sanPlan.items.filter(x=>x.ok).length} liberados · ${sanPlan.items.filter(x=>!x.ok).length} sem alteração ou bloqueados · ${eligible} aprovados`;sanAck.hidden=!sanUncertain();sanPending.hidden=!sanLog?.items?.some(i=>i.status==='pending'&&i.completed===0);sanPending.disabled=scanning||busy;sanRetry.hidden=!sanLog?.items?.some(i=>i.status==='manual_review'&&i.completed<i.total);sanRetry.disabled=scanning||busy;rbRefresh();}
 function sanRender(){sanList.replaceChildren();for(const x of sanPlan?.items||[]){const card=el('div',undefined,sanList,'sanItem');const l=el('label',undefined,card);if(x.ok){const cb=el('input',undefined,l);cb.type='checkbox';cb.checked=x.include;cb.onchange=()=>{x.include=cb.checked;sanConsent.checked=false;sanRefresh();};}l.append(document.createTextNode(' '+x.name+' #'+x.id));if(!x.ok){el('p',x.reason,card,'warn');continue;}for(const step of x.steps){el('p',step.kind==='owner'?`Responsável: ${SAN_OWNERS[step.before.owner]||step.before.owner} → ${SAN_OWNERS[step.after.owner]}`:step.kind==='stage'?`Etapa: ${step.before.stageName} → ${step.after.stageName}`:`Tags: ${step.before.tags.map(k=>sanTagCatalog[k]||k).join(', ')||'nenhuma'} → ${step.after.tags.map(k=>sanTagCatalog[k]||k).join(', ')||'nenhuma'}`,card,'good');}el('p',x.before.slot?'Compromisso atual: '+x.before.slot:x.before.pendingEvidence?.length?'Cabeçalho sem horário · histórico pendente: '+x.before.pendingEvidence.map(a=>a.slot).join(', '):'Sem horário de compromisso identificado · conferir após transferência.',card,'muted');if(x.before.owner!==ME_ID&&x.before.state==='overdue'&&!x.before.slot&&x.steps.some(st=>st.kind==='owner'&&st.after.owner===ME_ID))el('p','Se o horário vencido antes oculto aparecer após assumir, a agenda poderá ficar a conferir sem bloquear as tags. Nenhuma atividade será concluída.',card,'warn');}sanRenderResults();sanRefresh();}
 function sanReportName(i,p){return norm(i.name)|| (activePipeline()===p?norm(liveCard({id:i.id})?.textContent):'');}
 function sanOpenReport(i,p){ensureBoardIdle();checkAlert();if(activePipeline()!==p)throw Error('Abra o funil do relatório ('+(p==='1'?'Comercial':'Renovações')+').');const a=liveCard({id:i.id});if(!a)throw Error('Card não carregado ou filtrado. Remova filtros e use Carregar carteira completa.');if(!a.isConnected||drawer()||liveCard({id:i.id})!==a)throw Error('Card mudou; tente novamente.');a.click();say('Aberto para conferência manual: '+(sanReportName(i,p)||'#'+i.id)+'. Nenhuma gravação.');}
@@ -2169,7 +2402,7 @@ function sanEqual(a,b){return !!a&&!!b&&a.owner===b.owner&&a.stage===b.stage&&JS
 function sanBuild(before,opt){const target=opt.owner||before.owner;const tags=new Set(before.tags);if(opt.tag){const t=SAN_OWNER_TAG[target];if(!t)throw Error('Tag do responsável final desconhecida.');if(opt.tag==='sync')for(const k of Object.keys(SAN_TAGS))if(k!==t)tags.delete(k);tags.add(t);}if(opt.add&&opt.remove===opt.add)throw Error('A mesma tag foi solicitada para inclusão e remoção.');if(opt.add)tags.add(opt.add);if(opt.remove){if(opt.tag&&opt.remove===SAN_OWNER_TAG[target])throw Error('Remoção conflita com sincronização.');tags.delete(opt.remove);}const targetTags=[...tags].sort();const steps=[];let cur={...before};function push(kind,patch){const after={...cur,...patch};steps.push({kind,before:cur,after});cur=after;}if(before.owner!==ME_ID&&target===ME_ID)push('owner',{owner:target});const tagDiff=JSON.stringify(cur.tags)!==JSON.stringify(targetTags);const stageDiff=!!opt.stage&&cur.stage!==opt.stage;if((tagDiff||stageDiff)&&cur.owner!==ME_ID)throw Error('Tags/etapa exigem card seu neste piloto. Não assumiremos temporariamente outro card.');if(tagDiff)push('tag',{tags:targetTags});if(stageDiff){const name=sanStageMap()[opt.stage];if(!name)throw Error('Etapa de destino não identificada no funil atual.');push('stage',{stage:opt.stage,stageName:name});}if(cur.owner!==target)push('owner',{owner:target});return steps;}
 function sanGuard(){if(!DEFAULTS[pid]||activePipeline()!==pid)throw Error('Leia o funil atual antes do saneamento.');}
 async function sanSession(items,fn){ensureBoardIdle();sanGuard();if(!navigator.locks?.request)throw Error('Bloqueio entre abas indisponível.');await executionLock(async lock=>{if(!lock)throw Error('Outra aba está executando.');ensureBoardIdle();sanGuard();const prior=lastScan;scanning=true;stopScan=false;pauseScan=false;pausedAt=0;pausedTotal=0;scanStarted=Date.now();popupAllowed=autoPopup.checked;popupLimit=+popupCap.value;popupClosed=0;lastScan={requested:items.length,read:0,manualPauses:0,manualResumes:0};const controls=all('input,select,textarea',body),was=controls.map(e=>e.disabled);controls.forEach(e=>{e.disabled=true;});syncBoardMarks();sanRefresh();try{await fn();}finally{lastScan=prior;scanning=false;stopScan=false;pauseScan=false;pausedAt=0;popupAllowed=false;scanContext='';controls.forEach((e,i)=>{e.disabled=was[i];});sanConsent.checked=false;sanRender();syncBoardMarks();}});}
-async function sanPrepare(){const preparationStarted=Date.now();const keys=checkedBoardSelection();sanGuard();const opt=sanOptions();if(!Object.values(opt).some(Boolean))throw Error('Escolha ao menos uma alteração.');if(keys.size>50)throw Error('Limite de 50 cards para conferência.');sanInvalidate();const items=[],ids=[...keys];await sanSession(ids,async()=>{for(const k of ids){const r=rows.find(x=>x.id===k);scanContext=`Saneamento · conferência #${k}`;await scanGate();if(cardBlocked(pid,k)){items.push({id:k,name:r.name,ok:false,reason:"Pendência de execução deste card. Confira na aba Pendências."});lastScan.read=items.length;updateProgress();continue;}await openForExec(r);let result;try{const before=sanSnapshot(r);if(opt.stage&&activePipeline()==='2'){const catalog=sanReadStageCatalog(verifyDrawer(r));if(fold(catalog[opt.stage])!==fold(sanStageMap()[opt.stage])||!catalog[opt.stage])throw Error('Etapa de destino não confirmada neste card.');}const steps=sanBuild(before,opt);result={id:k,name:r.name,before,steps,ok:!!steps.length,include:!!steps.length,reason:steps.length?'':'Já está conforme a configuração.'};}catch(e){result={id:k,name:r.name,ok:false,reason:e.message};}await closeForExec(r);items.push(result);lastScan.read=items.length;updateProgress();}sanPlan={pipeline:pid,ids,options:opt,items,preflightMs:Date.now()-preparationStarted};say('Conferência concluída. Nenhuma alteração gravada. Revise e autorize até '+SAN_LIMIT+' cards.');});if(sanPlan?.items.some(x=>x.ok)){sanConfig.open=false;sanReview.scrollIntoView({block:'nearest'});}}
+// A conferência e a execução ficam em 24-saneamento-direto.js. sanWrite, abaixo, atende o Assumir card, que trabalha com o card aberto.
 function sanWritable(e){return alertVisible(e)&&!e.disabled&&!e.readOnly&&e.getAttribute('aria-disabled')!=='true'&&!e.closest('[inert],[aria-hidden="true"]');}
 function sanChange(s,k){s.value=k;if(s.value!==k)throw Error('Não foi possível selecionar a opção.');s.dispatchEvent(new Event('change',{bubbles:true}));}
 function sanStageConfirmation(step){
@@ -2442,19 +2675,8 @@ async function sanTagSettle(r,candidate,want){
 
 
 
-async function sanExecute(){
- if(!sanCurrent()||!sanConsent.checked)throw Error('Revise e autorize a prévia atual.');const batch=sanPlan.items.filter(x=>x.ok&&x.include);if(!batch.length||batch.length>SAN_LIMIT)throw Error('Deixe de 1 a '+SAN_LIMIT+' cards aprovados.');const planRef=sanPlan;
- await sanSession(batch,async()=>{if(sanPlan!==planRef||!sanCurrent())throw Error('Prévia mudou.');replaceSanLog({pipeline:pid,startedAt:new Date().toISOString(),preflightMs:planRef.preflightMs,items:batch.map(x=>({id:x.id,name:x.name,status:'pending',total:x.steps.length,completed:0,steps:x.steps.map(s=>({kind:s.kind,before:s.before,after:s.after}))}))});
- let item=null;try{for(const x of batch){item=sanLog.items.find(i=>i.id===x.id);const r=rows.find(r=>r.id===x.id);const cardStart=Date.now();scanContext=`Saneamento · #${x.id}`;
-  try{await scanGate();if(cardBlocked(pid,x.id,{ignoreSan:true})){item.status='skipped';item.error='Pendência individual; não gravado.';continue;}const openStart=Date.now();await openForExec(r);item.openMs=Date.now()-openStart;await settleLiveState(r);const live=sanSnapshot(r);if(!sanEqual(live,x.before)||!sanAgendaSame(live,x.before)){item.status='skipped';item.error='Dados mudaram após a prévia.';sanPersist();await closeForExec(r);continue;}
-   let observed=live;for(const step of x.steps){const actual={...step,before:{...step.before,slot:observed.slot,state:observed.state,pendingEvidence:observed.pendingEvidence}};item.status='writing';sanPersist();sanInvalidateAgenda(r);const st=Date.now(),record=item.steps[item.completed];let next;try{next=await sanWrite(r,actual,record);}catch(e){record.issue=issueCode(e.message);throw e;}finally{record.elapsedMs=Date.now()-st;}sanRecordVerified(item,record,actual.before,next,step.kind);observed=next;item.completed++;item.status=item.completed===item.total?'done':'partial';sanPersist();}await closeForExec(r);
-  }catch(e){sanItemError(item,e);sanPersist();throw e;}
-  finally{item.elapsedMs=Date.now()-cardStart;sanPersist();lastScan.read=sanLog.items.filter(i=>i.status!=='pending').length;updateProgress();}
- }const reviewCount=sanLog.items.filter(i=>i.agendaReview).length,holds=sanLog.items.filter(i=>sanHeld(i)).length;say('Saneamento finalizado. '+(holds?holds+' card(s) isolado(s) na aba Pendências. ':'')+(reviewCount?reviewCount+' agenda(s) a conferir. ':'')+'Nenhuma atividade concluída. Confira o relatório.');}
- catch(e){sanItemError(item,e);sanPersist();say('Saneamento interrompido: '+e.message+' · confira o CRM antes de continuar.');}
- finally{sanLog.finishedAt=new Date().toISOString();sanLog.popupTemporaryCloses=popupClosed;sanPersist();sanPlan=null;}});if(!drawer()&&activePipeline()===pid){const m=msg.textContent;scan();say(m);}}
 // Select a loaded column without moving any cards; no silent truncation.
-const sanColBox=el('div',undefined,boardBox,'section');el('h4','Seleção por coluna',sanColBox);const sanCol=field(sanColBox,'Etapa carregada','select',[['','Escolha uma etapa']]);btn(sanColBox,'Marcar coluna',()=>{ensureBoardIdle();if(!boardMode||activePipeline()!==boardPid)throw Error('Ative a seleção no Kanban.');const key=sanCol.value;if(!key)throw Error('Escolha a coluna.');const ids=[...liveMarkMap()].filter(([k,c])=>c.closest('[id^="crm360-stage-"]')?.id==='crm360-stage-'+key).map(([k])=>k);if(!ids.length)throw Error('Coluna sem cards carregados.');const next=new Set([...boardSelection,...ids]);if(next.size>50)throw Error('A coluna excede o limite de 50 marcações. Marque um lote menor manualmente.');for(const k of ids)boardSelection.add(k);syncBoardMarks();});btn(sanColBox,'Desmarcar coluna',()=>{ensureBoardIdle();const key=sanCol.value;if(!key)throw Error('Escolha a coluna.');for(const [k,c] of liveMarkMap())if(c.closest('[id^="crm360-stage-"]')?.id==='crm360-stage-'+key)boardSelection.delete(k);syncBoardMarks();});
+const sanColBox=el('div',undefined,boardBox,'section');el('h4','Seleção por coluna',sanColBox);const sanCol=field(sanColBox,'Etapa carregada','select',[['','Escolha uma etapa']]);btn(sanColBox,'Marcar coluna',()=>{ensureBoardIdle();if(!boardMode||activePipeline()!==boardPid)throw Error('Ative a seleção no Kanban.');const key=sanCol.value;if(!key)throw Error('Escolha a coluna.');const ids=[...liveMarkMap()].filter(([k,c])=>c.closest('[id^="crm360-stage-"]')?.id==='crm360-stage-'+key).map(([k])=>k);if(!ids.length)throw Error('Coluna sem cards carregados.');const next=new Set([...boardSelection,...ids]);if(next.size>BOARD_MAX)throw Error('A coluna excede o limite de '+BOARD_MAX+' marcações. Marque um lote menor manualmente.');for(const k of ids)boardSelection.add(k);syncBoardMarks();});btn(sanColBox,'Desmarcar coluna',()=>{ensureBoardIdle();const key=sanCol.value;if(!key)throw Error('Escolha a coluna.');for(const [k,c] of liveMarkMap())if(c.closest('[id^="crm360-stage-"]')?.id==='crm360-stage-'+key)boardSelection.delete(k);syncBoardMarks();});
 function sanColumns(getLive=liveMarkMap){const p=activePipeline();const ids=[...new Set([...getLive().values()].map(c=>c.closest('[id^="crm360-stage-"]')?.id?.match(/^crm360-stage-(\d+)$/)?.[1]).filter(Boolean))];const opts=ids.map(k=>[k,sanStageMap(p)[k]||'Etapa '+k]);const old=sanCol.value;if(JSON.stringify([...sanCol.options].slice(1).map(o=>[o.value,o.textContent]))!==JSON.stringify(opts)){sanCol.replaceChildren(new Option('Escolha uma etapa',''));for(const [k,t] of opts)sanCol.add(new Option(t,k));if(ids.includes(old))sanCol.value=old;}sanColBox.hidden=!boardMode;}
 btn(boardBox,'Enviar para saneamento',()=>{checkedBoardSelection();showTab('san');sanRefresh();}).classList.add('primary');
 el('style',`.nav{grid-template-columns:repeat(5,minmax(0,1fr))}.nav button{font-size:12px;white-space:nowrap}.section>summary{cursor:pointer;font-weight:700;color:#e5edf7;padding:3px 0}.sanHero{background:#203a54;border:1px solid #466b91;border-radius:9px;padding:12px;display:grid;gap:4px}.sanCount{font-size:22px;font-weight:700;color:#e1efff}.sanList{display:grid;gap:6px;max-height:310px;overflow:auto}.sanItem{display:grid;gap:5px;background:#192b40;padding:9px;border:1px solid #405b77;border-radius:7px}.sanItem label{font-weight:600;color:#e5edf7}.sanItem p{font-size:12px}.sanItem input{margin-right:5px}.tabView button:focus-visible{outline:2px solid #acd3ff;outline-offset:2px}`,sh);
@@ -2922,7 +3144,7 @@ function followDeleteModel(c,note){const data=sessionModels,a=Array.isArray(data
 
 function followNoteValid(note){return typeof note==='string'&&!!note.trim()&&note.trim().length<=1000;}
 let followRunning=false,followFeedback=null,followDraft=null,followCollapsed=false;
-const followGlobalStop=el('button','Parar acompanhamento',head);followGlobalStop.type='button';followGlobalStop.hidden=true;followGlobalStop.style.flex='0 0 auto';followGlobalStop.onclick=()=>{if(followRunning){stopScan=true;say('Parada solicitada; confira o card antes de repetir.');}};
+const followGlobalStop=el('button','Parar acompanhamento',head);followGlobalStop.type='button';followGlobalStop.hidden=true;followGlobalStop.style.flex='0 0 auto';followGlobalStop.onclick=()=>{if(sanDirect){stopScan=true;followGlobalStop.textContent='Parando após este card…';}if(followRunning){stopScan=true;say('Parada solicitada; confira o card antes de repetir.');}};
 // Horizonte técnico apenas para barrar datas digitadas por engano (ex.: ano 20270).
 const FOLLOW_MAX_DAYS=3650;
 function followDate(offset,now=new Date()){const d=new Date(now);d.setDate(d.getDate()+offset);return dateKey(d);}
@@ -3871,20 +4093,8 @@ async function rbReadServer(r,p){
 // 0.9.8.0: grava sem abrir o card. É o mesmo pedido do botão Reagendar do CRM (atividade, data, hora, observação vazia), então não espera
 // a tela do card nem o painel de WhatsApp. O registro é salvo ANTES do envio e nada é reenviado sem reler o servidor.
 const RB_SLOW_MS=60000;
-async function rbPost(k,x,step,onSend){
- const c=window.csrfData;if(!c?.token_name||!c.hash)throw Error('Token do CRM não encontrado. Recarregue a página.');
- const url='/admin/crm_kanban360/opportunity_center/postpone_activity/'+k;
- return traffic.read(async()=>{
-  const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),RB_SLOW_MS),body=new URLSearchParams({activity_id:x.key,next_date:x.date,next_time:x.time,notes:x.note||''});body.set(c.token_name,c.hash);
-  onSend();
-  try{
-   const r=await fetch(url,{method:'POST',body,credentials:'same-origin',redirect:'error',signal:abort.signal,headers:{'X-Requested-With':'XMLHttpRequest',Accept:'application/json'}});
-   if(!r.ok)traffic.failure(r.status,r.headers.get('Retry-After')||'','proof',url,'POST');
-   let j=null;try{j=await r.json();}catch{}
-   return {reply:rbReply(r.status,j),status:r.status,json:j};
-  }catch{return {reply:'lost',status:0,json:null};}
-  finally{clearTimeout(timer);}
- },'proof');
+function rbPost(k,x,step,onSend){
+ return crmPost('/admin/crm_kanban360/opportunity_center/postpone_activity/'+k,{activity_id:x.key,next_date:x.date,next_time:x.time,notes:x.note||''},onSend);
 }
 // Mostra o novo prazo no Kanban com a função do próprio CRM. Só visual: uma falha aqui não muda o resultado.
 function rbBoardCard(k,json){

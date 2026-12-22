@@ -11,6 +11,21 @@ async function crmBlock(p,ids,scope='batch'){
  }
  return out;
 }
+// Gravação direta: o mesmo pedido que o botão do CRM envia. onSend roda imediatamente antes de sair. Nunca repete.
+async function crmPost(url,fields,onSend){
+ const c=window.csrfData;if(!c?.token_name||!c.hash)throw Error('Token do CRM não encontrado. Recarregue a página.');
+ return traffic.read(async()=>{
+  const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),RB_SLOW_MS),body=new URLSearchParams(fields);body.set(c.token_name,c.hash);
+  onSend();
+  try{
+   const r=await fetch(url,{method:'POST',body,credentials:'same-origin',redirect:'error',signal:abort.signal,headers:{'X-Requested-With':'XMLHttpRequest',Accept:'application/json'}});
+   if(!r.ok)traffic.failure(r.status,r.headers.get('Retry-After')||'','proof',url,'POST');
+   let j=null;try{j=await r.json();}catch{}
+   return {reply:rbReply(r.status,j),status:r.status,json:j};
+  }catch{return {reply:'lost',status:0,json:null};}
+  finally{clearTimeout(timer);}
+ },'proof');
+}
 // <pure:bloco>
 function blockCards(ids,changed){
  if(!Array.isArray(changed))throw Error('O CRM não respondeu a leitura em bloco.');

@@ -316,20 +316,8 @@ async function rbReadServer(r,p){
 // 0.9.8.0: grava sem abrir o card. É o mesmo pedido do botão Reagendar do CRM (atividade, data, hora, observação vazia), então não espera
 // a tela do card nem o painel de WhatsApp. O registro é salvo ANTES do envio e nada é reenviado sem reler o servidor.
 const RB_SLOW_MS=60000;
-async function rbPost(k,x,step,onSend){
- const c=window.csrfData;if(!c?.token_name||!c.hash)throw Error('Token do CRM não encontrado. Recarregue a página.');
- const url='/admin/crm_kanban360/opportunity_center/postpone_activity/'+k;
- return traffic.read(async()=>{
-  const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),RB_SLOW_MS),body=new URLSearchParams({activity_id:x.key,next_date:x.date,next_time:x.time,notes:x.note||''});body.set(c.token_name,c.hash);
-  onSend();
-  try{
-   const r=await fetch(url,{method:'POST',body,credentials:'same-origin',redirect:'error',signal:abort.signal,headers:{'X-Requested-With':'XMLHttpRequest',Accept:'application/json'}});
-   if(!r.ok)traffic.failure(r.status,r.headers.get('Retry-After')||'','proof',url,'POST');
-   let j=null;try{j=await r.json();}catch{}
-   return {reply:rbReply(r.status,j),status:r.status,json:j};
-  }catch{return {reply:'lost',status:0,json:null};}
-  finally{clearTimeout(timer);}
- },'proof');
+function rbPost(k,x,step,onSend){
+ return crmPost('/admin/crm_kanban360/opportunity_center/postpone_activity/'+k,{activity_id:x.key,next_date:x.date,next_time:x.time,notes:x.note||''},onSend);
 }
 // Mostra o novo prazo no Kanban com a função do próprio CRM. Só visual: uma falha aqui não muda o resultado.
 function rbBoardCard(k,json){
