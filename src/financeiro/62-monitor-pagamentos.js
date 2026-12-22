@@ -37,7 +37,7 @@ function monCard(g,cards){
  return last(cards.filter(c=>c.status==='won'&&c.won>=g.day))||last(cards.filter(c=>c.status==='open'))||last(cards.filter(c=>c.status==='won'))||last(cards)||null;
 }
 function monVerdict(g,found,contract){
- if(!found.cards.length)return {auto:false,kind:'warn',text:'Card não encontrado. Confira no CRM.'};
+ if(!found.cards.length)return {auto:false,kind:'',text:'Não achei card deste cliente no Kanban. Confira e clique em Visto.'};
  const c=monCard(g,found.cards),open=found.cards.filter(x=>x.status==='open'),unsigned=contract==='unsigned'?' · contrato não assinado':contract==='none'?' · sem contrato na venda':contract==='unknown'?' · confira o contrato':'';
  if(c.status==='won'&&c.won>=g.day){
   if(open.length)return {auto:false,kind:'warn',text:'Card em Ganho, mas há outro card aberto deste cliente (#'+open[0].id+')'+unsigned};
