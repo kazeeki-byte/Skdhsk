@@ -25,6 +25,7 @@
  "ui/52-faixa-e-tema.js",
  "comercial/81-renovacoes.js",
  "comercial/82-perdas.js",
+ "comercial/84-perdidos-lote.js",
  "comercial/83-desempenho.js",
  "janela/90-leitura.js",
  "janela/91-gravacao.js",

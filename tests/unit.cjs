@@ -453,4 +453,26 @@ test('Saneamento 3 · percebe campo que mudou junto',()=>{
  assert.equal(sanFieldChanged(a,{...a,amount:'0'},['title','amount']),'amount');assert.equal(sanFieldChanged(a,{...a,amount:''},['amount']),'amount');
 });
 }
+// ---------- Perdidos em lote (0.10.5.0) ----------
+{
+ const {plReason,plBefore,plFields,plState}=pure('perdidosLote',['plReason','plBefore','plFields','plState']);
+ const R=[['1','Preço'],['4','Sem retorno'],['9','Outro']],lot={reason:'4',other:''},q={k:'201',p:'1',me:'137'};
+ const c={id:201,pipeline_id:'1',owner_id:'137',status:'open',won_at:null,lost_at:null,lock_version:'3',stage_id:'1',stage_name:'Novo Lead',last_interaction_at:'2026-12-01 08:00:00',next_activity_id:'9',next_due_at:'2026-12-24 09:00:00',amount:'10.00'};
+ test('Perdidos 1 · motivo do card vale mais que o do lote; Outro exige texto',()=>{
+  assert.equal(plReason({reason:''},lot,R).id,'4');assert.equal(plReason({reason:'1'},lot,R).name,'Preço');assert.ok(plReason({reason:''},{reason:''},R).error);
+  assert.ok(plReason({reason:'9',other:'ab'},lot,R).error);assert.equal(plReason({reason:'9',other:' baixada '},lot,R).other,'baixada');
+  assert.equal(plReason({reason:'',other:'x'},{reason:'9',other:'do lote'},R).other,'do lote');assert.equal(plReason({reason:'1',other:'sobra'},lot,R).other,'');
+ });
+ test('Perdidos 2 · só card aberto, seu e com versão; mudança altera a assinatura',()=>{
+  const a=plBefore(c,q);assert.equal(a.lock,'3');assert.equal(a.due,'2026-12-24 09:00');
+  for(const x of [{owner_id:'24'},{status:'lost'},{lost_at:'2026-12-01'},{pipeline_id:'2'},{id:202},{lock_version:null}])assert.ok(plBefore({...c,...x},q).reason,JSON.stringify(x));
+  assert.ok(plBefore(undefined,q).reason);for(const x of [{lock_version:'4'},{last_interaction_at:'2026-12-02 08:00:00'},{next_activity_id:'10'},{stage_id:'5'}])assert.notEqual(plBefore({...c,...x},q).sign,a.sign);
+ });
+ test('Perdidos 3 · campos do pedido e prova no servidor',()=>{
+  const f=plFields({lock:'3',reason:{id:'4',other:''},note:'n',date:'2026-12-22',time:'22:30',owner:'137',cancel:true,key:'k'});assert.equal(f.loss_notes,f.closing_notes);assert.equal(f.cancel_pending_activities,'1');assert.equal(f.lost_date,'2026-12-22');
+  const l={...c,status:'lost',lost_at:'2026-12-22 22:30:00',loss_reason_snapshot:'Sem Retorno'},z={k:'201',p:'1',name:'Sem retorno'};
+  assert.equal(plState(l,z),'lost');assert.equal(plState({...l,loss_reason_snapshot:'Preço'},z),'reason');assert.equal(plState(c,z),'open');assert.equal(plState({...l,id:9},z),'');assert.equal(plState(null,z),'');
+ });
+}
+
 console.log('unit: '+count+' testes aprovados');

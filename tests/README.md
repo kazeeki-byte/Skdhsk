@@ -1,3 +1,16 @@
+# SPHubs 0.10.5.0 · Perdidos em lote
+
+Mais ▾ → Lote → Perdidos (ou Carteira → Enviar para perdidos). Código em `src/comercial/84-perdidos-lote.js`.
+
+- **Um motivo para o lote, com troca por card.** Observação única. "Outro" exige descrição.
+- **Gravação direta**: o mesmo pedido do botão Perdido (`POST opportunity_center/mark_lost/ID`), com a data local. A janela do CRM usa a data em UTC.
+- **Encerrar as tarefas abertas** vem marcado.
+- **Conferência** em bloco: só cards abertos e seus. Uma leitura completa confirma usuário, permissão e lista de motivos.
+- **Antes de gravar** cada grupo de 15 é relido; card que mudou é pulado. **Depois**, status e motivo são conferidos no servidor. Nada é reenviado.
+- **Para sozinho** com 2 cards sem confirmação ou sessão expirada. "Conferir de novo no CRM" relê os que ficaram sem prova.
+
+O pedido foi lido no código do CRM e nunca foi enviado de verdade. Testes: `node tests/perdidos.cjs` (14 cenários, CRM fictício, ~1 min).
+
 # SPHubs 0.10.4.0 · Saneamento sem abrir os cards
 
 Código em `src/crm/24-saneamento-direto.js`. O Assumir card continua com a rotina antiga (`sanWrite`), que trabalha com o card aberto.
