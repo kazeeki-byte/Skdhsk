@@ -1,5 +1,6 @@
 (() => {
 'use strict';
+// 0.10.2.0: Meus atrasados reconhece os cards em que você é o responsável no CRM, mesmo sem a tag Caio. Ao abrir o lote, uma consulta em bloco (só leitura, até 100 cards por vez) confere o responsável dos atrasados carregados no Kanban. Os de outras pessoas continuam fora e, em caso de falha, vale a tag como antes.
 // 0.10.1.0: Monitor de pagamentos no topo do Meu dia: mostra todo pagamento novo (atrasados primeiro) com o que falta na venda, quem ainda não pagou e um contador no painel. Confere sozinho a cada 15 minutos com o Kanban aberto. O pagamento sai sozinho quando o card está em Ganho e o contrato assinado; os outros saem no Visto. Só leitura no CRM.
 // 0.10.0.1: Junta a janela nova com o Reagendar em lote rápido da 0.9.8.0.
 // 0.10.0.0: Janela nova, aba Cadência (botão Cadência no painel): todos os clientes por tentativa, direto do histórico do CRM, com um clique por ação, 6 s para desfazer e gravação por trás em fila, conferida no servidor antes e depois. O painel antigo continua igual.

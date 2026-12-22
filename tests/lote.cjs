@@ -18,7 +18,7 @@ function pageCode(){
  const signal=(card,due)=>{const s=late(due)?'overdue':'ok';card.attr('data-next-due-at',due+':00').find('.crm360-card-task-signal').attr('class','crm360-card-task-signal crm360-card-task-signal--'+s).attr('data-task-signal-status',s);};
  const board=$('<div id="crm360-kanban-board">').appendTo('body');
  for(const c of CARDS){
-  const card=$('<div class="crm360-card crm360-kanban-card" data-opportunity-id="'+c.id+'" data-owner-id="'+c.owner+'"><a class="crm360-card-title crm360-kanban-card-title" data-crm360-open-opportunity="'+c.id+'">Empresa Exemplo '+c.id+'</a><span class="crm360-card-task-signal"></span></div>').appendTo(board);
+  const card=$('<div class="crm360-card crm360-kanban-card" data-opportunity-id="'+c.id+'"'+(c.semDono?'':' data-owner-id="'+c.owner+'"')+'><a class="crm360-card-title crm360-kanban-card-title" data-crm360-open-opportunity="'+c.id+'">Empresa Exemplo '+c.id+'</a>'+(c.tag?'<span class="crm360-card-tag" data-tag-id="11" title="Caio">Caio</span>':'')+'<span class="crm360-card-task-signal"></span></div>').appendTo(board);
   signal(card,c.due);card.find('a').on('click',()=>open(String(c.id)));
  }
  window.crm360KanbanUpdateCard=c=>{window.atualizados=(window.atualizados||0)+1;signal($('.crm360-card[data-opportunity-id="'+c.id+'"]'),c.due);};
@@ -55,6 +55,11 @@ async function open(browser,s){
  await p.route('**/*',async r=>{
   const q=r.request(),u=new URL(q.url());
   if(q.isNavigationRequest())return r.fulfill({contentType:'text/html',body:'<!doctype html><html><head><meta charset="utf-8"></head><body></body></html>'});
+  if(u.pathname.endsWith('/kanban/cards-status')){
+   const f=new URLSearchParams(q.postData()),ids=f.getAll('opportunity_ids[]');s.blocos=(s.blocos||[]).concat([ids]);
+   if(s.falhaBloco)return r.fulfill({status:500,json:{}});
+   return r.fulfill({json:{success:true,data:{changed:ids.map(k=>s.cards.get(k)).filter(c=>c.owner===137).map(c=>({id:c.id,card:{id:c.id,owner_id:String(c.owner)}}))}}});
+  }
   const m=u.pathname.match(/\/opportunity_center\/(load|timeline|postpone_activity)\/(\d+)$/);if(!m)return r.abort();
   const c=s.cards.get(m[2]);
   if(m[1]==='postpone_activity'){
@@ -128,6 +133,15 @@ const jobs=p=>p.evaluate(()=>localStorage.getItem('sphubs-rb-fila-v097'));
  });
  await test('Dois cards seguidos sem confirmação: para e não repete',crm(4),async(p,s)=>{
   s.onPost=()=>'sumiu';await abrirLote(p);await p.painel.getByText('Reagendar 4 cards',{exact:true}).click();await texto(p,/não confirmou 2 cards seguidos/,120000);assert.equal(s.posts.length,2);assert.equal(new Set(s.posts).size,2);
+ });
+ const semTag=()=>{const s=crm(6);let n=0;for(const c of s.cards.values()){c.semDono=true;if(++n===1)c.tag=true;if(n===5)c.owner=1;if(n===6){c.owner=1;c.tag=true;}}return s;};
+ await test('Seus sem a tag entram; os de outra pessoa não, nem com a tag',semTag(),async(p,s)=>{
+  await abrirLote(p);await texto(p,'4 cards para reagendar');assert.equal(s.blocos.length,1);assert.equal(s.blocos[0].length,6);
+  if(process.env.PRINTS)await p.screenshot({path:process.env.PRINTS+'/4-sem-tag.png'});
+  await p.painel.getByText('Reagendar 4 cards',{exact:true}).click();await fim(p);assert.deepEqual([...s.posts].sort(),['101','102','103','104']);
+ });
+ await test('Consulta de responsáveis falha: avisa e fica só com a tag',Object.assign(semTag(),{falhaBloco:true}),async(p,s)=>{
+  await abrirLote(p);await texto(p,/Não consegui conferir todos os responsáveis/);await texto(p,'2 cards para reagendar');assert.equal(s.blocos.length,1);assert.equal(s.posts.length,0);
  });
  await test('Leitura falha com 502 uma vez: tenta de novo sozinho',crm(3),async(p,s)=>{
   let f=0;s.onGet=(id,k,q)=>id==='101'&&q.resourceType()==='fetch'&&!f++?502:null;await abrirLote(p);await p.painel.getByText('Reagendar 3 cards',{exact:true}).click();await fim(p);assert.equal(s.posts.length,3);

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         SPHubs - Gerenciador de Carteira
 // @namespace    caio-sp-segmed
-// @version      0.10.1.0
+// @version      0.10.2.0
 // @description  Atendimento por card com cadência de retomadas, retomada de marcados, preservação do retorno, rascunhos e conferência financeira
 // @match        https://app.crmsphubs.com.br/admin/*
 // @run-at       document-idle
@@ -12,6 +12,7 @@
 // ==/UserScript==
 (() => {
 'use strict';
+// 0.10.2.0: Meus atrasados reconhece os cards em que você é o responsável no CRM, mesmo sem a tag Caio. Ao abrir o lote, uma consulta em bloco (só leitura, até 100 cards por vez) confere o responsável dos atrasados carregados no Kanban. Os de outras pessoas continuam fora e, em caso de falha, vale a tag como antes.
 // 0.10.1.0: Monitor de pagamentos no topo do Meu dia: mostra todo pagamento novo (atrasados primeiro) com o que falta na venda, quem ainda não pagou e um contador no painel. Confere sozinho a cada 15 minutos com o Kanban aberto. O pagamento sai sozinho quando o card está em Ganho e o contrato assinado; os outros saem no Visto. Só leitura no CRM.
 // 0.10.0.1: Junta a janela nova com o Reagendar em lote rápido da 0.9.8.0.
 // 0.10.0.0: Janela nova, aba Cadência (botão Cadência no painel): todos os clientes por tentativa, direto do histórico do CRM, com um clique por ação, 6 s para desfazer e gravação por trás em fila, conferida no servidor antes e depois. O painel antigo continua igual.
@@ -121,7 +122,7 @@
 // 0.6.8: leitura de agenda tolerante a transições do Kanban; observador de avisos só durante execuções;
 // rastreio nativo completo (rede, histórico após reabertura, atributos do card). Gravações e provas inalteradas.
 // 0.9.1.0: configuração central. Versão e identidade do usuário num lugar só; as conferências de identidade continuam onde estavam.
-const VERSION='0.10.1.0';
+const VERSION='0.10.2.0';
 const ME_ID='137',ME_NAME='Caio Nunes Amelotti';
 // 0.9.1.0: registro central de falhas. Guarda só o que ajuda a diagnosticar: quando, versão, módulo, operação, etapa,
 // categoria (critica | operacional | visual), um código técnico, se a operação pode ser recuperada e quantas vezes repetiu.
@@ -3626,6 +3627,7 @@ async function myNoAppointment(){
 let overdueQueue=null;
 function dueOwner(p,k,card){
  const seen=observations.get(p+':'+k)?.owner;if(seen&&seen!=='unknown')return {owner:seen,src:'leitura'};
+ const server=dueServerOwner(p,k);if(server)return {owner:server,src:'crm'};
  const hint=hintOwner(p,k);if(hint&&hint!=='unknown')return {owner:hint,src:'consulta'};
  const raw=norm(card?.getAttribute?.('data-owner-id'));
  if(/^\d{1,9}$/.test(raw))return {owner:raw===ME_ID?'mine':raw==='0'?'unassigned':'other',src:'kanban'};
@@ -3654,15 +3656,15 @@ function dueVisible(q){
  return q.items.filter(x=>(min?x.late!=null&&x.late>=min:true)&&
   (who==='all'||who==='mine'&&x.owner==='mine'||who==='free'&&x.owner==='mine'&&!x.cad||who==='unknown'&&!x.owner));
 }
-// Lê os vencidos do Kanban carregado (sem consultar o CRM) e já deixa marcados os seus fora da cadência.
+// Lê os vencidos do Kanban carregado (sem consultar o CRM) e já deixa marcados os seus fora da cadência. O que você desmarcou continua desmarcado.
 function dueLoad(){
  const p=pid,items=dueItems(p),old=overdueQueue&&overdueQueue.p===p&&overdueQueue.today===followDate(0)?overdueQueue:null;
- const picked=new Set(items.filter(x=>dueSelectable(x)&&(old?.items.some(y=>y.id===x.id)?old.picked.has(x.id):dueAuto(x))).map(x=>x.id));
+ const picked=new Set(items.filter(x=>dueSelectable(x)&&(old?.items.some(y=>y.id===x.id&&y.owner==='mine')?old.picked.has(x.id):dueAuto(x))).map(x=>x.id));
  overdueQueue={p,today:followDate(0),items,picked};
 }
 function myOverdue(){
  ensureBoardIdle();if(!DEFAULTS[activePipeline()])throw Error('Abra o Kanban de um funil para ler os vencidos.');scan();sanGuard();
- rbUI.source='due';dueLoad();showTab('resched');applyDueFocus();
+ rbUI.source='due';dueAskError='';dueLoad();showTab('resched');applyDueFocus();
 }
 function dueRender(){
  const u=rbUI,q=overdueQueue;if(!u)return;u.dueList.replaceChildren();
@@ -3670,15 +3672,15 @@ function dueRender(){
  for(const k of [...q.picked])if(!q.items.some(x=>x.id===k&&dueSelectable(x)))q.picked.delete(k);
  const mine=q.items.filter(x=>x.owner==='mine'),unknown=q.items.filter(x=>!x.owner),others=q.items.length-mine.length-unknown.length;
  const inCad=mine.filter(x=>x.cad).length,blocked=mine.filter(x=>x.blocked).length;
- u.dueInfo.textContent=mine.length+' vencidos seus: '+(mine.length-inCad)+' fora da cadência e '+inCad+' em cadência (não marcados)'+(blocked?' · '+blocked+' com pendência':'')+'. '+others+' de outros · '+unknown.length+' sem responsável identificado.';
- u.dueTools.hidden=false;u.lookupDue.hidden=!unknown.length;u.lookupDue.textContent='Identificar o responsável de '+unknown.length+' vencidos (só leitura)';
+ u.dueInfo.textContent=mine.length+' vencidos seus: '+(mine.length-inCad)+' fora da cadência e '+inCad+' em cadência (não marcados)'+(blocked?' · '+blocked+' com pendência':'')+'. '+others+' de outros · '+unknown.length+' sem responsável identificado.'+(dueAsking?' Conferindo no CRM quais são seus…':dueAskError?' '+dueAskError:'');
+ u.dueTools.hidden=false;u.lookupDue.hidden=dueAsking||!unknown.length;u.lookupDue.textContent='Identificar o responsável de '+unknown.length+' vencidos (só leitura)';
  const shown=dueVisible(q),label={mine:'Seu',other:'Outro responsável',unassigned:'Sem responsável','':'Responsável não identificado'};
  for(const x of shown){
   const card=el('div',undefined,u.dueList,'sanItem'),l=el('label',undefined,card),cb=el('input',undefined,l);cb.type='checkbox';
   cb.checked=q.picked.has(x.id);cb.disabled=!dueSelectable(x);cb.setAttribute('aria-label','Selecionar vencido '+x.id);
   cb.onchange=()=>{if(cb.checked)q.picked.add(x.id);else q.picked.delete(x.id);rbRefresh();};
   l.append(document.createTextNode(' '+x.name+' #'+x.id));
-  el('p',(x.late!=null?'Vencido há '+x.late+(x.late===1?' dia':' dias'):'Vencido')+(x.day?' ('+dm(x.day)+')':'')+' · '+(x.blocked?'pendência de execução':label[x.owner]||label[''])+(x.src==='kanban'?' (pelo card)':x.src==='tag'?' (pela tag Caio)':'')+(x.cad?' · em cadência: reagendar aqui tira o card do ritmo':''),card,x.blocked||x.cad||x.owner&&x.owner!=='mine'?'warn':'muted');
+  el('p',(x.late!=null?'Vencido há '+x.late+(x.late===1?' dia':' dias'):'Vencido')+(x.day?' ('+dm(x.day)+')':'')+' · '+(x.blocked?'pendência de execução':label[x.owner]||label[''])+(x.src==='kanban'?' (pelo card)':x.src==='tag'?' (pela tag Caio)':x.src==='crm'?' (conferido no CRM)':'')+(x.cad?' · em cadência: reagendar aqui tira o card do ritmo':''),card,x.blocked||x.cad||x.owner&&x.owner!=='mine'?'warn':'muted');
  }
  if(!shown.length)el('p','Nenhum vencido neste filtro.',u.dueList,'muted');
 }
@@ -3735,22 +3737,34 @@ async function rbLoadJSON(r,p,confirmation=false){
  if(!o||id(o.id??o.opportunity_id)!==r.id||[o.id,o.opportunity_id,j.data.opportunity_id].some(v=>v!=null&&String(v)!==r.id)||id(o.pipeline_id)!==p||id(b.current_staff_id)!==ME_ID)throw Error('Confirme o usuário, o card e o funil no CRM.');
  return b;
 }
-async function lookupOverdue(){
- ensureBoardIdle();scan();sanGuard();
- const p=pid,live=liveMarkMap(),list=rows.filter(r=>r.state==='overdue'&&live.has(r.id)&&!dueOwner(p,r.id,live.get(r.id)).owner);
- if(driveBusy||renewJob)throw Error('Aguarde a leitura atual.');
- if(!list.length){myOverdue();say('Todos os vencidos carregados já têm responsável identificado.');return;}
- await sanSession(list,async()=>{
-  for(const r of list){
-   assertScan();if(p!==activePipeline())throw Error('O funil mudou.');
-   const b=await rbLoadJSON(r,p),o=b.opportunity;
-   rememberCard({key:p+':'+r.id,owner:id(o.owner_id)===ME_ID?'Meu':'Outro',next:driveDate(b.next_activity?.due_at)},driveTime());
-   rbUI.dueInfo.textContent='Conferindo responsáveis · '+(++lastScan.read)+' de '+list.length;
-   updateProgress();
-  }
- });
- myOverdue();
+// 0.10.2.0: o Kanban não diz quem é o responsável, só a tag. Esta consulta em bloco (a mesma que o CRM faz para atualizar o quadro, não grava)
+// devolve os cards que você pode ver com o responsável de cada um. Card de outra pessoa não vem na resposta.
+const DUE_OWNER_MS=600000,dueServer=new Map();
+let dueAsking=false,dueAskError='';
+const dueServerOwner=(p,k)=>{const s=dueServer.get(p+':'+k);return s&&Date.now()-s.at<DUE_OWNER_MS?s.owner:'';};
+function dueToAsk(p){
+ const live=liveMarkMap();
+ return rows.filter(r=>r.state==='overdue'&&live.has(r.id)&&!dueServerOwner(p,r.id)&&!['leitura','kanban'].includes(dueOwner(p,r.id,live.get(r.id)).src)).map(r=>r.id);
 }
+async function dueAsk(p){
+ if(dueAsking||rbRunning||scanning||busy||pid!==p||activePipeline()!==p||rbSessionLost())return;
+ const ids=dueToAsk(p);if(!ids.length)return;
+ dueAsking=true;dueAskError='';dueRender();rbRefresh();
+ try{
+  for(let n=0;n<ids.length;n+=100){
+   const part=ids.slice(n,n+100),c=window.csrfData;if(!c?.token_name||!c.hash)throw Error('Token do CRM não encontrado. Recarregue a página.');
+   const body=new URLSearchParams({pipeline_id:p});for(const k of part)body.append('opportunity_ids[]',k);body.set(c.token_name,c.hash);
+   const j=await readFinancialJSON('/admin/crm_kanban360/kanban/cards-status',{method:'POST',body,cache:'no-store',timeoutMs:25000},'due');
+   const at=Date.now();for(const [k,owner] of dueOwnersFrom(part,j.data?.changed,ME_ID))dueServer.set(p+':'+k,{owner,at});
+  }
+  // Sobrou card sem resposta: não insiste sozinho; o botão tenta de novo.
+  if(activePipeline()===p&&pid===p&&dueToAsk(p).length)dueAskError='O CRM não informou o responsável de alguns cards.';
+ }catch(e){dueAskError=e.message;}
+ finally{dueAsking=false;}
+ if(!rbRunning&&!scanning&&pid===p&&activePipeline()===p){try{dueLoad();applyDueFocus();}catch{}}
+ dueRender();rbRefresh();
+}
+async function lookupOverdue(){ensureBoardIdle();scan();sanGuard();dueAskError='';dueLoad();await dueAsk(pid);}
 async function rbReadServer(r,p){
  const b=await rbLoadJSON(r,p),o=b.opportunity,a=b.next_activity;
  if(id(o.owner_id)!==ME_ID||o.won_at||o.lost_at||!['open','aberto'].includes(fold(o.status)))throw Error('Card fora da sua carteira aberta.');
@@ -3835,6 +3849,17 @@ function rbReply(status,j){
  if([401,403,419].includes(status))return 'reload';
  if(status<200||status>299||!j||typeof j!=='object')return 'lost';
  return j.success===true?'ok':j.success===false?'refused':'lost';
+}
+// Responsáveis a partir da consulta em bloco. Quem não veio não é seu, mas só quando a resposta trouxe algum card; resposta vazia não prova nada.
+function dueOwnersFrom(ids,changed,me){
+ if(!Array.isArray(changed))throw Error('O CRM não informou os responsáveis.');
+ const got=new Map(changed.map(e=>[String(e?.id??e?.card?.id??''),e?.card])),out=new Map();
+ for(const k of ids){
+  if(!got.has(k)){if(ids.some(v=>got.has(v)))out.set(k,'other');continue;}
+  const o=got.get(k)?.owner_id;if(o==null||!/^\d+$/.test(String(o)))continue;
+  out.set(k,String(o)===String(me)?'mine':String(o)==='0'?'unassigned':'other');
+ }
+ return out;
 }
 // Fila guardada no navegador: só números de card, datas e contagens.
 function rbJobValid(j){
@@ -4090,19 +4115,22 @@ function rbRefresh(){
  u.srcDue.classList.toggle('primary',u.source!=='marks');u.srcMarks.classList.toggle('primary',u.source==='marks');
  u.count.textContent=!DEFAULTS[p]?'Abra o Kanban de um funil':n?n+(n===1?' card':' cards')+' para reagendar':u.source==='marks'?'Nenhum card marcado no Kanban':q?.items.some(x=>dueSelectable(x)&&dueAuto(x))?'Nenhum card marcado em Escolher cards':'Nenhum atrasado seu fora da cadência';
  u.info.textContent=v.error||(v.days.length?'Previsão: '+v.days.slice(0,8).map(([d,c])=>rbDay(d)+' · '+c).join('  |  ')+(v.days.length>8?'  |  … até '+rbDay(v.days[v.days.length-1][0]):''):n?v.bad[0]?.reason||'':'');
+ if(dueAsking&&u.source!=='marks')u.info.textContent='Conferindo no CRM quais atrasados são seus…';
+ else if(dueAskError&&u.source!=='marks'&&!v.error)u.info.textContent=(u.info.textContent?u.info.textContent+' · ':'')+'Não consegui conferir todos os responsáveis: '+dueAskError;
  u.info.className=v.error||n&&!v.days.length?'warn':'muted';
  let more=0;try{more=paginationButtons(paginationBoard()).length;}catch{}
  u.more.hidden=!more||u.source==='marks';
- u.exec.disabled=scanning||busy||!n||!v.days.length||!!v.error;u.exec.textContent=n?'Reagendar '+(n===1?'1 card':n+' cards'):'Reagendar';
+ u.exec.disabled=scanning||busy||dueAsking&&u.source!=='marks'||!n||!v.days.length||!!v.error;u.exec.textContent=n?'Reagendar '+(n===1?'1 card':n+' cards'):'Reagendar';
  u.timeRow.hidden=u.timeMode.value==='keep';u.mineOnly.disabled=!u.existing.checked||!+u.cap.value;
  u.pickBox.hidden=u.source==='marks';
 }
 const rbPageAt=Date.now();
 function rbRender(){
  if(!rbUI)return;const p=activePipeline();
- // Abrir a tela já conta os vencidos do Kanban carregado; não consulta o CRM.
+ // Abrir a tela conta os vencidos do Kanban carregado e confere no CRM, em bloco, quais são seus (com ou sem a tag).
  if(!rbRunning&&!scanning&&DEFAULTS[p]&&rbUI.source!=='marks'&&(pid!==p||overdueQueue?.p!==p||overdueQueue.today!==followDate(0)))try{if(pid!==p||!rows.length)scan();dueLoad();}catch{}
  dueRender();rbRenderResults();rbRefresh();
+ if(!dueAskError&&!body.hidden&&rbUI.source!=='marks'&&overdueQueue?.p===p&&!(rbJob&&rbLeft()))dueAsk(p);
 }
 function rbRenderResults(){
  if(!rbUI)return;const u=rbUI;u.result.replaceChildren();const log=sanLog;

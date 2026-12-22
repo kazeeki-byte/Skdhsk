@@ -321,7 +321,7 @@ test('Prova 3.7 · próxima ação precisa ser outra pendente anterior',()=>{
 }
 // ---------- Lote em um botão (0.9.7.0) ----------
 {
-const {rbFaultKind,rbReply,rbJobValid}=pure('rbRules',['rbFaultKind','rbReply','rbJobValid']);
+const {rbFaultKind,rbReply,rbJobValid,dueOwnersFrom}=pure('rbRules',['rbFaultKind','rbReply','rbJobValid','dueOwnersFrom']);
 const {rbServerState}=pure('activityProof',['rbServerState']);
 test('Lote 1 · falha de sessão recarrega, demora espera, dado do card pula',()=>{
  for(const status of [401,403,419])assert.equal(rbFaultKind('x',{status}),'reload');
@@ -334,6 +334,11 @@ test('Lote 2 · resposta do envio direto: só success true com 2xx vale',()=>{
  assert.equal(rbReply(200,{success:true}),'ok');assert.equal(rbReply(200,{success:false}),'refused');
  for(const s of [401,403,419])assert.equal(rbReply(s,{success:true}),'reload');
  for(const [s,j] of [[200,null],[200,{}],[500,{success:false}],[429,null],[0,null]])assert.equal(rbReply(s,j),'lost');
+});
+test('Lote 5 · responsável pela consulta em bloco: seu, de outro, não informado e resposta vazia',()=>{
+ const r=dueOwnersFrom(['1','2','3','4'],[{id:1,card:{owner_id:'137'}},{id:2,card:{owner_id:9}},{id:3,card:{}}],'137');
+ assert.deepEqual([...r],[['1','mine'],['2','other'],['4','other']]);
+ assert.equal(dueOwnersFrom(['1'],[],'137').size,0);assert.throws(()=>dueOwnersFrom(['1'],null,'137'));
 });
 test('Lote 3 · prazo no servidor: novo, antigo ou desconhecido',()=>{
  const b=due=>({opportunity:{id:9},next_activity:{id:5,owner_id:137,due_at:due+':00'}}),o={opp:'9',key:'5',old:'2026-12-01 09:00',desired:'2026-12-22 09:00',owner:'137'};

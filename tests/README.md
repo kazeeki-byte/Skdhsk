@@ -1,3 +1,7 @@
+# SPHubs 0.10.2.0 · Meus atrasados sem depender da tag
+
+Ao abrir o lote, os atrasados carregados no Kanban têm o responsável conferido no CRM em bloco (`POST kanban/cards-status`, até 100 por vez, só leitura). Entram os que são seus, com ou sem a tag Caio; os de outras pessoas ficam fora, mesmo com a tag. Se a consulta falhar, vale a tag e o motivo aparece na tela. Antes de gravar, cada card continua conferido no servidor.
+
 # SPHubs 0.10.1.0 · Monitor de pagamentos
 
 No topo do Meu dia, só leitura no CRM:
