@@ -1,6 +1,14 @@
-# SPHubs 0.10.0.0 · Janela nova, aba Cadência
+# SPHubs 0.10.0.1 · Janela nova, aba Cadência
 
 `node tests/janela.cjs` (~2 min, CRM fictício; `FILTRO=texto` roda um cenário, `PRINTS=pasta` salva telas): leitura da carteira, Não respondeu, desfazer, datas, tentativas clicáveis, vários marcados, proposta, resposta perdida, sessão expirada e compromisso alterado por fora.
+# SPHubs 0.9.8.0 · Lote com envio direto
+
+A tela do lote é a mesma da 0.9.7.0. Muda a gravação: em vez de abrir cada card, o lote envia o mesmo pedido do botão Reagendar do CRM (`POST opportunity_center/postpone_activity/ID` com `activity_id`, `next_date`, `next_time`, `notes`) e relê o card no servidor.
+
+- Antes de enviar: card seu, aberto, uma única pendência, prazo igual ao do Kanban e dia com vaga.
+- Resposta perdida ou servidor sem o novo prazo: o card fica a conferir e não é reenviado; dois seguidos pausam o lote.
+- Recusa do CRM (`success: false`) com o prazo antigo no servidor: card pulado, com o motivo.
+- Teste real em 22/12/2026, 3 cards: 3,2 a 5,9 s por card, com as conferências.
 
 # SPHubs 0.9.7.0 · Reagendar em lote com um botão
 

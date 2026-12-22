@@ -321,7 +321,7 @@ test('Prova 3.7 · próxima ação precisa ser outra pendente anterior',()=>{
 }
 // ---------- Lote em um botão (0.9.7.0) ----------
 {
-const {rbFaultKind,rbRefusedStatus,rbJobValid}=pure('rbRules',['rbFaultKind','rbRefusedStatus','rbJobValid']);
+const {rbFaultKind,rbReply,rbJobValid}=pure('rbRules',['rbFaultKind','rbReply','rbJobValid']);
 const {rbServerState}=pure('activityProof',['rbServerState']);
 test('Lote 1 · falha de sessão recarrega, demora espera, dado do card pula',()=>{
  for(const status of [401,403,419])assert.equal(rbFaultKind('x',{status}),'reload');
@@ -330,9 +330,10 @@ test('Lote 1 · falha de sessão recarrega, demora espera, dado do card pula',()
  assert.equal(rbFaultKind('O CRM demorou para responder. Atualize a leitura manualmente.',{transient:true}),'wait');
  assert.equal(rbFaultKind('Card fora da sua carteira aberta.'),'card');
 });
-test('Lote 2 · recusa só com um POST e resposta 401/403/419',()=>{
- const t=s=>({events:[{event:'net:send:postpone_activity',requestId:1},...s.map(status=>({event:'net:done:postpone_activity',requestId:1,status}))]});
- assert.equal(rbRefusedStatus(t([419,419])),419);assert.equal(rbRefusedStatus(t([500])),0);assert.equal(rbRefusedStatus(t([])),0);assert.equal(rbRefusedStatus(null),0);
+test('Lote 2 · resposta do envio direto: só success true com 2xx vale',()=>{
+ assert.equal(rbReply(200,{success:true}),'ok');assert.equal(rbReply(200,{success:false}),'refused');
+ for(const s of [401,403,419])assert.equal(rbReply(s,{success:true}),'reload');
+ for(const [s,j] of [[200,null],[200,{}],[500,{success:false}],[429,null],[0,null]])assert.equal(rbReply(s,j),'lost');
 });
 test('Lote 3 · prazo no servidor: novo, antigo ou desconhecido',()=>{
  const b=due=>({opportunity:{id:9},next_activity:{id:5,owner_id:137,due_at:due+':00'}}),o={opp:'9',key:'5',old:'2026-12-01 09:00',desired:'2026-12-22 09:00',owner:'137'};
