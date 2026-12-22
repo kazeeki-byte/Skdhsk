@@ -13,8 +13,9 @@ function sanFromBlock(c,p,k){
 }
 // O formulário inteiro, como o botão Salvar alterações envia: só o responsável muda.
 function sanOwnerFields(pairs,owner,lock){
- if(pairs.filter(([n])=>n==='owner_id').length!==1)throw Error('Formulário de responsável indisponível.');
- return [...pairs.map(([n,v])=>[n,n==='owner_id'?owner:String(v).replace(/\r?\n/g,'\r\n')]),['lock_version',String(lock)]];
+ // Responsável inativo vem como opção desabilitada e fica fora dos campos: o novo entra no lugar.
+ if(!pairs.length||pairs.filter(([n])=>n==='owner_id').length>1)throw Error('Formulário de responsável indisponível.');
+ return [...pairs.filter(([n])=>n!=='owner_id').map(([n,v])=>[n,String(v).replace(/\r?\n/g,'\r\n')]),['owner_id',owner],['lock_version',String(lock)]];
 }
 // Campos do card que a troca de responsável não pode mudar. Devolve o nome do primeiro que mudou.
 function sanFieldChanged(a,b,keep){
@@ -30,12 +31,13 @@ async function sanReadServer(k,p){
  if(o.won_at||o.lost_at||!['open','aberto'].includes(fold(o.status)))throw Error('Card fechado.');
  const doc=new DOMParser().parseFromString(String(j.data.html||''),'text/html'),form=one('#crm360-occ-edit-form',doc),os=sanSelect(doc,'#crm360-occ-edit-form select[name="owner_id"]'),ts=sanSelect(doc,'#crm360-occ-tag-select'),ss=sanSelect(doc,'select.crm360-occ-stage-select');
  const owner=id(o.owner_id),stage=id(o.stage_id),stageName=norm(ss.selectedOptions[0]?.textContent),tags=[...ts.selectedOptions].map(t=>t.value).sort(),lock=Number(o.lock_version);
- if(!SAN_OWNERS[owner])throw Error('O responsável atual não é Caio, Paulo nem Thiago. O Saneamento não altera este card.');
- if(os.value!==owner||!sanOption(os,owner,SAN_OWNERS[owner]))throw Error('Responsável não confirmado entre os dados e o formulário.');
+ // De outro dono: o nome vem do próprio CRM e o card só entra com a confirmação separada (sanOutside).
+ const outside=!SAN_OWNERS[owner],ownerName=outside?norm(os.selectedOptions[0]?.textContent):SAN_OWNERS[owner];
+ if(!owner||owner==='0'||os.value!==owner||!ownerName||!outside&&!sanOption(os,owner,ownerName))throw Error('Responsável não confirmado entre os dados e o formulário.');
  if(!stage||ss.value!==stage||!stageName||p==='1'&&fold(stageName)!==fold(SAN_STAGES[stage]))throw Error('Etapa não confirmada entre os dados e a lista.');
  if(!ts.multiple||new Set(tags).size!==tags.length||savedTagsMatch(b,tags)!==true)throw Error('Tags atuais ambíguas.');
  if(!Number.isFinite(lock))throw Error('Versão do card não informada pelo CRM.');
- return {view:{owner,stage,stageName,tags,pendingEvidence:[],...sanDue(b.next_activity)},opp:o,lock,form,os,ts,ss,can:b.permissions||{}};
+ return {view:{owner,ownerName,stage,stageName,tags,pendingEvidence:[],...sanDue(b.next_activity)},opp:o,lock,form,os,ts,ss,can:b.permissions||{}};
 }
 async function sanReadRetry(k,p,waits=[0,3000,6000]){
  let last;
@@ -148,6 +150,8 @@ async function sanCalm(){
   say(scanContext+(pauseScan?' · PAUSADO por você. Use Pausar / Retomar para continuar.':' · CRM instável, continuo em '+traffic.snapshot().waitSeconds+' s'));await wait(250);
  }
 }
+// Aprovados da prévia. Card de outro dono só conta com a confirmação própria marcada.
+function sanApproved(){return (sanPlan?.items||[]).filter(x=>x.ok&&x.include&&(!x.outside||sanOutside.checked));}
 async function sanPrepare(){
  const started=Date.now(),keys=checkedBoardSelection();sanGuard();const opt=sanOptions();
  if(!Object.values(opt).some(Boolean))throw Error('Escolha ao menos uma alteração.');
@@ -165,7 +169,7 @@ async function sanPrepare(){
      let before=sanFromBlock(got.get(k),p,k);
      if(!before||!SAN_OWNERS[before.owner]||p==='1'&&fold(before.stageName)!==fold(SAN_STAGES[before.stage]))before=(await sanReadRetry(k,p)).view;
      const steps=sanBuild(before,opt);
-     result={id:k,name,before,steps,ok:!!steps.length,include:!!steps.length,reason:steps.length?'':'Já está conforme a configuração.'};
+     result={id:k,name,before,steps,outside:!SAN_OWNERS[before.owner],ok:!!steps.length,include:!!steps.length,reason:steps.length?'':'Já está conforme a configuração.'};
     }catch(e){if(e.rbPause)throw e;result={id:k,name,ok:false,reason:e.message};}
     items.push(result);lastScan.read=items.length;updateProgress();
    }
@@ -179,7 +183,7 @@ async function sanPrepare(){
 async function sanExecute(){
  if(!sanCurrent()||!sanConsent.checked)throw Error('Revise e autorize a prévia atual.');
  const issue=compatibilityProblem();if(issue)throw Error(issue);
- const batch=sanPlan.items.filter(x=>x.ok&&x.include),plan=sanPlan,p=pid;if(!batch.length)throw Error('Nenhum card aprovado.');
+ const batch=sanApproved(),plan=sanPlan,p=pid;if(!batch.length)throw Error('Nenhum card aprovado.');
  let text='';
  await sanSession(batch,async()=>{
   if(sanPlan!==plan||!sanCurrent())throw Error('Prévia mudou.');

@@ -443,8 +443,9 @@ test('Saneamento 1 · card do bloco só vale completo, aberto e do funil',()=>{
  assert.equal(sanFromBlock(undefined,'2','7'),null);
 });
 test('Saneamento 2 · troca de responsável envia o formulário inteiro e só muda o responsável',()=>{
- assert.deepEqual(sanOwnerFields([['title','A'],['amount','1.200,00'],['owner_id','24'],['description','a\nb']],'137',4),[['title','A'],['amount','1.200,00'],['owner_id','137'],['description','a\r\nb'],['lock_version','4']]);
- assert.throws(()=>sanOwnerFields([['title','A']],'137',4));
+ assert.deepEqual(sanOwnerFields([['title','A'],['amount','1.200,00'],['owner_id','24'],['description','a\nb']],'137',4),[['title','A'],['amount','1.200,00'],['description','a\r\nb'],['owner_id','137'],['lock_version','4']]);
+ assert.deepEqual(sanOwnerFields([['title','A']],'137',4),[['title','A'],['owner_id','137'],['lock_version','4']]); // dono inativo: opção desabilitada
+ assert.throws(()=>sanOwnerFields([],'137',4));assert.throws(()=>sanOwnerFields([['owner_id','1'],['owner_id','2']],'137',4));
 });
 test('Saneamento 3 · percebe campo que mudou junto',()=>{
  const a={title:'A',amount:'1200.00',description:'a\nb',source:null};

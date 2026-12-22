@@ -1188,8 +1188,9 @@ function sanFromBlock(c,p,k){
 }
 // O formulário inteiro, como o botão Salvar alterações envia: só o responsável muda.
 function sanOwnerFields(pairs,owner,lock){
- if(pairs.filter(([n])=>n==='owner_id').length!==1)throw Error('Formulário de responsável indisponível.');
- return [...pairs.map(([n,v])=>[n,n==='owner_id'?owner:String(v).replace(/\r?\n/g,'\r\n')]),['lock_version',String(lock)]];
+ // Responsável inativo vem como opção desabilitada e fica fora dos campos: o novo entra no lugar.
+ if(!pairs.length||pairs.filter(([n])=>n==='owner_id').length>1)throw Error('Formulário de responsável indisponível.');
+ return [...pairs.filter(([n])=>n!=='owner_id').map(([n,v])=>[n,String(v).replace(/\r?\n/g,'\r\n')]),['owner_id',owner],['lock_version',String(lock)]];
 }
 // Campos do card que a troca de responsável não pode mudar. Devolve o nome do primeiro que mudou.
 function sanFieldChanged(a,b,keep){
@@ -1205,12 +1206,13 @@ async function sanReadServer(k,p){
  if(o.won_at||o.lost_at||!['open','aberto'].includes(fold(o.status)))throw Error('Card fechado.');
  const doc=new DOMParser().parseFromString(String(j.data.html||''),'text/html'),form=one('#crm360-occ-edit-form',doc),os=sanSelect(doc,'#crm360-occ-edit-form select[name="owner_id"]'),ts=sanSelect(doc,'#crm360-occ-tag-select'),ss=sanSelect(doc,'select.crm360-occ-stage-select');
  const owner=id(o.owner_id),stage=id(o.stage_id),stageName=norm(ss.selectedOptions[0]?.textContent),tags=[...ts.selectedOptions].map(t=>t.value).sort(),lock=Number(o.lock_version);
- if(!SAN_OWNERS[owner])throw Error('O responsável atual não é Caio, Paulo nem Thiago. O Saneamento não altera este card.');
- if(os.value!==owner||!sanOption(os,owner,SAN_OWNERS[owner]))throw Error('Responsável não confirmado entre os dados e o formulário.');
+ // De outro dono: o nome vem do próprio CRM e o card só entra com a confirmação separada (sanOutside).
+ const outside=!SAN_OWNERS[owner],ownerName=outside?norm(os.selectedOptions[0]?.textContent):SAN_OWNERS[owner];
+ if(!owner||owner==='0'||os.value!==owner||!ownerName||!outside&&!sanOption(os,owner,ownerName))throw Error('Responsável não confirmado entre os dados e o formulário.');
  if(!stage||ss.value!==stage||!stageName||p==='1'&&fold(stageName)!==fold(SAN_STAGES[stage]))throw Error('Etapa não confirmada entre os dados e a lista.');
  if(!ts.multiple||new Set(tags).size!==tags.length||savedTagsMatch(b,tags)!==true)throw Error('Tags atuais ambíguas.');
  if(!Number.isFinite(lock))throw Error('Versão do card não informada pelo CRM.');
- return {view:{owner,stage,stageName,tags,pendingEvidence:[],...sanDue(b.next_activity)},opp:o,lock,form,os,ts,ss,can:b.permissions||{}};
+ return {view:{owner,ownerName,stage,stageName,tags,pendingEvidence:[],...sanDue(b.next_activity)},opp:o,lock,form,os,ts,ss,can:b.permissions||{}};
 }
 async function sanReadRetry(k,p,waits=[0,3000,6000]){
  let last;
@@ -1323,6 +1325,8 @@ async function sanCalm(){
   say(scanContext+(pauseScan?' · PAUSADO por você. Use Pausar / Retomar para continuar.':' · CRM instável, continuo em '+traffic.snapshot().waitSeconds+' s'));await wait(250);
  }
 }
+// Aprovados da prévia. Card de outro dono só conta com a confirmação própria marcada.
+function sanApproved(){return (sanPlan?.items||[]).filter(x=>x.ok&&x.include&&(!x.outside||sanOutside.checked));}
 async function sanPrepare(){
  const started=Date.now(),keys=checkedBoardSelection();sanGuard();const opt=sanOptions();
  if(!Object.values(opt).some(Boolean))throw Error('Escolha ao menos uma alteração.');
@@ -1340,7 +1344,7 @@ async function sanPrepare(){
      let before=sanFromBlock(got.get(k),p,k);
      if(!before||!SAN_OWNERS[before.owner]||p==='1'&&fold(before.stageName)!==fold(SAN_STAGES[before.stage]))before=(await sanReadRetry(k,p)).view;
      const steps=sanBuild(before,opt);
-     result={id:k,name,before,steps,ok:!!steps.length,include:!!steps.length,reason:steps.length?'':'Já está conforme a configuração.'};
+     result={id:k,name,before,steps,outside:!SAN_OWNERS[before.owner],ok:!!steps.length,include:!!steps.length,reason:steps.length?'':'Já está conforme a configuração.'};
     }catch(e){if(e.rbPause)throw e;result={id:k,name,ok:false,reason:e.message};}
     items.push(result);lastScan.read=items.length;updateProgress();
    }
@@ -1354,7 +1358,7 @@ async function sanPrepare(){
 async function sanExecute(){
  if(!sanCurrent()||!sanConsent.checked)throw Error('Revise e autorize a prévia atual.');
  const issue=compatibilityProblem();if(issue)throw Error(issue);
- const batch=sanPlan.items.filter(x=>x.ok&&x.include),plan=sanPlan,p=pid;if(!batch.length)throw Error('Nenhum card aprovado.');
+ const batch=sanApproved(),plan=sanPlan,p=pid;if(!batch.length)throw Error('Nenhum card aprovado.');
  let text='';
  await sanSession(batch,async()=>{
   if(sanPlan!==plan||!sanCurrent())throw Error('Prévia mudou.');
@@ -2308,6 +2312,8 @@ el('p','Sincroniza Caio/PAULO/Thiago sem remover tags comerciais. Transferir par
 const sanWarn=el('p','Todos os marcados de uma vez · Comercial e RNV. Grava sem abrir os cards e continua se você for para outra aba. Cada card é relido antes de gravar e conferido depois.',sanConfig,'warn');
 const sanPreview=btn(sanConfig,'Conferir marcados (sem gravar)',sanPrepare);sanPreview.classList.add('primary');
 const sanReview=el('div',undefined,sanView,'section');el('h4','2 · Revise o antes e o depois',sanReview);const sanInfo=el('p','Nenhuma conferência realizada.',sanReview,'muted');const sanList=el('div',undefined,sanReview,'sanList');
+// 0.10.4.0: cards de donos fora de Caio, Paulo e Thiago só entram com esta confirmação, separada da autorização geral.
+const sanOutsideLabel=el('label',undefined,sanReview);sanOutsideLabel.hidden=true;const sanOutside=el('input',undefined,sanOutsideLabel);sanOutside.type='checkbox';const sanOutsideText=el('strong','',sanOutsideLabel);sanOutside.onchange=()=>{sanConsent.checked=false;sanRefresh();};
 const sanConsentLabel=el('label',undefined,sanReview);const sanConsent=el('input',undefined,sanConsentLabel);sanConsent.type='checkbox';sanConsentLabel.append(document.createTextNode(' Autorizo as alterações exibidas nos cards liberados.'));
 const sanExec=btn(sanReview,'Executar saneamento aprovado',sanExecute);sanExec.classList.add('primary');sanConsent.onchange=()=>sanRefresh();
 const sanReport=el('div',undefined,sanView,'section');el('h4','3 · Último resultado',sanReport);const sanResult=el('div',undefined,sanReport,'sanList');
@@ -2332,10 +2338,11 @@ function sanPersist(){
  if(sanLog.finishedAt&&!sanLog.items.some(i=>i.reviewedAt))rememberRun(sanLog,'san');
 }
 function sanUncertain(){const x=currentSanLog();return Array.isArray(x.items)&&x.items.some(sanHeld);}
-function sanInvalidate(){sanPlan=null;sanConfig.open=true;sanConsent.checked=false;sanRender();}
+function sanInvalidate(){sanPlan=null;sanOutside.checked=false;sanConfig.open=true;sanConsent.checked=false;sanRender();}
 function sanCurrent(){const live=sanPlan?liveMarkMap():new Map();return !!sanPlan&&sanPlan.pipeline===activePipeline()&&boardPid===sanPlan.pipeline&&JSON.stringify(sanPlan.options)===JSON.stringify(sanOptions())&&sanPlan.ids.length===boardSelection.size&&sanPlan.ids.every(k=>boardSelection.has(k)&&live.has(k));}
-function sanRefresh(){sanStageOptions();const n=boardPid===activePipeline()?boardSelection.size:0;sanCount.textContent=`${n} marcados no Kanban`;sanPreview.disabled=scanning||!n||!DEFAULTS[activePipeline()];const current=sanCurrent();if(!current)sanConsent.checked=false;const eligible=current?sanPlan.items.filter(x=>x.ok&&x.include).length:0;sanConsent.disabled=scanning||!eligible;sanExec.disabled=scanning||!eligible||!sanConsent.checked;sanExec.textContent=eligible?`Executar ${eligible} cards aprovados`:'Executar saneamento aprovado';sanInfo.textContent=!sanPlan?'Nenhuma conferência realizada.':!current?'Seleção ou configuração mudou. Faça nova conferência.':`${sanPlan.items.filter(x=>x.ok).length} liberados · ${sanPlan.items.filter(x=>!x.ok).length} sem alteração ou bloqueados · ${eligible} aprovados`;sanAck.hidden=!sanUncertain();sanPending.hidden=!sanLog?.items?.some(i=>i.status==='pending'&&i.completed===0);sanPending.disabled=scanning||busy;sanRetry.hidden=!sanLog?.items?.some(i=>i.status==='manual_review'&&i.completed<i.total);sanRetry.disabled=scanning||busy;rbRefresh();}
-function sanRender(){sanList.replaceChildren();for(const x of sanPlan?.items||[]){const card=el('div',undefined,sanList,'sanItem');const l=el('label',undefined,card);if(x.ok){const cb=el('input',undefined,l);cb.type='checkbox';cb.checked=x.include;cb.onchange=()=>{x.include=cb.checked;sanConsent.checked=false;sanRefresh();};}l.append(document.createTextNode(' '+x.name+' #'+x.id));if(!x.ok){el('p',x.reason,card,'warn');continue;}for(const step of x.steps){el('p',step.kind==='owner'?`Responsável: ${SAN_OWNERS[step.before.owner]||step.before.owner} → ${SAN_OWNERS[step.after.owner]}`:step.kind==='stage'?`Etapa: ${step.before.stageName} → ${step.after.stageName}`:`Tags: ${step.before.tags.map(k=>sanTagCatalog[k]||k).join(', ')||'nenhuma'} → ${step.after.tags.map(k=>sanTagCatalog[k]||k).join(', ')||'nenhuma'}`,card,'good');}el('p',x.before.slot?'Compromisso atual: '+x.before.slot:x.before.pendingEvidence?.length?'Cabeçalho sem horário · histórico pendente: '+x.before.pendingEvidence.map(a=>a.slot).join(', '):'Sem horário de compromisso identificado · conferir após transferência.',card,'muted');if(x.before.owner!==ME_ID&&x.before.state==='overdue'&&!x.before.slot&&x.steps.some(st=>st.kind==='owner'&&st.after.owner===ME_ID))el('p','Se o horário vencido antes oculto aparecer após assumir, a agenda poderá ficar a conferir sem bloquear as tags. Nenhuma atividade será concluída.',card,'warn');}sanRenderResults();sanRefresh();}
+function sanRefresh(){sanStageOptions();const n=boardPid===activePipeline()?boardSelection.size:0;sanCount.textContent=`${n} marcados no Kanban`;sanPreview.disabled=scanning||!n||!DEFAULTS[activePipeline()];const current=sanCurrent();if(!current)sanConsent.checked=sanOutside.checked=false;const others=current?sanPlan.items.filter(x=>x.ok&&x.include&&x.outside):[];sanOutsideLabel.hidden=!others.length;sanOutside.disabled=scanning;sanOutsideText.textContent=others.length?` Confirmo alterar ${others.length} card${others.length>1?'s':''} de outros donos: ${sanOutsideNames(others)}. Sem esta confirmação, ${others.length>1?'eles ficam':'ele fica'} fora.`:'';const eligible=current?sanApproved().length:0;sanConsent.disabled=scanning||!eligible;sanExec.disabled=scanning||!eligible||!sanConsent.checked;sanExec.textContent=eligible?`Executar ${eligible} cards aprovados`:'Executar saneamento aprovado';sanInfo.textContent=!sanPlan?'Nenhuma conferência realizada.':!current?'Seleção ou configuração mudou. Faça nova conferência.':`${sanPlan.items.filter(x=>x.ok).length} liberados · ${sanPlan.items.filter(x=>!x.ok).length} sem alteração ou bloqueados · ${eligible} aprovados`;sanAck.hidden=!sanUncertain();sanPending.hidden=!sanLog?.items?.some(i=>i.status==='pending'&&i.completed===0);sanPending.disabled=scanning||busy;sanRetry.hidden=!sanLog?.items?.some(i=>i.status==='manual_review'&&i.completed<i.total);sanRetry.disabled=scanning||busy;rbRefresh();}
+function sanOutsideNames(list){const by={};for(const x of list)by[x.before.ownerName]=(by[x.before.ownerName]||0)+1;return Object.entries(by).map(([n,c])=>n+' ('+c+')').join(', ');}
+function sanRender(){sanList.replaceChildren();for(const x of sanPlan?.items||[]){const card=el('div',undefined,sanList,'sanItem');const l=el('label',undefined,card);if(x.ok){const cb=el('input',undefined,l);cb.type='checkbox';cb.checked=x.include;cb.onchange=()=>{x.include=cb.checked;sanConsent.checked=false;sanRefresh();};}l.append(document.createTextNode(' '+x.name+' #'+x.id));if(x.ok&&x.outside)el('p','De outro dono: '+x.before.ownerName+'. Precisa da confirmação separada, abaixo da lista.',card,'warn');if(!x.ok){el('p',x.reason,card,'warn');continue;}for(const step of x.steps){el('p',step.kind==='owner'?`Responsável: ${SAN_OWNERS[step.before.owner]||step.before.ownerName||step.before.owner} → ${SAN_OWNERS[step.after.owner]}`:step.kind==='stage'?`Etapa: ${step.before.stageName} → ${step.after.stageName}`:`Tags: ${step.before.tags.map(k=>sanTagCatalog[k]||k).join(', ')||'nenhuma'} → ${step.after.tags.map(k=>sanTagCatalog[k]||k).join(', ')||'nenhuma'}`,card,'good');}el('p',x.before.slot?'Compromisso atual: '+x.before.slot:x.before.pendingEvidence?.length?'Cabeçalho sem horário · histórico pendente: '+x.before.pendingEvidence.map(a=>a.slot).join(', '):'Sem horário de compromisso identificado · conferir após transferência.',card,'muted');if(x.before.owner!==ME_ID&&x.before.state==='overdue'&&!x.before.slot&&x.steps.some(st=>st.kind==='owner'&&st.after.owner===ME_ID))el('p','Se o horário vencido antes oculto aparecer após assumir, a agenda poderá ficar a conferir sem bloquear as tags. Nenhuma atividade será concluída.',card,'warn');}sanRenderResults();sanRefresh();}
 function sanReportName(i,p){return norm(i.name)|| (activePipeline()===p?norm(liveCard({id:i.id})?.textContent):'');}
 function sanOpenReport(i,p){ensureBoardIdle();checkAlert();if(activePipeline()!==p)throw Error('Abra o funil do relatório ('+(p==='1'?'Comercial':'Renovações')+').');const a=liveCard({id:i.id});if(!a)throw Error('Card não carregado ou filtrado. Remova filtros e use Carregar carteira completa.');if(!a.isConnected||drawer()||liveCard({id:i.id})!==a)throw Error('Card mudou; tente novamente.');a.click();say('Aberto para conferência manual: '+(sanReportName(i,p)||'#'+i.id)+'. Nenhuma gravação.');}
 function sanRenderResults(){sanResult.replaceChildren();const log=sanLog;if(!log?.items?.length)return;const counts=log.items.reduce((a,i)=>{a[i.status]=(a[i.status]||0)+1;return a;},{});el('p',`${log.items.length} cards · ${counts.done||0} concluídos · ${(counts.uncertain||0)+(counts.writing||0)+(counts.partial||0)} incertos · ${counts.pending||0} não iniciados · ${log.items.filter(i=>i.agendaReview).length} agendas a conferir`,sanResult,'muted');const labels={done:'Concluído',uncertain:'Conferência necessária',writing:'Gravação incerta',partial:'Parcial',pending:'Não iniciado',skipped:'Ignorado',manual_review:'Conferido manualmente',already_done:'Já estava no prazo (nada enviado)'};for(const i of log.items){const card=el('div',undefined,sanResult,'sanItem');el('strong',(sanReportName(i,log.pipeline)||'Nome não carregado')+' #'+i.id,card);el('p',`${labels[i.status]||i.status} · ${i.completed||0}/${i.total} operações`,card,i.status==='done'?'good':'muted');if(i.error)el('p',i.error,card,'warn');if(i.agendaReview)el('p','Agenda a conferir: '+i.agendaReview.reason+' Horário visível: '+i.agendaReview.after+'.',card,'warn');for(const st of i.steps||[]){if(st.writeConfirmed&&st.verifiedAfter&&!st.agendaOutcome)el('p','Gravação confirmada; agenda antes: '+(st.verifiedBefore?.slot||'não visível')+' → depois: '+(st.verifiedAfter.slot||'não visível')+'. Não repetir a alteração sem revisar.',card,'warn');}if(i.steps?.some(x=>x.visibilityChanged))el('p','Horário passou a ser exibido/ocultado; evidência pendente coincidente no histórico.',card,'muted');btn(card,'Abrir card #'+i.id,()=>sanOpenReport(i,log.pipeline));}}

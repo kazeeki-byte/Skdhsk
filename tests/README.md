@@ -7,9 +7,9 @@ Código em `src/crm/24-saneamento-direto.js`. O Assumir card continua com a roti
 - **Antes de cada gravação o card é relido.** Se mudou depois da prévia, é pulado. Depois, é conferido no servidor, em bloco quando termina com o Caio. Sem prova, vai para Pendências e nada é reenviado.
 - **Para sozinho** se 2 cards seguidos ficarem sem confirmação, se a sessão cair ou se outro campo (valor, título, descrição…) mudar junto com o responsável.
 - **Aba fora da tela**: continua. O botão "Parar saneamento" fica no topo do painel.
-- Cards de responsáveis fora de Caio, Paulo e Thiago continuam bloqueados na prévia.
+- **Cards de outros donos** (fora de Caio, Paulo e Thiago, inclusive inativos) aparecem na prévia com o nome do dono e só entram com uma confirmação separada.
 
-Testes: `node tests/saneamento.cjs` (11 cenários, CRM fictício).
+Testes: `node tests/saneamento.cjs` (13 cenários, CRM fictício).
 
 # SPHubs 0.10.3.0 · Mais rápido
 
