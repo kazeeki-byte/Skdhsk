@@ -526,4 +526,25 @@ test('Conferência · modelos de e-mail lentos não contam como pedido pendente;
  for(const u of ['load/2331','complete_activity/2331','save_interaction/2331']){const x={readyState:1};on.ajaxSend(0,x,{url:base+u});assert.equal(occIdle(),false);on.ajaxComplete(0,x);assert.equal(occIdle(),true);}
 });
 
+// ---------- Textos rápidos: um pedido só (0.10.10.0) ----------
+{
+ const {qtKey,qtTransport}=pure('textosRapidos',['qtKey','qtTransport']),O='https://crm.test',U=O+'/admin/crm_kanban360/opportunity_center/';
+ test('Textos rápidos 1 · só o GET de templates com canal entra; o resto segue direto',()=>{
+  assert.equal(qtKey({url:U+'templates/22?csrf_token_name=a&channel=note'},O),'22:note');assert.equal(qtKey({url:U+'templates/22?channel=note',type:'get'},O),'22:note');
+  for(const o of [{url:U+'templates/22?channel=note',type:'POST'},{url:U+'templates/22'},{url:U+'load/22?channel=note'},{url:'https://outro.test/admin/crm_kanban360/opportunity_center/templates/22?channel=note'}])assert.equal(qtKey(o,O),'');
+ });
+ // Repetidos dividem um pedido, outro canal pede de novo, erro não fica guardado.
+ (async()=>{
+  const xs=[];let clock=0;const t=qtTransport(O,()=>{const x={open(){},setRequestHeader(){},send(){xs.push(x);},getAllResponseHeaders:()=>'',status:0};return x;},()=>clock);
+  const ask=(c='note')=>new Promise(r=>t({url:U+'templates/22?channel='+c,type:'GET'}).send({},(...a)=>r(a)));
+  const end=(x,status,body)=>{x.status=status;x.statusText='';x.responseText=body;x.onload();};
+  const a=[ask(),ask(),ask()];assert.equal(xs.length,1);end(xs[0],200,'{"success":true}');
+  for(const r of await Promise.all(a))assert.deepEqual([r[0],r[2].text],[200,'{"success":true}']);
+  await ask();assert.equal(xs.length,1);
+  const w=ask('whatsapp');assert.equal(xs.length,2);end(xs[1],500,'');assert.equal((await w)[0],500);
+  const w2=ask('whatsapp');assert.equal(xs.length,3);end(xs[2],200,'{"success":false}');await w2;ask('whatsapp');assert.equal(xs.length,4);
+  clock=300001;ask();assert.equal(xs.length,5);console.log('textos rápidos: pedidos conferidos');
+ })().catch(e=>{console.error(e);process.exit(1);});
+}
+
 console.log('unit: '+count+' testes aprovados');

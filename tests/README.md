@@ -1,3 +1,7 @@
+# SPHubs 0.10.10.0 · Um pedido só de Textos rápidos
+
+A 0.10.9.1 parou de travar, mas levava 26 s por card, 21 s só esperando o CRM. A fila é dos "Textos rápidos" (`opportunity_center/templates/ID?channel=note`): o próprio CRM faz 3 ou 4 pedidos iguais a cada abertura ou atualização e responde um por vez. Agora sai um, e os repetidos recebem a mesma resposta por 5 min (por card e canal). Erro não é guardado. As versões anteriores chamavam isso de modelos de e-mail, por engano.
+
 # SPHubs 0.10.9.1 · Conferência espera a fila do CRM
 
 Os cards ainda travavam na 0.10.9.0 (diagnóstico do Caio, 23/12, 15h41: desistência aos 14 s). Medido no CRM real: ao abrir um card saem três pedidos de modelos de e-mail, respondidos um depois do outro (0,9, 13 e 18 s), e o `load` do card espera na mesma fila. A atualização desistia em 12 s; agora espera até o prazo da conferência (60 s no total). Nada é gravado de novo.
