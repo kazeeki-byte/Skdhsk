@@ -50,7 +50,17 @@ async function open(browser,s){
   const q=r.request(),u=new URL(q.url());
   if(u.pathname==='/jq.js')return r.fulfill({contentType:'text/javascript',body:jq});
   if(u.pathname.endsWith('/kanban'))return r.fulfill({contentType:'text/html',body:'<!doctype html><html><head><meta charset="utf-8"><script src="/jq.js"></script></head><body><script>('+kanban+')()</script></body></html>'});
+  // Kanban como dados: uma etapa por página de 2 cards, para passar também pelo stage_cards. no_interaction_days separa quem não teve contato.
+  if(/\/kanban\/(data|stage_cards)$/.test(u.pathname)){
+   (s.kanban=s.kanban||[]).push(u.search);if(s.semKanban)return r.fulfill({status:500,json:{}});
+   const g=k=>u.searchParams.get(k),dias=s.semFiltro?null:g('no_interaction_days'),corte=dias&&new Date(Date.now()-3*3600e3-dias*864e5).toISOString().slice(0,19).replace('T',' ');
+   const l=[...s.cards.values()].filter(c=>c.p===g('pipeline_id')&&(g('owner_id')!=='137'||c.owner==='Caio Nunes Amelotti')&&(!dias||!c.inter.some(i=>i.created_at>corte)));
+   const from=+g('offset')||0,cs=l.slice(from,from+2).map(c=>({id:c.id,title:c.nome,owner_id:'137',status:'open',lead_display_name:'Contato',amount_display:'R$ 450,00',next_due_at:c.acts.filter(a=>a.status==='pending').map(a=>a.due_at).sort()[0]||null}));
+   const more={has_more:from+2<l.length,next_offset:from+2},stage={id:g('pipeline_id')+'1',name:l[0]?.stage||'Etapa'};
+   return r.fulfill({json:{success:true,data:u.pathname.endsWith('data')?{board:{pipeline:{id:g('pipeline_id')},stages:[{stage,count:l.length,cards:cs,...more}]},filters:{applied:{owner_id:137,no_interaction_days:dias?+dias:null}}}:{stage_id:stage.id,cards:cs,...more}}});
+  }
   if(/zpro_attendance/.test(u.pathname)){s.zpro++;return r.fulfill({json:{}});}
+  if(u.pathname.endsWith('/opportunities'))s.lista=(s.lista||0)+1;
   if(u.pathname.endsWith('/opportunities'))return r.fulfill({contentType:'text/html',body:'<table><thead><tr><th>Título</th><th>Funil</th><th>Etapa</th><th>Status</th><th>Responsável</th><th>Valor</th></tr></thead><tbody>'+[...s.cards.values()].map(c=>'<tr><td><a class="crm360-opp-list-title" href="/admin/crm_kanban360/opportunities/detail/'+c.id+'">'+c.nome+'</a><div class="crm360-opp-list-sub">Contato</div></td><td>'+(c.p==='2'?'RNV Renovações':'Comercial')+'</td><td>'+c.stage+'</td><td>Aberta</td><td>'+c.owner+'</td><td>R$ 450,00</td></tr>').join('')+'</tbody></table>'});
   if(u.pathname.endsWith('/kanban/cards-status')){
    const ids=new URLSearchParams(q.postData()).getAll('opportunity_ids[]');s.blocos=(s.blocos||0)+1;if(s.semBloco)return r.fulfill({status:500,json:{}});
@@ -101,13 +111,30 @@ const pend=c=>c.acts.filter(a=>a.status==='pending'),cad=(p,k,f='2')=>p.evaluate
   const x=await cad(p,'202');assert.equal(x.n,3);assert.equal(x.next,util(day(3)));assert.equal(p.dialogos||0,0);assert.equal(await p.locator('iframe').count(),0);
  });
  await test('Atualizar relê só o card que mudou no CRM',base3(),async(p,s)=>{
-  assert.equal(s.lidos.length,4);s.lidos=[];const atualizar=async()=>{await p.j.getByRole('button',{name:'Atualizar'}).click();await p.waitForTimeout(800);await p.j.getByText(/Lido às/).waitFor({timeout:30000});};
+  assert.deepEqual([...s.lidos].sort(),['201','202','203']);s.lidos=[]; // a 204 nunca teve contato: histórico não é aberto
+  const atualizar=async()=>{await p.j.getByRole('button',{name:'Atualizar'}).click();await p.waitForTimeout(800);await p.j.getByText(/Lido às/).waitFor({timeout:30000});};
   await atualizar();assert.deepEqual(s.lidos,[]);
   const c=s.cards.get('203');c.inter.push({kind:'interaction',id:++seq,activity_id:0,opportunity_id:203,created_at:day(0)+' 08:00:00',body:'Retomada 4/6 · '+REN+' · Objetivo.'});
   await atualizar();assert.deepEqual(s.lidos,['203']);assert.equal((await cad(p,'203')).n,4);
   s.lidos=[];pend(s.cards.get('202'))[0].due_at=util(day(9))+' 10:00:00';await atualizar();assert.deepEqual(s.lidos,['202']);assert.equal((await cad(p,'202')).next,util(day(9)));
   s.lidos=[];s.semBloco=true;await atualizar();assert.deepEqual(s.lidos,[]);assert.equal(s.posts.length,0);
  });
+ await test('Card sem contato recente: aparece com a data, sem abrir o histórico, e entra na cadência',crm(card(202,'Padaria','2',2,day(0)),card(204,'Gráfica Azul','1',0,util(day(2))),card(207,'Sem Nada','1',0,'')),async(p,s)=>{
+  assert.deepEqual(s.lidos,['202']);assert.equal(s.lista||0,0);await p.j.getByRole('button',{name:'Fora da cadência (2)'}).click();
+  const d=util(day(2));assert.match(await p.linha('Gráfica Azul').innerText(),new RegExp(d.slice(8,10)+'/'+d.slice(5,7)));assert.match(await p.linha('Sem Nada').innerText(),/sem data/);
+  await p.linha('Gráfica Azul').getByRole('button',{name:'Pôr na cadência'}).click();await p.rodape('Tudo gravado');
+  await p.linha('Sem Nada').getByRole('button',{name:'Pôr na cadência'}).click();await p.rodape(/Sem Nada: gravado/);
+  assert.deepEqual(s.posts.map(x=>[x.r,x.id]),[['postpone_activity','204'],['save_interaction','207']]);assert.equal(pend(s.cards.get('204')).length,1);assert.equal((await cad(p,'204','1')).n,0);
+  // Agora na cadência deste navegador: o histórico passa a ser lido, e o próximo Atualizar não relê sem mudança.
+  const at=async()=>{await p.j.getByRole('button',{name:'Atualizar'}).click();await p.waitForTimeout(800);await p.j.getByText(/Lido às/).waitFor({timeout:30000});};await at();s.lidos=[];await at();assert.deepEqual(s.lidos,[]);
+ });
+ await test('Card sem contato recente com dois compromissos ou data mudada: não grava',crm(card(204,'Gráfica Azul','1',0,util(day(2))),card(208,'Mudou','1',0,util(day(3)))),async(p,s)=>{
+  s.cards.get('204').acts.push({kind:'activity',activity_id:++seq,interaction_id:0,opportunity_id:204,owner_id:137,status:'pending',completed_at:null,due_at:util(day(9))+' 09:00:00',created_at:day(-3)+' 10:00:00'});pend(s.cards.get('208'))[0].due_at=util(day(8))+' 11:00:00';
+  await p.j.getByRole('button',{name:'Fora da cadência (2)'}).click();for(const n of ['Gráfica Azul','Mudou'])await p.linha(n).getByRole('button',{name:'Pôr na cadência'}).click();
+  await p.rodape(/2 gravações com problema/);await p.j.getByText(/2 compromissos abertos/).first().waitFor();await p.j.getByText(/mudou no CRM/).first().waitFor();assert.equal(s.posts.length,0);
+ });
+ await test('CRM ignora a separação dos sem contato: lê todos os históricos',Object.assign(base3(),{semFiltro:true}),async(p,s)=>{assert.deepEqual([...s.lidos].sort(),['201','202','203','204']);await p.j.getByRole('button',{name:'Para hoje (2)'}).waitFor();});
+ await test('Leitura do Kanban fora do ar: usa a lista de oportunidades',Object.assign(base3(),{semKanban:true}),async(p,s)=>{assert.equal(s.lista,1);assert.deepEqual([...s.lidos].sort(),['201','202','203','204']);await p.j.getByRole('button',{name:'Para hoje (2)'}).waitFor();});
  await test('Adiar com resposta perdida: relê e não envia de novo',base3(),async(p,s)=>{
   s.on=()=>'perdida';await p.linha('Padaria').getByLabel(/Próximo contato/).fill(util(day(8)));await p.rodape(/data mudada/);await p.rodape('Tudo gravado');
   assert.equal(s.posts.length,1);assert.equal((await cad(p,'202')).next,util(day(8)));

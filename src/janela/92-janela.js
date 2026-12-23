@@ -43,7 +43,7 @@ function jnJob(r,o,used){
   for(let n=0;n<30&&!time;n++){time=jnFreeTime(date,used,how==='adiar'?old.due.slice(11):'');if(!time)date=jnUtil(rbAddDays(date,1));}
   if(!time)throw Error('Sem horário livre.');used.add(date+' '+time);
  }
- return {jid:Date.now().toString(36)+'-'+r.id+'-'+Math.random().toString(36).slice(2,7),p:r.p,id:r.id,how,ch,note:o.note,date,time,key:old?.key||'',outcome:o.outcome||'',st:'fila',base:null,sent:0};
+ return {jid:Date.now().toString(36)+'-'+r.id+'-'+Math.random().toString(36).slice(2,7),p:r.p,id:r.id,how,ch,note:o.note,date,time,key:old?.key||'',...(r.c.lite?{lite:true,due:old?.due||''}:{}),outcome:o.outcome||'',st:'fila',base:null,sent:0};
 }
 const jnGap=(s,from,to)=>jnUtil(rbAddDays(followDate(0),Math.max(1,jnDays(s.c,to)-jnDays(s.c,from))));
 const JN_ACTS={

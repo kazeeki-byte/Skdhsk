@@ -647,7 +647,7 @@ function quickDay(days){
  return date;
 }
 function quickSlot(ctx,date,exact){
- const {p,r}=ctx,cap=rbCadenceCap();
+ const {p,r}=ctx;
  const dates=new Map(),used=new Set();
  for(const [k,card] of liveMarkMap()){
   if(k===r.id)continue;
@@ -660,13 +660,11 @@ function quickSlot(ctx,date,exact){
   if(k===r.id||!item.slot||dates.has(k)||item.slot.slice(0,10)<followDate(0))continue;
   dates.set(k,item.slot.slice(0,10));used.add(item.slot);
  }
- const counts=new Map();
- for(const day of dates.values())counts.set(day,1+(counts.get(day)||0));
  const limit=followDate(FOLLOW_MAX_DAYS);
  if(!validDay(date)||date<followDate(1)||date>limit)return null;
  for(let day=date;day<=limit;day=rbAddDays(day,1)){
   if(exact&&day!==date)break;
-  if(rbWeekend(day)||cap&&counts.get(day)>=cap)continue;
+  if(rbWeekend(day))continue;
   for(let minutes=540;minutes<1080;minutes+=15){
    const time=String(Math.floor(minutes/60)).padStart(2,'0')+':'+String(minutes%60).padStart(2,'0');
    if(!used.has(day+' '+time))return {date:day,time};

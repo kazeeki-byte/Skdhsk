@@ -114,8 +114,8 @@ async function monContract(client,card){
  const list=saleContracts({client,created:card.created,rc:card.rc},await payContracts(client,'batch'));
  return !list.length?'none':list.some(x=>x.signed===false)?'unsigned':list.every(x=>x.signed===true)?'signed':'unknown';
 }
-const monBlocked=()=>document.hidden||scanning||busy||rbRunning||followRunning||quickRunning||resultRunning||payState.busy||jnRun.running||!!drawer();
-// Um cliente por vez, com pausa, e só com o Kanban livre: card aberto, lote ou fila da janela Cadência têm a vez.
+const monBlocked=()=>document.hidden||scanning||busy||rbRunning||followRunning||quickRunning||resultRunning||payState.busy||jnRun.running||jnRead.running||!!drawer();
+// Um cliente por vez, com pausa, e só com o Kanban livre: card aberto, lote, leitura ou fila da janela Cadência têm a vez.
 async function monResolve(){
  for(const g of monState.groups.slice()){
   if(monVerdicts.get(g.key)?.round===monState.round)continue;

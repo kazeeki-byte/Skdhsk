@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         SPHubs - Gerenciador de Carteira
 // @namespace    caio-sp-segmed
-// @version      0.10.6.0
+// @version      0.10.7.0
 // @description  Atendimento por card com cadência de retomadas, retomada de marcados, preservação do retorno, rascunhos e conferência financeira
 // @match        https://app.crmsphubs.com.br/admin/*
 // @run-at       document-idle
@@ -12,6 +12,7 @@
 // ==/UserScript==
 (() => {
 'use strict';
+// 0.10.7.0: Reagendar em lote sem o Máximo por dia: todos os cards vão para a data escolhida (ou o próximo dia útil). Saem também as opções que só serviam ao limite, e a cadência deixa de ter limite por dia. Janela Cadência mais rápida: a carteira vem da leitura do Kanban, só os cards com contato desde 16/12/2026 (quando a Retomada passou a existir) ou já em cadência têm o histórico aberto, 3 por vez, e uma resposta lenta isolada não freia mais a leitura.
 // 0.10.6.0: Filtrar e marcar (Carteira): conta os seus cards por tag, tempo no funil ou parado na etapa e etapa, aplica o filtro no Kanban, carrega todos e marca de uma vez. O limite de marcados passa de 200 para 300 e a retomada de Atender marcados aceita a mesma quantidade (antes, 50). Nada é gravado no CRM.
 // 0.10.2.0: Meus atrasados reconhece os cards em que você é o responsável no CRM, mesmo sem a tag Caio. Ao abrir o lote, uma consulta em bloco (só leitura, até 100 cards por vez) confere o responsável dos atrasados carregados no Kanban. Os de outras pessoas continuam fora e, em caso de falha, vale a tag como antes.
 // 0.10.1.0: Monitor de pagamentos no topo do Meu dia: mostra todo pagamento novo (atrasados primeiro) com o que falta na venda, quem ainda não pagou e um contador no painel. Confere sozinho a cada 15 minutos com o Kanban aberto. O pagamento sai sozinho quando o card está em Ganho e o contrato assinado; os outros saem no Visto. Só leitura no CRM.
@@ -123,7 +124,7 @@
 // 0.6.8: leitura de agenda tolerante a transições do Kanban; observador de avisos só durante execuções;
 // rastreio nativo completo (rede, histórico após reabertura, atributos do card). Gravações e provas inalteradas.
 // 0.9.1.0: configuração central. Versão e identidade do usuário num lugar só; as conferências de identidade continuam onde estavam.
-const VERSION='0.10.6.0';
+const VERSION='0.10.7.0';
 const ME_ID='137',ME_NAME='Caio Nunes Amelotti';
 // 0.9.1.0: registro central de falhas. Guarda só o que ajuda a diagnosticar: quando, versão, módulo, operação, etapa,
 // categoria (critica | operacional | visual), um código técnico, se a operação pode ser recuperada e quantas vezes repetiu.
@@ -3783,13 +3784,12 @@ async function rescheduleRun(r,p,approved,date,time,expectedStage=stageOf(verify
  });
 }
 
-// 0.9.7.0: Reagendar em lote com um botão. Escolha a data e o máximo por dia, confirme uma vez e ele roda todos em sequência.
-// Por baixo, cada card continua sendo conferido: leitura no servidor -> data com vaga -> envio direto (sem abrir o card, 0.9.8.0) -> releitura no servidor.
+// 0.9.7.0: Reagendar em lote com um botão. Escolha a data, confirme uma vez e ele roda todos em sequência.
+// Por baixo, cada card continua sendo conferido: leitura no servidor -> data escolhida (ou o próximo dia útil) -> envio direto (sem abrir o card, 0.9.8.0) -> releitura no servidor.
 // Se o CRM demora, espera e relê o card antes de decidir. HTTP 401/403/419: pausa, pede para recarregar e retoma de onde parou.
 // Só reenvia um card depois de ler no servidor que o prazo antigo continua lá, e só se o CRM recusou o envio ou a página foi recarregada.
 var rbUI=null,plUI=null;
 let rbRunning=false,rbStopRequested=false,rbPauseRequested=false,rbNote='';
-const rbPlaced=new Map(); // card -> dia já reservado ou gravado por esta execução
 const rbPauseButton=el('button','Pausar lote',head);rbPauseButton.type='button';rbPauseButton.hidden=true;
 rbPauseButton.onclick=()=>{
  if(!rbRunning||rbStopRequested)return;
@@ -3804,84 +3804,34 @@ function rbWeekend(day){const w=new Date(day+'T12:00:00').getDay();return w===0|
 // Feriados nacionais de data fixa: o lote pula junto com sábado e domingo. A cadência continua como estava.
 const RB_HOLIDAYS=['01-01','04-21','05-01','09-07','10-12','11-02','11-15','11-20','12-25'];
 function rbOff(day){return rbWeekend(day)||RB_HOLIDAYS.includes(day.slice(5));}
-function rbOptions(){return {date:rbUI.date.value,keepTime:rbUI.timeMode.value==='keep',time:rbUI.time.value,cap:+rbUI.cap.value||0,skipWeekend:rbUI.weekend.checked,mineOnly:!!+rbUI.cap.value&&!!rbUI.mineOnly?.checked&&rbUI.existing.checked,countExisting:rbUI.existing?.checked!==false};}
-// A cadência usa o limite diário só quando ele foi escolhido nesta página (como antes); o valor lembrado não a afeta.
-function rbCadenceCap(){return rbUI?.capTouched?+rbUI.cap.value||0:0;}
+function rbOptions(){return {date:rbUI.date.value,keepTime:rbUI.timeMode.value==='keep',time:rbUI.time.value,skipWeekend:rbUI.weekend.checked};}
 // Ajustes lembrados neste navegador (menos a data). Nada de cliente.
 const RB_PREFS_KEY='sphubs-rb-ajustes-v097';
-function rbSavePrefs(){try{localStorage.setItem(RB_PREFS_KEY,JSON.stringify({cap:rbUI.cap.value,timeMode:rbUI.timeMode.value,time:rbUI.time.value,weekend:rbUI.weekend.checked,existing:rbUI.existing.checked,mineOnly:rbUI.mineOnly.checked}));}catch{}}
+function rbSavePrefs(){try{localStorage.setItem(RB_PREFS_KEY,JSON.stringify({timeMode:rbUI.timeMode.value,time:rbUI.time.value,weekend:rbUI.weekend.checked}));}catch{}}
 function rbApply(o){
  const u=rbUI,set=(e,v)=>{if(typeof v==='string'&&[...e.options].some(x=>x.value===v))e.value=v;};
- set(u.cap,o.cap);set(u.timeMode,o.timeMode);if(/^([01]\d|2[0-3]):[0-5]\d$/.test(o.time||''))u.time.value=o.time;
- for(const k of ['weekend','existing','mineOnly'])if(typeof o[k]==='boolean')u[k].checked=o[k];
+ set(u.timeMode,o.timeMode);if(/^([01]\d|2[0-3]):[0-5]\d$/.test(o.time||''))u.time.value=o.time;
+ if(typeof o.weekend==='boolean')u.weekend.checked=o.weekend;
 }
 // 0.6.9.7.0: memória local do que cada lote gravou (card -> dia), por funil. Só datas e números de card; some quando o dia passa.
 const RB_LEDGER_KEY='sphubs-rb-ocupacao-v0697';
 function rbLedger(){const v=read(localStorage,RB_LEDGER_KEY),today=followDate(0),out={};for(const [p,m] of Object.entries(v||{})){if(!['1','2'].includes(p)||!m||typeof m!=='object')continue;for(const [k,e] of Object.entries(m)){if(id(k)&&e&&validDay(e.day)&&/^\d{4}-\d{2}-\d{2}$/.test(e.day||'')&&e.day>=today)(out[p]||(out[p]={}))[k]={day:e.day};}}return out;}
 function rbLedgerPut(p,k,day){const v=rbLedger();(v[p]||(v[p]={}))[k]={day};persistChecked(localStorage,RB_LEDGER_KEY,v);}
-// Um compromisso ocupa a data original até sua mudança efetiva.
-function rbOccupancy(p){
- const mineOnly=rbOptions().mineOnly;
- const cards=liveMarkMap();
- const tagged=new Set();
- if(mineOnly)for(const [k,c] of cards){
-  const tags=all('[data-tag-id],.crm360-card-tag,.crm360-tag,.crm360-tag-chip,[class*="tag"]',c);
-  if(tags.some(t=>t.dataset.tagId==='11'||[t.textContent,t.title,t.getAttribute('data-original-title')].some(v=>fold(v)==='caio')))tagged.add(k);
- }
- if(mineOnly&&!tagged.size)throw Error('Tag Caio não reconhecida. Confira os cards ou desmarque o filtro de tag.');
- const counts=new Map(),byId=new Map(),src={kanban:0,ledger:0};
- for(const [k,c] of cards){if(mineOnly&&!tagged.has(k))continue;
-  const day=(c.closest('.crm360-card')||c).getAttribute('data-next-due-at')?.split(/[ T]/)[0]||'';
-  if(/^\d{4}-\d{2}-\d{2}$/.test(day)){byId.set(k,day);src.kanban++;}
- }
- for(const [k,e] of Object.entries(rbLedger()[p]||{}))if(!byId.has(k)&&(!mineOnly||!cards.has(k)||tagged.has(k))){byId.set(k,e.day);src.ledger++;}
- for(const day of byId.values())counts.set(day,(counts.get(day)||0)+1);
- return {counts,src,byId};
-}
-function rbPlacedInto(occ,skip=new Set()){
- for(const [k,day] of rbPlaced){if(skip.has(k))continue;const old=occ.byId.get(k);if(old===day)continue;
-  if(old)occ.counts.set(old,Math.max(0,(occ.counts.get(old)||0)-1));occ.byId.set(k,day);occ.counts.set(day,(occ.counts.get(day)||0)+1);}
- return occ;
-}
-function rbCapacity(p,x){
- const o=rbOptions();
- if(o.skipWeekend&&rbOff(x.date))return false;
- if(!o.cap||!o.countExisting)return true;
- const occ=rbPlacedInto(rbOccupancy(p),new Set([x.id]));
- return (occ.counts.get(x.date)||0)-(occ.byId.get(x.id)===x.date?1:0)<o.cap;
-}
-// Distribui somente os itens lidos e incluídos; mais atrasados primeiro. Nenhuma leitura no CRM.
+// Dá a data escolhida a cada item lido, pulando fim de semana e feriado se pedido. Não há limite de cards por dia (0.10.7.0). Nenhuma leitura no CRM.
 function rbAssign(plan){
  if(!plan)return;const o=rbOptions(),max=followDate(FOLLOW_MAX_DAYS);
- const list=plan.items.filter(x=>x.read).sort((a,b)=>a.oldDue.localeCompare(b.oldDue)||(+a.id)-(+b.id));
- const occ=rbPlacedInto(o.cap&&o.countExisting?rbOccupancy(plan.pipeline):{counts:new Map(),byId:new Map(),src:{kanban:0,ledger:0}},new Set(list.map(x=>x.id)));
- if(o.cap&&o.countExisting)for(const item of list){
-  const day=item.oldDue.slice(0,10);
-  if(!occ.byId.has(item.id)&&validDay(day)){
-   occ.byId.set(item.id,day);
-   occ.counts.set(day,(occ.counts.get(day)||0)+1);
-  }
- }
- const counts=new Map(occ.counts);plan.base=occ;
- for(const x of list){
+ for(const x of plan.items.filter(x=>x.read)){
   x.ok=false;x.reason='';x.date='';x.time='';x.desired='';if(x.include===false)continue;
   const time=o.keepTime?x.oldDue.slice(11):o.time;
   if(!validDay(o.date)||!/^\d{4}-\d{2}-\d{2}$/.test(o.date)){x.reason='Escolha a nova data.';continue;}
   if(!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)){x.reason='Escolha o horário.';continue;}
-  let day=o.date;
-  while(day<=max){if(o.skipWeekend&&rbOff(day)){day=rbAddDays(day,1);continue;}if(o.cap&&x.include&&(counts.get(day)||0)-(occ.byId.get(x.id)===day?1:0)>=o.cap){day=rbAddDays(day,1);continue;}break;}
+  let day=o.date;while(o.skipWeekend&&day<=max&&rbOff(day))day=rbAddDays(day,1);
   x.date=day;x.time=time;x.desired=day+' '+time;
   if(day>max){x.reason='Data fora do intervalo permitido. Escolha uma data mais próxima.';continue;}
   if(!followValid(day,time)){x.reason='Prazo no passado (o horário já passou hoje).';continue;}
-  if(x.desired===x.oldDue){if(o.cap&&!o.countExisting&&x.include)counts.set(day,(counts.get(day)||0)+1);x.reason='Já está nesse prazo.';continue;}
+  if(x.desired===x.oldDue){x.reason='Já está nesse prazo.';continue;}
   x.ok=true;
-  if(x.include){
-   const old=occ.byId.get(x.id);
-   if(old)counts.set(old,Math.max(0,(counts.get(old)||0)-1));
-   counts.set(day,(counts.get(day)||0)+1);
-  }
  }
- plan.projected=counts;
 }
 // 0.8.10.0: Meus sem compromisso → agenda. Reconhece os seus cards sem compromisso como o Meus vencidos
 // (leitura, consulta, data-owner-id ou tag Caio). Os reconhecidos só pela tag ou pela consulta passam antes pela
@@ -4119,7 +4069,6 @@ async function rbOne(r,p,x,item){
   assertScan();
   if(cardBlocked(p,x.id,{ignoreSan:true}))return skip('Pendência individual deste card; nada enviado.');
   if(!followValid(x.date,x.time))return skip('O novo prazo deixou de ser válido (data no passado); nada enviado.');
-  if(!rbCapacity(p,x))return skip('Dia sem vaga na conferência atual. Refaça a prévia.');
   sanInvalidateAgenda(r);
   const res=await rbPost(x.id,x,step,()=>{item.status='writing';sanPersist();sent=true;});
   step.postMs=Date.now()-started;
@@ -4168,13 +4117,13 @@ function dueOwnersFrom(ids,changed,me){
 function rbJobValid(j){
  const ids=a=>Array.isArray(a)&&a.length<=5000&&a.every(k=>typeof k==='string'&&/^[1-9]\d*$/.test(k))&&new Set(a).size===a.length;
  return !!j&&typeof j==='object'&&['1','2'].includes(j.p)&&ids(j.queue)&&ids(j.check)&&!!j.opts&&/^\d{4}-\d{2}-\d{2}$/.test(j.opts.date||'')&&
-  ['total','done','already','skipped'].every(k=>Number.isInteger(j[k])&&j[k]>=0)&&!!j.placed&&typeof j.placed==='object';
+  ['total','done','already','skipped'].every(k=>Number.isInteger(j[k])&&j[k]>=0);
 }
 // </pure:rbRules>
 const RB_JOB_KEY='sphubs-rb-fila-v097',RB_GO_KEY='sphubs-rb-retomar-v097';
 let rbJob=null;
 function rbJobLoad(){try{const j=JSON.parse(localStorage.getItem(RB_JOB_KEY)||'null');return rbJobValid(j)?j:null;}catch{return null;}}
-function rbJobSave(){if(rbJob)persistChecked(localStorage,RB_JOB_KEY,{...rbJob,placed:Object.fromEntries(rbPlaced)});}
+function rbJobSave(){if(rbJob)persistChecked(localStorage,RB_JOB_KEY,rbJob);}
 function rbJobClear(){rbJob=null;try{localStorage.removeItem(RB_JOB_KEY);sessionStorage.removeItem(RB_GO_KEY);}catch{}}
 // O que falta enviar: os já aceitos, à espera da conferência do grupo, contam como andados.
 function rbTodo(){return rbLeft()-(rbJob?rbJob.check.filter(k=>rbSent.has(k)).length:0);}
@@ -4249,13 +4198,12 @@ async function rbCalm(){
   syncMini();await wait(250);
  }
 }
-// Confere um card no servidor e escolhe a data com vaga. Falha passageira: espera e tenta de novo, sem envolver você.
+// Confere um card no servidor e calcula a data. Falha passageira: espera e tenta de novo, sem envolver você.
 async function rbNext(p,k,row){
  for(let n=0;;n++){
   await rbCalm();if(rbStopRequested||stopScan)return null;
   try{
-   const x=await rbReadServer(row,p);rbPlaced.delete(k);rbAssign({pipeline:p,items:[x]});
-   if(x.ok)rbPlaced.set(k,x.date);return x;
+   const x=await rbReadServer(row,p);rbAssign({pipeline:p,items:[x]});return x;
   }catch(e){
    const kind=rbFaultKind(e.message,{transient:!!e.transient,session:rbSessionLost(),denied:!!currentExecution?.denied});
    if(kind==='card')return {id:k,name:row.name,read:false,ok:false,reason:e.message};
@@ -4280,7 +4228,7 @@ async function rbRecheck(p){
   if(rbSessionLost()||currentExecution?.denied)throw rbPauseError(rbReloadText(),'reload');
   if(state==='done')rbJob.done++;
   // Recusado, ou página recarregada mais de 1 min depois do envio.
-  else if(state==='old'&&(item.steps[0].httpStatus||rbJob.pageAt!==rbPageAt)){item.status='skipped';item.error='O CRM não gravou'+(item.steps[0].httpStatus?' (HTTP '+item.steps[0].httpStatus+')':'')+': o prazo antigo continua no servidor. Voltou para a fila.';rescheduleHistoryChecks.delete(p+':'+k);rbPlaced.delete(k);sanPersist();if(!rbJob.queue.includes(k))rbJob.queue.unshift(k);}
+  else if(state==='old'&&(item.steps[0].httpStatus||rbJob.pageAt!==rbPageAt)){item.status='skipped';item.error='O CRM não gravou'+(item.steps[0].httpStatus?' (HTTP '+item.steps[0].httpStatus+')':'')+': o prazo antigo continua no servidor. Voltou para a fila.';rescheduleHistoryChecks.delete(p+':'+k);sanPersist();if(!rbJob.queue.includes(k))rbJob.queue.unshift(k);}
   else continue; // continua em Pendências, sem repetir
   rbJob.check=rbJob.check.filter(v=>v!==k);rbJobSave();
  }
@@ -4308,7 +4256,7 @@ async function rbRun(){
   delete rbJob.reason;delete rbJob.kind;let bad=0;const again=new Set();
   const count=()=>{lastScan.read=rbStartLeft-rbTodo();updateProgress();syncMini();};
   const drop=(k,field)=>{rbJob.queue=rbJob.queue.filter(v=>v!==k);if(field)rbJob[field]++;rbJobSave();count();};
-  const skip=(k,x,reason)=>{const i=rbLogItem({id:k,name:x?.name||rows.find(v=>v.id===k)?.name||'',key:x?.key,oldDue:x?.oldDue,desired:x?.desired});i.status='skipped';i.error=reason;rbPlaced.delete(k);sanPersist();drop(k,'skipped');};
+  const skip=(k,x,reason)=>{const i=rbLogItem({id:k,name:x?.name||rows.find(v=>v.id===k)?.name||'',key:x?.key,oldDue:x?.oldDue,desired:x?.desired});i.status='skipped';i.error=reason;sanPersist();drop(k,'skipped');};
   try{
    scanContext='Reagendamento em lote · conferindo os cards da pausa';
    if(rbJob.check.length)await rbRecheck(p);
@@ -4337,8 +4285,6 @@ async function rbRun(){
      if(++bad>=2)throw rbPauseError('O CRM não confirmou 2 cards seguidos. Recarregue a página: eu releio os dois e continuo.','reload');
      continue;
     }
-    rbPlaced.delete(k);
-    if(/^Dia sem vaga/.test(item.error||'')&&!again.has(k)){again.add(k);sanLog.items=sanLog.items.filter(v=>v!==item);sanPersist();continue;}
     if(!step.notSent){drop(k,'skipped');continue;}
     // Nada foi enviado neste card.
     if(lost)throw rbPauseError(rbReloadText(),'reload');
@@ -4372,7 +4318,7 @@ function rbFinish(stop,p){
  rbLast={text:rbSummary(j),stop:stop?.text||''};
  // Sem parada e só com cards a conferir: a fila acabou; eles ficam em Pendências, mas podem ser relidos pelo mesmo botão.
  if(stop||j.check.length){j.kind=stop?.kind||'reload';j.reason=stop?.text||'O CRM não confirmou '+j.check.length+' card(s). Os demais foram concluídos.';j.pageAt=rbPageAt;try{rbJobSave();}catch{}}
- else{rbJobClear();rbPlaced.clear();}
+ else rbJobClear();
  if(body.hidden)toggle.click();
  try{if(!drawer()){scan();if(rbUI.source==='due'||!boardSelection.size)dueLoad();}}catch{}
  try{syncBoardMarks();}catch{}
@@ -4395,7 +4341,7 @@ function rbChosen(){
  const due=k=>{const raw=norm((live.get(k)?.closest('.crm360-card')||live.get(k))?.getAttribute('data-next-due-at')).split(/[ T]/);return structuredSlot(raw[0],raw[1]||'00:00');};
  return ids.filter(k=>live.has(k)).map(k=>({id:k,name:'',read:true,include:true,oldDue:due(k)})).sort((a,b)=>(a.oldDue||'9').localeCompare(b.oldDue||'9')||+a.id- +b.id);
 }
-// Previsão por dia com o que está no Kanban. As datas finais saem na hora, card a card.
+// Previsão com o que está no Kanban. A data final sai na hora, card a card.
 function rbPreview(){
  const items=rbChosen(),plan={pipeline:activePipeline(),items};let error='';
  try{rbAssign(plan);}catch(e){error=e.message;}
@@ -4408,27 +4354,27 @@ async function rbStart(){
  if(rbLeft())throw Error('Há um reagendamento pausado. Retome ou descarte antes de começar outro.');
  const v=rbPreview();if(v.error)throw Error(v.error);if(!v.items.length)throw Error('Nenhum card escolhido.');if(!v.days.length)throw Error(v.bad[0]?.reason||'Confira a data.');
  const n=v.items.length,o=rbOptions(),last=v.days[v.days.length-1][0];
- if(!confirm('Reagendar '+n+(n===1?' card':' cards')+' a partir de '+rbDay(o.date)+(o.cap?', até '+o.cap+' por dia':'')+'?\n\nÚltimo dia previsto: '+rbDay(last)+'. Só o prazo muda, sem novo atendimento.\nPode usar outra aba enquanto isso; só não feche esta. Você pode pausar ou parar quando quiser.'))return;
- rbPlaced.clear();rbSavePrefs();
- rbJob={p:activePipeline(),queue:v.items.map(x=>x.id),check:[],opts:rbJobOpts(),total:n,done:0,already:0,skipped:0,placed:{},at:Date.now()};
+ if(!confirm('Reagendar '+n+(n===1?' card':' cards')+' para '+rbDay(last)+'?\n\nTodos vão para esse mesmo dia. Só o prazo muda, sem novo atendimento.\nPode usar outra aba enquanto isso; só não feche esta. Você pode pausar ou parar quando quiser.'))return;
+ rbSavePrefs();
+ rbJob={p:activePipeline(),queue:v.items.map(x=>x.id),check:[],opts:rbJobOpts(),total:n,done:0,already:0,skipped:0,at:Date.now()};
  rbJobSave();await rbGo();
 }
-function rbJobOpts(){const u=rbUI;return {date:u.date.value,cap:u.cap.value,timeMode:u.timeMode.value,time:u.time.value,weekend:u.weekend.checked,existing:u.existing.checked,mineOnly:u.mineOnly.checked};}
+function rbJobOpts(){const u=rbUI;return {date:u.date.value,timeMode:u.timeMode.value,time:u.time.value,weekend:u.weekend.checked};}
 async function rbGo(){try{await rbRun();}catch(e){if(rbJob&&!rbRunning&&!rbJob.reason){rbJob.kind=rbSessionLost()?'reload':'other';rbJob.reason=e.message;rbJob.pageAt=rbPageAt;try{rbJobSave();}catch{}}rbRender();throw e;}}
 async function rbResume(){
  const saved=rbJobLoad();if(!saved){rbJobClear();rbRender();throw Error('Nenhum reagendamento pausado.');}
  if(drawer()&&!hasOtherModal()){const r={id:drawerIdentity(drawer())[0]||''};if(r.id&&saved.p===activePipeline()&&noDraft(drawer()))one('header .crm360-occ-close[data-crm360-close-opportunity-center]',drawer())?.click();for(let n=0;drawer()&&n<30;n++)await wait(100);}
- rbJob=saved;rbPlaced.clear();for(const [k,day] of Object.entries(saved.placed))if(id(k)&&validDay(day))rbPlaced.set(k,day);
+ rbJob=saved;
  rbApply(saved.opts);rbUI.date.value=saved.opts.date>=followDate(0)?saved.opts.date:followDate(1);
  await rbGo();
 }
-function rbDiscard(){if(!confirm('Descartar o que falta ('+rbLeft()+' cards)? O que já foi reagendado continua valendo.'))return;rbJobClear();rbPlaced.clear();rbLast=null;try{scan();dueLoad();}catch{}rbRender();syncMini();say('Fila descartada. Nada foi alterado no CRM.');}
+function rbDiscard(){if(!confirm('Descartar o que falta ('+rbLeft()+' cards)? O que já foi reagendado continua valendo.'))return;rbJobClear();rbLast=null;try{scan();dueLoad();}catch{}rbRender();syncMini();say('Fila descartada. Nada foi alterado no CRM.');}
 function rbReload(){try{sessionStorage.setItem(RB_GO_KEY,String(Date.now()));}catch{}location.reload();}
 // Liberar em Pendências um card do lote tira a trava dele e o lote continua sozinho.
 function rbReleased(p,k){
  const j=rbJobLoad();if(!j||j.p!==p||!j.check.includes(k))return;
- rbJob=j;j.check=j.check.filter(v=>v!==k);j.done++;rbPlaced.clear();for(const [a,d] of Object.entries(j.placed))rbPlaced.set(a,d);
- if(!rbLeft()){rbJobClear();rbPlaced.clear();syncMini();return;}
+ rbJob=j;j.check=j.check.filter(v=>v!==k);j.done++;
+ if(!rbLeft()){rbJobClear();syncMini();return;}
  rbJobSave();setTimeout(()=>rbResume().catch(e=>say('Reagendamento pausado: '+e.message)),300);
 }
 // Ao abrir a página com fila pausada: mostra o Retomar. Se a recarga veio do botão, continua sozinho quando o Kanban estiver pronto.
@@ -4468,7 +4414,7 @@ function rbRefresh(){
  let more=0;try{more=paginationButtons(paginationBoard()).length;}catch{}
  u.more.hidden=!more||u.source==='marks';
  u.exec.disabled=scanning||busy||dueAsking&&u.source!=='marks'||!n||!v.days.length||!!v.error;u.exec.textContent=n?'Reagendar '+(n===1?'1 card':n+' cards'):'Reagendar';
- u.timeRow.hidden=u.timeMode.value==='keep';u.mineOnly.disabled=!u.existing.checked||!+u.cap.value;
+ u.timeRow.hidden=u.timeMode.value==='keep';
  u.pickBox.hidden=u.source==='marks';
 }
 const rbPageAt=Date.now();
@@ -4492,13 +4438,12 @@ function rbRenderResults(){
  // Fila pausada: um botão para continuar.
  u.state=el('div',undefined,v,'section');u.state.hidden=true;u.stateTitle=el('p','',u.state,'sanCount');u.stateText=el('p','',u.state,'warn');u.stateText.setAttribute('role','status');u.stateSub=el('p','',u.state,'muted');
  const sr=el('div',undefined,u.state,'row');u.reload=btn(sr,'Recarregar e continuar',rbReload);u.reload.classList.add('primary');u.resume=btn(sr,'Retomar',rbResume);u.resume.classList.add('primary');btn(sr,'Descartar o que falta',rbDiscard);
- // Tela única: quais cards, a partir de quando, quantos por dia e o botão.
+ // Tela única: quais cards, para quando e o botão.
  u.setup=el('div',undefined,v,'section');
  const src=el('div',undefined,u.setup,'row');u.srcDue=btn(src,'Meus atrasados',myOverdue);u.srcMarks=btn(src,'Marcados no Kanban',()=>{rbUI.source='marks';rbRender();});
  u.count=el('p','',u.setup,'sanCount');
  const main=el('div',undefined,u.setup,'row');
- u.date=field(main,'A partir de','date');u.date.value=followDate(1);u.date.min=followDate(0);u.date.max=followDate(FOLLOW_MAX_DAYS);
- u.cap=field(main,'Máximo por dia','select',[['0','Sem limite'],['3','3'],['5','5'],['8','8'],['10','10'],['15','15'],['20','20'],['30','30']]);u.cap.value='10';
+ u.date=field(main,'Nova data','date');u.date.value=followDate(1);u.date.min=followDate(0);u.date.max=followDate(FOLLOW_MAX_DAYS);
  u.info=el('p','',u.setup,'muted');
  u.exec=btn(u.setup,'Reagendar',rbStart);u.exec.classList.add('primary');
  u.more=btn(u.setup,'Há mais cards no Kanban: carregar todos e contar de novo',async()=>{await loadFullBoard();myOverdue();});u.more.hidden=true;
@@ -4519,13 +4464,10 @@ function rbRenderResults(){
  u.timeRow=el('div',undefined,cfg);u.time=field(u.timeRow,'Horário fixo','time');u.time.value='09:00';
  const check=(text,on)=>{const l=el('label',undefined,cfg),c=el('input',undefined,l);c.type='checkbox';c.checked=on;l.append(document.createTextNode(' '+text));return c;};
  u.weekend=check('Pular sábado, domingo e feriados nacionais de data fixa',true);
- u.existing=check('No máximo por dia, contar o que já está agendado em cada dia',true);
- u.mineOnly=check('Contar só os cards com a tag Caio',false);
  const res=el('details',undefined,v,'section');el('summary','Último lote',res);u.result=el('div',undefined,res,'sanList');
  rbUI=u;
  try{rbApply(JSON.parse(localStorage.getItem(RB_PREFS_KEY)||'{}')||{});}catch{}
- u.cap.addEventListener('change',()=>{u.capTouched=true;});
- for(const e of [u.date,u.time,u.timeMode,u.cap,u.weekend,u.existing,u.mineOnly])e.addEventListener('change',()=>{rbSavePrefs();rbRefresh();});
+ for(const e of [u.date,u.time,u.timeMode,u.weekend])e.addEventListener('change',()=>{rbSavePrefs();rbRefresh();});
  btn(boardBox,'Reagendar os marcados',()=>{checkedBoardSelection();rbUI.source='marks';showTab('resched');}).classList.add('primary');
 }
 
@@ -5178,7 +5120,7 @@ function quickDay(days){
  return date;
 }
 function quickSlot(ctx,date,exact){
- const {p,r}=ctx,cap=rbCadenceCap();
+ const {p,r}=ctx;
  const dates=new Map(),used=new Set();
  for(const [k,card] of liveMarkMap()){
   if(k===r.id)continue;
@@ -5191,13 +5133,11 @@ function quickSlot(ctx,date,exact){
   if(k===r.id||!item.slot||dates.has(k)||item.slot.slice(0,10)<followDate(0))continue;
   dates.set(k,item.slot.slice(0,10));used.add(item.slot);
  }
- const counts=new Map();
- for(const day of dates.values())counts.set(day,1+(counts.get(day)||0));
  const limit=followDate(FOLLOW_MAX_DAYS);
  if(!validDay(date)||date<followDate(1)||date>limit)return null;
  for(let day=date;day<=limit;day=rbAddDays(day,1)){
   if(exact&&day!==date)break;
-  if(rbWeekend(day)||cap&&counts.get(day)>=cap)continue;
+  if(rbWeekend(day))continue;
   for(let minutes=540;minutes<1080;minutes+=15){
    const time=String(Math.floor(minutes/60)).padStart(2,'0')+':'+String(minutes%60).padStart(2,'0');
    if(!used.has(day+' '+time))return {date:day,time};
@@ -6740,8 +6680,8 @@ async function monContract(client,card){
  const list=saleContracts({client,created:card.created,rc:card.rc},await payContracts(client,'batch'));
  return !list.length?'none':list.some(x=>x.signed===false)?'unsigned':list.every(x=>x.signed===true)?'signed':'unknown';
 }
-const monBlocked=()=>document.hidden||scanning||busy||rbRunning||followRunning||quickRunning||resultRunning||payState.busy||jnRun.running||!!drawer();
-// Um cliente por vez, com pausa, e só com o Kanban livre: card aberto, lote ou fila da janela Cadência têm a vez.
+const monBlocked=()=>document.hidden||scanning||busy||rbRunning||followRunning||quickRunning||resultRunning||payState.busy||jnRun.running||jnRead.running||!!drawer();
+// Um cliente por vez, com pausa, e só com o Kanban livre: card aberto, lote, leitura ou fila da janela Cadência têm a vez.
 async function monResolve(){
  for(const g of monState.groups.slice()){
   if(monVerdicts.get(g.key)?.round===monState.round)continue;
@@ -7911,15 +7851,18 @@ function ffOptions(){
 async function ffGet(path,q){
  return (await readFinancialJSON('/admin/crm_kanban360/kanban/'+path+'?'+new URLSearchParams(q),{cache:'no-store',timeoutMs:25000,slowMs:BLOCK_SLOW_MS},'batch'))?.data;
 }
-async function ffRead(p,o){
- const q=ffQuery(p,ME_ID,ffTag(),o),d=await ffGet('data',{...q,limit:FF_LIMIT}),stages=d?.board?.stages;
+// Todos os cards do funil que passam nos filtros q, por etapa: [{name,id,cards}]. O total de cada etapa tem de fechar com o do CRM.
+async function boardStages(p,q,check,each){
+ await each?.();
+ const d=await ffGet('data',{...q,limit:FF_LIMIT}),stages=d?.board?.stages;
  if(!Array.isArray(stages)||String(d.board.pipeline?.id)!==p)throw Error('O CRM não respondeu a contagem deste funil.');
- if(!ffApplied(q,d.filters?.applied))throw Error('O CRM não aplicou todos os filtros. Nada foi marcado.');
- const ids=new Set(),byStage=[];let pages=1;
+ check(d.filters?.applied);
+ const out=[];let pages=1;
  for(const s of stages){
   const seen=new Map((s.cards||[]).map(c=>[String(c.id),c]));let more=s.has_more,next=s.next_offset;
   while(more){
    if(++pages>FF_PAGES)throw Error('Lista grande demais. Escolha uma etapa.');
+   await each?.();
    const before=seen.size,r=await ffGet('stage_cards',{...q,stage_id:s.stage.id,offset:next??before,limit:FF_LIMIT});
    if(!Array.isArray(r?.cards)||String(r.stage_id)!==String(s.stage.id))throw Error('O CRM não respondeu uma página da lista.');
    for(const c of r.cards)seen.set(String(c.id),c);
@@ -7927,8 +7870,15 @@ async function ffRead(p,o){
    more=r.has_more;next=r.next_offset;
   }
   if(seen.size!==Number(s.count))throw Error('A carteira mudou durante a contagem. Conte de novo.');
-  const kept=[...seen.values()].filter(c=>ffKeep(c,ME_ID,ffTag(),o)).map(c=>String(c.id));
-  if(kept.length)byStage.push([norm(s.stage.name)||'Etapa '+s.stage.id,kept.length]);
+  out.push({id:s.stage.id,name:norm(s.stage.name)||'Etapa '+s.stage.id,cards:[...seen.values()]});
+ }
+ return out;
+}
+async function ffRead(p,o){
+ const q=ffQuery(p,ME_ID,ffTag(),o),ids=new Set(),byStage=[];
+ for(const s of await boardStages(p,q,a=>{if(!ffApplied(q,a))throw Error('O CRM não aplicou todos os filtros. Nada foi marcado.');})){
+  const kept=s.cards.filter(c=>ffKeep(c,ME_ID,ffTag(),o)).map(c=>String(c.id));
+  if(kept.length)byStage.push([s.name,kept.length]);
   for(const k of kept)ids.add(k);
  }
  return {p,o,q,ids,byStage};
@@ -8375,10 +8325,20 @@ function jnFreeTime(day,used,prefer=''){
  for(let m=540;m<1080;m+=15){const t=String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0');if(!used.has(day+' '+t))return t;}
  return '';
 }
+// 0.10.7.0: a nota "Retomada N/M" só existe desde 16/12/2026. Card sem contato desde então não pode ter tentativa, e o CRM separa esses
+// cards pelo filtro "sem contato há N dias". Passados 60 dias o corte acompanha a data: nenhuma cadência dura tanto.
+function jnQuietDays(now){return Math.min(60,Math.max(1,Math.floor((now-Date.parse('2026-12-16T00:00:00-03:00'))/864e5)+1));}
+// Card que não precisa do histórico: só o que a lista do Kanban mostra. lite = compromisso sem número; a gravação lê o card antes.
+// Se o histórico já lido tem o mesmo compromisso, ele continua valendo. Devolve null quando não há o que trocar.
+function jnLite(old,p,due,now){
+ if(old&&(old.pend[0]?.due||'')===due)return null;
+ return {p,pend:due?[{key:'',due,mine:true}]:[],others:0,days:[],c:'',n:0,newer:false,base:0,sig:'',lite:true,at:now};
+}
 // </pure:janela>
 const JN_CARDS_KEY='sphubs-janela-cards-v1',JN_MAX_PAGES=40;
 const JN_BLOCK_MS=120000; // com a lista recente, reabrir a janela não repete o bloco antes disso
-const jnRead={blockAt:0,running:false,stop:false,text:'',done:0,total:0,error:'',at:0,complete:false};
+const JN_GROUP=3,JN_GROUP_SLOW_MS=6000; // históricos por vez; medido em 23/12/2026: 3 juntos 0,32 s por card, 6 juntos 0,31 s
+const jnRead={quiet:new Set(),blockAt:0,running:false,stop:false,text:'',done:0,total:0,error:'',at:0,complete:false};
 const jnInfo=new Map(); // número do card → {p,nome,sub,stage,valor}. Só memória da aba.
 let jnCache=null;
 function jnCards(){
@@ -8400,8 +8360,38 @@ function jnListRows(html){
  }
  return {list:out,rows:trs.length};
 }
+// Carteira pela leitura do Kanban: menos pedidos que a lista de oportunidades e já com o compromisso de cada card.
+async function jnBoard(){
+ const seen=new Map(),quiet=new Set(),days=String(jnQuietDays(Date.now())),each=async()=>{await jnWaitWriter();if(jnRead.stop)throw jnStop('',{halt:true});};
+ const mine=c=>id(c?.id)&&String(c.owner_id)===ME_ID&&c.status==='open';
+ const owner=a=>{if(String(a?.owner_id)!==ME_ID)throw Error('O CRM não filtrou os seus cards.');};
+ for(const p of Object.keys(DEFAULTS))for(const s of await boardStages(p,{pipeline_id:p,owner_id:ME_ID},owner,each))for(const c of s.cards)if(mine(c))
+  seen.set(String(c.id),{id:String(c.id),p,nome:norm(c.title),sub:norm(c.lead_display_name||c.company_display_name),stage:s.name,owner:ME_NAME,valor:norm(c.amount_display),due:blockSlot(c.next_due_at)});
+ // Sem esta separação a leitura continua certa, só mais longa: todos os históricos são abertos.
+ try{
+  for(const p of Object.keys(DEFAULTS))for(const s of await boardStages(p,{pipeline_id:p,owner_id:ME_ID,no_interaction_days:days},a=>{owner(a);if(String(a.no_interaction_days)!==days)throw Error('O CRM não separou os cards sem contato.');},each))for(const c of s.cards)if(mine(c))quiet.add(String(c.id));
+ }catch(e){if(e.halt||traffic.paused('batch'))throw e;quiet.clear();fault('janela','leitura','sem_contato','operacional',e,{recoverable:true});}
+ return {seen,quiet};
+}
+async function jnOldList(){
+ const seen=new Map();
+ for(let page=1;page<=JN_MAX_PAGES;page++){
+  await jnWaitWriter();if(jnRead.stop)throw jnStop('',{halt:true});
+  const {list,rows}=jnListRows(await dsListPage('open',page));
+  for(const x of list)if(DEFAULTS[x.p]&&dsMine(x.owner))seen.set(x.id,x);
+  if(rows<100||!list.length)return {seen,quiet:new Set()};
+ }
+ throw Error('Lista de cards maior que o previsto.');
+}
+const jnTimelineUrl=k=>'/admin/crm_kanban360/opportunity_center/timeline/'+k+'?page=1&limit=50&type=commercial_activity&sort=newest';
 async function jnTimeline(k,scope='batch'){
- const j=await readFinancialJSON('/admin/crm_kanban360/opportunity_center/timeline/'+k+'?page=1&limit=50&type=commercial_activity&sort=newest',scope==='proof'?{cache:'no-store',timeoutMs:20000}:{},scope);
+ return jnTimelineOf(k,await readFinancialJSON(jnTimelineUrl(k),scope==='proof'?{cache:'no-store',timeoutMs:20000}:{},scope));
+}
+// Um grupo de históricos na mesma vez da fila de leituras. Só libera a fila quando todos terminam; cada um acerta ou falha sozinho.
+function jnTimelines(ks){
+ return traffic.read(()=>Promise.allSettled(ks.map(async k=>jnTimelineOf(k,await performRead(jnTimelineUrl(k),{},'batch')))),'batch',JN_GROUP_SLOW_MS);
+}
+function jnTimelineOf(k,j){
  const t=j?.data||j;
  if(!Array.isArray(t?.items)||t.items.some(i=>i?.opportunity_id!=null&&id(i.opportunity_id)!==k))throw Error('Histórico do card #'+k+' sem confirmação.');
  const r=jnReadTimeline(t.items,cadCfg(),ME_ID,{text:payText,dayOf:cadHistDay});
@@ -8422,26 +8412,24 @@ function jnStore(p,k,r,sig=''){
  jnCards()[k]={p,pend:r.pend.map(x=>({key:x.key,due:x.due,mine:x.mine})),others:r.others,days:r.days.slice(-12),c:r.c,n:r.n,newer:r.newer,base:r.base,sig,at:Date.now()};
  try{jnAdopt(p,k,r);}catch(e){fault('janela','leitura','cadencia','operacional',e);}
 }
+const jnActive=k=>cadGet(jnInfo.get(k).p,k)?.st==='ativa'; // na cadência deste navegador: o histórico é sempre lido
 async function jnReadAll(force=false){
  if(jnRead.running)return;
  Object.assign(jnRead,{running:true,stop:false,error:'',done:0,total:0,text:'Lendo a lista de cards…'});jnDraw();
  try{
   if(force||!jnRead.complete||Date.now()-jnRead.at>6e5){
-   const seen=new Map();
-   for(let page=1;page<=JN_MAX_PAGES;page++){
-    await jnWaitWriter();if(jnRead.stop)return;
-    const {list,rows}=jnListRows(await dsListPage('open',page));
-    for(const x of list)if(DEFAULTS[x.p]&&dsMine(x.owner))seen.set(x.id,x);
-    if(rows<100||!list.length)break;
-    if(page===JN_MAX_PAGES)throw Error('Lista de cards maior que o previsto.');
-   }
+   let got;
+   try{got=await jnBoard();}
+   catch(e){if(e.halt||traffic.paused('batch'))throw e;fault('janela','leitura','kanban','operacional',e,{recoverable:true});got=await jnOldList();}
+   const {seen,quiet}=got;jnRead.quiet=quiet;
    jnInfo.clear();for(const [k,x] of seen)jnInfo.set(k,x);
    jnRead.complete=true;jnRead.at=Date.now();
    for(const k of Object.keys(jnCards()))if(!jnInfo.has(k))delete jnCards()[k];
+   for(const k of quiet)if(jnInfo.has(k)&&!jnActive(k)&&!jnBusyCard(k)){const x=jnInfo.get(k),c=jnLite(jnCards()[k],x.p,x.due,Date.now());if(c)jnCards()[k]=c;}
    jnDraw();
   }
   // 0.10.3.0: um bloco diz quem mudou desde a última leitura; o histórico só é aberto para esses. Sem o bloco, vale a regra por tempo de antes.
-  const sigs=new Map(),ids=[...jnInfo.keys()];
+  const sigs=new Map(),ids=[...jnInfo.keys()].filter(k=>!jnRead.quiet.has(k)||jnActive(k));
   if(force||Date.now()-jnRead.blockAt>JN_BLOCK_MS)try{
    for(let n=0;n<ids.length;n+=BLOCK_MAX){
     await jnWaitWriter();if(jnRead.stop)return;
@@ -8450,20 +8438,21 @@ async function jnReadAll(force=false){
    }
    jnRead.blockAt=Date.now();
   }catch(e){if(traffic.paused('batch'))throw e;fault('janela','leitura','bloco','operacional',e,{recoverable:true});}
-  const all=cadAll(),cards=jnCards(),now=Date.now(),active=k=>all[jnInfo.get(k).p]?.[k]?.st==='ativa';
-  const todo=ids.filter(k=>!cards[k]||(sigs.has(k)?cards[k].sig!==sigs.get(k):now-cards[k].at>(active(k)?18e5:432e5)));
+  const all=cadAll(),cards=jnCards(),now=Date.now(),active=jnActive;
+  const todo=ids.filter(k=>!cards[k]||cards[k].lite||(sigs.has(k)?cards[k].sig!==sigs.get(k):now-cards[k].at>(active(k)?18e5:432e5)));
   // Primeiro quem já está na cadência, do mais urgente para o menos.
   todo.sort((a,b)=>active(b)-active(a)||(active(a)?all[jnInfo.get(a).p][a].next.localeCompare(all[jnInfo.get(b).p][b].next):0)||+b-+a);
   jnRead.total=todo.length;let failed=0;
-  for(const k of todo){
+  for(let n=0;n<todo.length;n+=JN_GROUP){
    await jnWaitWriter();if(jnRead.stop)return;
-   jnRead.text='Lendo a cadência no CRM: '+jnRead.done+' de '+todo.length;
-   try{jnStore(jnInfo.get(k).p,k,await jnTimeline(k),sigs.get(k));}
-   catch(e){if(traffic.paused('batch')||++failed>=5)throw e;}
-   if(++jnRead.done%10===0){jnSaveCards();jnDraw();}else jnDrawFoot();
+   jnRead.text='Lendo a cadência no CRM: '+jnRead.done+' de '+todo.length;jnDrawFoot();
+   const ks=todo.slice(n,n+JN_GROUP),got=await jnTimelines(ks);
+   got.forEach((g,i)=>{if(g.status==='fulfilled')jnStore(jnInfo.get(ks[i]).p,ks[i],g.value,sigs.get(ks[i]));else failed++;});
+   const bad=got.find(g=>g.status==='rejected');if(bad&&(traffic.paused('batch')||failed>=5))throw bad.reason;
+   jnRead.done+=ks.length;jnSaveCards();jnDraw();
   }
   if(failed)jnRead.error=failed+(failed===1?' card não foi lido.':' cards não foram lidos.');
- }catch(e){jnRead.error=e.message;fault('janela','leitura','ler','operacional',e,{recoverable:true});}
+ }catch(e){if(e.halt)return;jnRead.error=e.message;fault('janela','leitura','ler','operacional',e,{recoverable:true});}
  finally{jnRead.running=false;jnRead.text='';jnSaveCards();jnDraw();}
 }
 // 0.10.0.0: Gravação por trás. Cada pedido entra numa fila e é feito pelo próprio CRM, num quadro escondido com o card aberto: os mesmos
@@ -8559,7 +8548,16 @@ async function jnComplete(fr,job){
 }
 async function jnExec(job){
  const step=t=>{jnRun.step=t;jnDrawFoot();};
- step('conferindo');let snap=await jnSnap(job),state=jnJobState(job,snap);
+ step('conferindo');let snap=await jnSnap(job);
+ // Card que a janela conhecia só pela lista do Kanban: o número do compromisso vem desta leitura, e só se a data for a mesma da tela.
+ if(job.lite){
+  const mine=snap.pend.filter(x=>x.mine);
+  if(snap.others)throw jnStop('Há um compromisso de outra pessoa neste card. Resolva no CRM.');
+  if(mine.length>1)throw jnStop('O card tem '+mine.length+' compromissos abertos. Resolva no CRM.');
+  if((mine[0]?.due||'')!==job.due)throw jnStop('O compromisso do card mudou no CRM. Descarte e refaça.');
+  jnJobSet(job,{lite:false,key:mine[0]?.key||''});
+ }
+ let state=jnJobState(job,snap);
  // Envio anterior sem resposta: dá até 90 s para o CRM terminar antes de concluir qualquer coisa.
  while(job.sent&&state==='novo'&&Date.now()-job.sent<90000){step('esperando o CRM confirmar');await wait(4000);snap=await jnSnap(job);state=jnJobState(job,snap);}
  if(job.sent&&state==='novo')throw jnStop('O CRM não mostra esta gravação. Confira o card e tente de novo.',{retry:true});
@@ -8668,7 +8666,7 @@ function jnJob(r,o,used){
   for(let n=0;n<30&&!time;n++){time=jnFreeTime(date,used,how==='adiar'?old.due.slice(11):'');if(!time)date=jnUtil(rbAddDays(date,1));}
   if(!time)throw Error('Sem horário livre.');used.add(date+' '+time);
  }
- return {jid:Date.now().toString(36)+'-'+r.id+'-'+Math.random().toString(36).slice(2,7),p:r.p,id:r.id,how,ch,note:o.note,date,time,key:old?.key||'',outcome:o.outcome||'',st:'fila',base:null,sent:0};
+ return {jid:Date.now().toString(36)+'-'+r.id+'-'+Math.random().toString(36).slice(2,7),p:r.p,id:r.id,how,ch,note:o.note,date,time,key:old?.key||'',...(r.c.lite?{lite:true,due:old?.due||''}:{}),outcome:o.outcome||'',st:'fila',base:null,sent:0};
 }
 const jnGap=(s,from,to)=>jnUtil(rbAddDays(followDate(0),Math.max(1,jnDays(s.c,to)-jnDays(s.c,from))));
 const JN_ACTS={
