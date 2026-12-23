@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         SPHubs - Gerenciador de Carteira
 // @namespace    caio-sp-segmed
-// @version      0.10.9.1
+// @version      0.10.10.0
 // @description  Atendimento por card com cadência de retomadas, retomada de marcados, preservação do retorno, rascunhos e conferência financeira
 // @match        https://app.crmsphubs.com.br/admin/*
 // @run-at       document-idle
@@ -12,6 +12,7 @@
 // ==/UserScript==
 (() => {
 'use strict';
+// 0.10.10.0: abrir, atualizar e gravar num card ficam mais rápidos. O CRM pedia os Textos rápidos do card 3 ou 4 vezes iguais e respondia um por vez (até 18 s de fila); agora sai um pedido só e a resposta é reaproveitada por 5 min.
 // 0.10.9.1: a conferência depois de gravar espera a resposta do CRM por até 60 s. Ele atende um pedido por vez e a atualização do card ficava atrás dos modelos de e-mail; aos 12 s o Gerenciador desistia e o card travava em Pendências com tudo gravado.
 // 0.10.9.0: a cadência e os prazos sugeridos dentro do card pulam feriado nacional de data fixa, como a janela Cadência e o lote já faziam. Quem escolhe a data de um retorno combinado continua livre para usar o feriado. A conferência depois de gravar não espera mais a lista de modelos de e-mail do CRM, que demorava e travava o card em Pendências com tudo gravado.
 // 0.10.8.0: O número do card aparece no quadro Cliente, dentro do card. Pôr na cadência, na janela Cadência, pergunta a última tentativa feita e a data (vem do último contato), grava a nota Retomada N/M no CRM, cria o compromisso da próxima e conclui o anterior. Antes só mudava a data do compromisso.
@@ -127,7 +128,7 @@
 // 0.6.8: leitura de agenda tolerante a transições do Kanban; observador de avisos só durante execuções;
 // rastreio nativo completo (rede, histórico após reabertura, atributos do card). Gravações e provas inalteradas.
 // 0.9.1.0: configuração central. Versão e identidade do usuário num lugar só; as conferências de identidade continuam onde estavam.
-const VERSION='0.10.9.1';
+const VERSION='0.10.10.0';
 const ME_ID='137',ME_NAME='Caio Nunes Amelotti';
 // 0.9.1.0: registro central de falhas. Guarda só o que ajuda a diagnosticar: quando, versão, módulo, operação, etapa,
 // categoria (critica | operacional | visual), um código técnico, se a operação pode ser recuperada e quantas vezes repetiu.
@@ -3218,21 +3219,62 @@ function completedTaskProof(d,r,a){
 // sem requisição nativa pendente. Não grava nada. Se qualquer condição falhar antes do GET, devolve ok:false e
 // Uma falha de recarga mantém o card aberto para revisão.
 // 0.6.9.5.1: o CRM mantém consultas contínuas abertas (jQuery.active nunca zera). Conta só as da Central.
-// 0.10.9.0: a lista de modelos de e-mail (templates/ID) fica de fora. É só leitura, o CRM a pede a cada abertura do card e ela já levou 13 s,
+// 0.10.9.0: a lista de textos rápidos (templates/ID) fica de fora. É só leitura, o CRM a pede a cada abertura do card e ela já levou 13 s,
 // o que fazia a conferência desistir depois de uma gravação que tinha dado certo.
 const occInflight=new Set();let occTrackOn=false;
 function occTrackInstall(){const jq=window.jQuery;if(occTrackOn||typeof jq!=='function')return occTrackOn;try{jq(document).on('ajaxSend.sphubsOccTrack',(_e,x,o)=>{if(/\/opportunity_center\/(?!templates(?:[\/?]|$))/.test(String(o?.url||'')))occInflight.add(x);}).on('ajaxComplete.sphubsOccTrack',(_e,x)=>{occInflight.delete(x);});occTrackOn=true;}catch(e){fault('crm','central','observar_requisicoes','operacional',e);}return occTrackOn;}
 function occIdle(){for(const x of [...occInflight])if(!x||x.readyState===4)occInflight.delete(x);const jq=window.jQuery;return occTrackOn&&occInflight.size===0&&jq?.ajaxSettings?.global!==false;}
+// 0.10.10.0: a cada abertura ou atualização do card, o CRM pede os "Textos rápidos" (templates/ID) 3 ou 4 vezes iguais e só responde um por vez: até 18 s de fila,
+// e a gravação do Gerenciador espera atrás dela. Aqui sai um pedido só por card e canal; os repetidos recebem a mesma resposta por 5 min. Só leitura; erro não é guardado.
+// <pure:textosRapidos>
+const QT_TTL=300000,QT_MAX=60;
+function qtKey(o,origin){
+ try{
+  if(String(o.type||o.method||'GET').toUpperCase()!=='GET')return '';
+  const u=new URL(o.url,origin),m=u.origin===new URL(origin).origin&&u.pathname.match(/\/crm_kanban360\/opportunity_center\/templates\/([1-9]\d*)$/),c=u.searchParams.get('channel');
+  return m&&/^[a-z_]+$/.test(c||'')?m[1]+':'+c:'';
+ }catch{return '';}
+}
+function qtTransport(origin,newXHR,now){
+ const saved=new Map();
+ return o=>{
+  const key=qtKey(o,origin);if(!key)return;
+  let off=false;
+  return {
+   send(headers,done){
+    let e=saved.get(key);
+    if(!e||now()-e.at>QT_TTL){
+     const x=newXHR();e={at:now()};
+     e.wait=new Promise(ok=>{
+      const end=()=>{let good=false;try{good=x.status===200&&JSON.parse(x.responseText).success!==false;}catch{}
+       if(!good&&saved.get(key)===e)saved.delete(key);
+       ok([x.status||0,x.statusText||'error',x.status?{text:x.responseText}:undefined,x.status?x.getAllResponseHeaders():'']);};
+      x.onload=x.onerror=x.ontimeout=x.onabort=end;x.open('GET',o.url,true);x.timeout=40000;
+      for(const [k,v] of Object.entries(headers))x.setRequestHeader(k,v);
+      saved.set(key,e);if(saved.size>QT_MAX)saved.delete(saved.keys().next().value);
+      x.send();
+     });
+    }
+    e.wait.then(r=>{if(!off)done(...r);});
+   },
+   abort(){off=true;}
+  };
+ };
+}
+// </pure:textosRapidos>
+let qtOn=false;
+function qtInstall(){const jq=window.jQuery;if(qtOn||typeof jq?.ajaxTransport!=='function')return;try{const t=qtTransport(location.origin,()=>new XMLHttpRequest(),()=>Date.now());jq.ajaxTransport('+*',o=>t(o));qtOn=true;}catch(e){fault('crm','central','textos_rapidos','operacional',e);}}
+qtInstall();
 occTrackInstall();
 async function centerAjaxIdle(maxMs,stableMs=300){
- const t0=Date.now();let since=0;occTrackInstall();
+ const t0=Date.now();let since=0;occTrackInstall();qtInstall();
  while(Date.now()-t0<maxMs){assertScan();const s=window.crm360CenterState;
   const idle=occIdle()&&!(s&&(s.processing||s.saving));
   if(idle){if(!since)since=Date.now();if(Date.now()-since>=stableMs)return true;}else since=0;
   await wait(50);}
  return false;
 }
-// 0.10.9.1: o CRM responde um pedido por vez. Ao abrir ou atualizar o card ele pede os modelos de e-mail várias vezes (medido: até 18 s) e o load fica na fila.
+// 0.10.9.1: o CRM responde um pedido por vez. Ao abrir ou atualizar o card ele pede os textos rápidos várias vezes (medido: até 18 s) e o load fica na fila.
 // Com prazo de quem chama, espera a resposta até lá (no máximo 40 s) em vez de desistir em 12 s com tudo gravado.
 const OCC_RELOAD_MS=40000;
 async function centerServerReload(r,deadline,ownerStep=null){
