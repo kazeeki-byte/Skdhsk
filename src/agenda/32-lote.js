@@ -15,7 +15,7 @@ rbPauseButton.onclick=()=>{
 followGlobalStop.addEventListener('click',()=>{if(rbRunning&&!rbStopRequested){rbStopRequested=true;followGlobalStop.textContent='Parando após este card…';}});
 function rbAddDays(day,n){return followDate(n,new Date(day+'T12:00:00'));}
 function rbWeekend(day){const w=new Date(day+'T12:00:00').getDay();return w===0||w===6;}
-// Feriados nacionais de data fixa: o lote pula junto com sábado e domingo. A cadência continua como estava.
+// Feriados nacionais de data fixa: o lote pula junto com sábado e domingo. Desde a 0.10.9.0, a cadência e os prazos sugeridos dentro do card também.
 const RB_HOLIDAYS=['01-01','04-21','05-01','09-07','10-12','11-02','11-15','11-20','12-25'];
 function rbOff(day){return rbWeekend(day)||RB_HOLIDAYS.includes(day.slice(5));}
 function rbOptions(){return {date:rbUI.date.value,keepTime:rbUI.timeMode.value==='keep',time:rbUI.time.value,skipWeekend:rbUI.weekend.checked};}

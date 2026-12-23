@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         SPHubs - Gerenciador de Carteira
 // @namespace    caio-sp-segmed
-// @version      0.10.8.0
+// @version      0.10.9.0
 // @description  Atendimento por card com cadência de retomadas, retomada de marcados, preservação do retorno, rascunhos e conferência financeira
 // @match        https://app.crmsphubs.com.br/admin/*
 // @run-at       document-idle
@@ -12,6 +12,7 @@
 // ==/UserScript==
 (() => {
 'use strict';
+// 0.10.9.0: a cadência e os prazos sugeridos dentro do card pulam feriado nacional de data fixa, como a janela Cadência e o lote já faziam. Quem escolhe a data de um retorno combinado continua livre para usar o feriado. A conferência depois de gravar não espera mais a lista de modelos de e-mail do CRM, que demorava e travava o card em Pendências com tudo gravado.
 // 0.10.8.0: O número do card aparece no quadro Cliente, dentro do card. Pôr na cadência, na janela Cadência, pergunta a última tentativa feita e a data (vem do último contato), grava a nota Retomada N/M no CRM, cria o compromisso da próxima e conclui o anterior. Antes só mudava a data do compromisso.
 // 0.10.7.0: Reagendar em lote sem o Máximo por dia: todos os cards vão para a data escolhida (ou o próximo dia útil). Saem também as opções que só serviam ao limite, e a cadência deixa de ter limite por dia. Janela Cadência mais rápida: a carteira vem da leitura do Kanban, só os cards com contato desde 16/12/2026 (quando a Retomada passou a existir) ou já em cadência têm o histórico aberto, 3 por vez, e uma resposta lenta isolada não freia mais a leitura.
 // 0.10.6.0: Filtrar e marcar (Carteira): conta os seus cards por tag, tempo no funil ou parado na etapa e etapa, aplica o filtro no Kanban, carrega todos e marca de uma vez. O limite de marcados passa de 200 para 300 e a retomada de Atender marcados aceita a mesma quantidade (antes, 50). Nada é gravado no CRM.
@@ -125,7 +126,7 @@
 // 0.6.8: leitura de agenda tolerante a transições do Kanban; observador de avisos só durante execuções;
 // rastreio nativo completo (rede, histórico após reabertura, atributos do card). Gravações e provas inalteradas.
 // 0.9.1.0: configuração central. Versão e identidade do usuário num lugar só; as conferências de identidade continuam onde estavam.
-const VERSION='0.10.8.0';
+const VERSION='0.10.9.0';
 const ME_ID='137',ME_NAME='Caio Nunes Amelotti';
 // 0.9.1.0: registro central de falhas. Guarda só o que ajuda a diagnosticar: quando, versão, módulo, operação, etapa,
 // categoria (critica | operacional | visual), um código técnico, se a operação pode ser recuperada e quantas vezes repetiu.
@@ -3216,8 +3217,10 @@ function completedTaskProof(d,r,a){
 // sem requisição nativa pendente. Não grava nada. Se qualquer condição falhar antes do GET, devolve ok:false e
 // Uma falha de recarga mantém o card aberto para revisão.
 // 0.6.9.5.1: o CRM mantém consultas contínuas abertas (jQuery.active nunca zera). Conta só as da Central.
+// 0.10.9.0: a lista de modelos de e-mail (templates/ID) fica de fora. É só leitura, o CRM a pede a cada abertura do card e ela já levou 13 s,
+// o que fazia a conferência desistir depois de uma gravação que tinha dado certo.
 const occInflight=new Set();let occTrackOn=false;
-function occTrackInstall(){const jq=window.jQuery;if(occTrackOn||typeof jq!=='function')return occTrackOn;try{jq(document).on('ajaxSend.sphubsOccTrack',(_e,x,o)=>{if(/\/opportunity_center\//.test(String(o?.url||'')))occInflight.add(x);}).on('ajaxComplete.sphubsOccTrack',(_e,x)=>{occInflight.delete(x);});occTrackOn=true;}catch(e){fault('crm','central','observar_requisicoes','operacional',e);}return occTrackOn;}
+function occTrackInstall(){const jq=window.jQuery;if(occTrackOn||typeof jq!=='function')return occTrackOn;try{jq(document).on('ajaxSend.sphubsOccTrack',(_e,x,o)=>{if(/\/opportunity_center\/(?!templates(?:[\/?]|$))/.test(String(o?.url||'')))occInflight.add(x);}).on('ajaxComplete.sphubsOccTrack',(_e,x)=>{occInflight.delete(x);});occTrackOn=true;}catch(e){fault('crm','central','observar_requisicoes','operacional',e);}return occTrackOn;}
 function occIdle(){for(const x of [...occInflight])if(!x||x.readyState===4)occInflight.delete(x);const jq=window.jQuery;return occTrackOn&&occInflight.size===0&&jq?.ajaxSettings?.global!==false;}
 occTrackInstall();
 async function centerAjaxIdle(maxMs,stableMs=300){
@@ -3810,7 +3813,7 @@ rbPauseButton.onclick=()=>{
 followGlobalStop.addEventListener('click',()=>{if(rbRunning&&!rbStopRequested){rbStopRequested=true;followGlobalStop.textContent='Parando após este card…';}});
 function rbAddDays(day,n){return followDate(n,new Date(day+'T12:00:00'));}
 function rbWeekend(day){const w=new Date(day+'T12:00:00').getDay();return w===0||w===6;}
-// Feriados nacionais de data fixa: o lote pula junto com sábado e domingo. A cadência continua como estava.
+// Feriados nacionais de data fixa: o lote pula junto com sábado e domingo. Desde a 0.10.9.0, a cadência e os prazos sugeridos dentro do card também.
 const RB_HOLIDAYS=['01-01','04-21','05-01','09-07','10-12','11-02','11-15','11-20','12-25'];
 function rbOff(day){return rbWeekend(day)||RB_HOLIDAYS.includes(day.slice(5));}
 function rbOptions(){return {date:rbUI.date.value,keepTime:rbUI.timeMode.value==='keep',time:rbUI.time.value,skipWeekend:rbUI.weekend.checked};}
@@ -5122,10 +5125,10 @@ function resultStatusText(rec){if(!rec)return 'Sem resultado registrado pelo ger
  return RESULT_LABEL[rec.result]+' desde '+dm(rec.set||rec.day)+'.';}
 function resultStageText(d){try{const b=one('header .crm360-center-status-btn.is-active[data-status]',d);return b&&alertVisible(b)?fold(b.innerText):'';}catch{return '';}}
 // Prévia (nada gravado aqui). mode: register = novo atendimento com resultado; label = só marca no gerenciador; reschedule = só muda o prazo.
-// Prazos relativos dos atalhos. Não altera o calendário global nem datas digitadas.
+// Prazos relativos dos atalhos: pulam sábado, domingo e feriado nacional de data fixa. Não altera o calendário global nem datas digitadas.
 function quickDay(days){
  let date=followDate(days);
- while(rbWeekend(date))date=rbAddDays(date,1);
+ while(rbOff(date))date=rbAddDays(date,1);
  return date;
 }
 function quickSlot(ctx,date,exact){
@@ -5146,7 +5149,7 @@ function quickSlot(ctx,date,exact){
  if(!validDay(date)||date<followDate(1)||date>limit)return null;
  for(let day=date;day<=limit;day=rbAddDays(day,1)){
   if(exact&&day!==date)break;
-  if(rbWeekend(day))continue;
+  if(exact?rbWeekend(day):rbOff(day))continue;
   for(let minutes=540;minutes<1080;minutes+=15){
    const time=String(Math.floor(minutes/60)).padStart(2,'0')+':'+String(minutes%60).padStart(2,'0');
    if(!used.has(day+' '+time))return {date:day,time};
@@ -5165,9 +5168,9 @@ function buildPreview(ctx,kind,date,swap){
   return {p,id:r.id,kind,mode:'native',stage:stageOf(d),ok:true,text:'Abre o formulário de perda do próprio CRM. Você escolhe o motivo e confirma lá. O resultado só é marcado quando o CRM mostrar o card como perdido.'+nativeDateWarning()};}
  let cad=null;
  if(kind==='cadencia'){const c=cadPlan(p,r.id,date);if(!c.ok)return {p,id:r.id,kind,ok:false,text:c.text};cad=c.cad;date=c.date;}
- if(kind==='cad_adiar'){const c=cadGet(p,r.id);if(!c||c.st!=='ativa')return {p,id:r.id,kind,ok:false,text:'Card fora de cadência.'};if(!validDay(date)||rbWeekend(date))return {p,id:r.id,kind,ok:false,text:'Escolha um dia útil.'};const P=cadCfg()[c.c];cad={c:c.c,n:c.n,total:P.passos.length,ch:'note',note:'Cadência · '+P.nome+' · tentativa '+Math.min(c.n+1,P.passos.length)+'/'+P.passos.length+' adiada. '+cadNextLine(c.c,c.n)};}
+ if(kind==='cad_adiar'){const c=cadGet(p,r.id);if(!c||c.st!=='ativa')return {p,id:r.id,kind,ok:false,text:'Card fora de cadência.'};if(!validDay(date)||rbOff(date))return {p,id:r.id,kind,ok:false,text:'Escolha um dia útil.'};const P=cadCfg()[c.c];cad={c:c.c,n:c.n,total:P.passos.length,ch:'note',note:'Cadência · '+P.nome+' · tentativa '+Math.min(c.n+1,P.passos.length)+'/'+P.passos.length+' adiada. '+cadNextLine(c.c,c.n)};}
  if(kind==='cad_incluir'){const c=cadDraft;if(!c||c.p!==p||c.id!==r.id||c.next!==date)return {p,id:r.id,kind,ok:false,text:'Confira a cadência e a data.'};if(cadGet(p,r.id)?.st==='ativa')return {p,id:r.id,kind,ok:false,text:'Card já está em cadência.'};const P=cadCfg()[c.c];cad={c:c.c,n:c.n,start:c.start,last:c.last,total:P.passos.length,ch:'note',note:(c.n?'Retomada '+c.n+'/'+P.passos.length+' · '+P.nome+' · incluído na cadência (tentativa '+c.n+' feita em '+dm(c.last)+'). ':'Cadência · '+P.nome+' · incluído na cadência. ')+cadNextLine(c.c,c.n)};}
- if(kind==='cadencia'&&rbWeekend(date))return {p,id:r.id,kind,ok:false,text:'Escolha um dia útil.'};
+ if(kind==='cadencia'&&rbOff(date))return {p,id:r.id,kind,ok:false,text:'Escolha um dia útil.'};
  const preset=Object.hasOwn(CARD_RESULTS,kind)?CARD_RESULTS[kind]:null;
  if((preset||kind==='aguardando')&&attended){
   const stage=stageOf(d);
@@ -5416,7 +5419,7 @@ function cadGet(p,k){return cadAll()[p]?.[k]||null;}
 function cadSave(v){try{persistChecked(localStorage,CAD_KEY,v);}catch{throw Error('Cadência local não salva. Confira o card sem repetir.');}if(currentTab==='day')try{dayRender();}catch{}if(currentTab==='cad')try{cadTabRender();}catch{}return true;}
 // 0.9.3.0: cada mudança salva da cadência passa pelo histórico comercial (início, tentativa, encerramento).
 function cadPut(p,k,s,meta){const v=cadAll(),old=v[p]?.[k]||null;(v[p]||(v[p]={}))[k]=s;const ok=cadSave(v);if(ok)evFromCadence(p,k,old,s,meta);return ok;}
-function cadStepDate(c,start,i){const P=cadCfg()[c],dia=i<P.passos.length?P.passos[i][0]:P.perdido;let d=rbAddDays(start,dia);while(rbWeekend(d))d=rbAddDays(d,1);return d;}
+function cadStepDate(c,start,i){const P=cadCfg()[c],dia=i<P.passos.length?P.passos[i][0]:P.perdido;let d=rbAddDays(start,dia);while(rbOff(d))d=rbAddDays(d,1);return d;}
 // Data do próximo compromisso depois de fazer a tentativa n+1 (ou da conferência final).
 function cadNextDate(s){const d=cadStepDate(s.c,s.start,s.n+1),min=quickDay(1);return d<min?min:d;}
 function cadSig(s){return s?[s.c,s.n,s.start,s.next,s.st].join('|'):'';}
@@ -5655,7 +5658,7 @@ function cadSync(ctx,h){
  const mk=(t,cls,parent)=>{const b=el('button',t,parent,cls);b.type='button';b.disabled=running||blocked;return b;};
  const act=fn=>async()=>{try{await fn();}catch(e){resultMsg={p,id:r.id,kind:'error',text:e.message};}box.dataset.sig='';quickSync();};
  const toggle=(label)=>{const b=mk(keepOpen?'Fechar ▾':label,'sr-cad-toggle',head);b.disabled=false;b.onclick=()=>{box.dataset.open=keepOpen?'':'1';box.dataset.sig='';cadSync(ctx,h);};return b;};
- const ask=(kind,date)=>{if(running||blocked||!cardMatches(ctx,h))return;if(!validDay(date)||rbWeekend(date)){resultMsg={p,id:r.id,kind:'error',text:'Escolha um dia útil.'};quickSync();return;}resultMsg=null;resultResumeOpen=null;resultPending=resultPreview(ctx,kind,date);quickSync();};
+ const ask=(kind,date)=>{if(running||blocked||!cardMatches(ctx,h))return;if(!validDay(date)||rbOff(date)){resultMsg={p,id:r.id,kind:'error',text:'Escolha um dia útil.'};quickSync();return;}resultMsg=null;resultResumeOpen=null;resultPending=resultPreview(ctx,kind,date);quickSync();};
  const head=el('div',undefined,box,'sr-cad-head');el('span','Cadência',head,'sr-cad-tag');
  const key=p+':'+r.id;
  box.dataset.open=keepOpen?'1':'';
@@ -5811,7 +5814,7 @@ function cadSync(ctx,h){
   if(ui.date){
    const dr=el('div',undefined,left,'sr-row');
    const dt=el('input',undefined,dr);dt.type='date';dt.min=followDate(1);dt.max=followDate(FOLLOW_MAX_DAYS);dt.value=want;dt.setAttribute('aria-label','Data da próxima tentativa');dt.title=lastStep?'Conferência final nesta data':'Tentativa '+(s.n+2)+' nesta data';
-   dt.onchange=()=>{if(!validDay(dt.value))return;if(dt.value<followDate(1)){cadToast(key,'A data precisa ser a partir de amanhã ('+dm(followDate(1))+').');redraw();return;}if(rbWeekend(dt.value)){cadToast(key,'Escolha um dia útil.');redraw();return;}cadPick.set(key,{n:s.n,day:dt.value});redraw();};
+   dt.onchange=()=>{if(!validDay(dt.value))return;if(dt.value<followDate(1)){cadToast(key,'A data precisa ser a partir de amanhã ('+dm(followDate(1))+').');redraw();return;}if(rbOff(dt.value)){cadToast(key,'Escolha um dia útil.');redraw();return;}cadPick.set(key,{n:s.n,day:dt.value});redraw();};
   }
   const go=mk('','sr-btn sr-cad-go',acts);go.append(lastStep?'Sem retorno · Encerrar':'Sem retorno · Próximo passo',cadIcon('arrow'));
   go.title='Confirma que você fez a tentativa '+(s.n+1)+' e não teve resposta: registra no CRM a nota "Retomada '+(s.n+1)+'/'+total+'", conclui o compromisso atual e agenda '+(lastStep?'a conferência final':'a tentativa '+(s.n+2))+(pv.ok?' para '+dm(pv.date)+' às '+pv.time:'')+'. Só mostra sucesso depois de conferir no CRM.';
@@ -5837,7 +5840,7 @@ function cadSync(ctx,h){
  if(ui.defer){
   const xr=el('div',undefined,box,'sr-row sr-cad-deferrow');
   el('span',done?'Adiar a conferência final para':'Adiar a tentativa '+(s.n+1)+' para',xr,'sr-cad-note');
-  const ad=el('input',undefined,xr);ad.type='date';ad.value=quickDay(1)>s.next?quickDay(1):(()=>{let x=rbAddDays(s.next,1);while(rbWeekend(x))x=rbAddDays(x,1);return x;})();ad.min=followDate(1);ad.max=followDate(FOLLOW_MAX_DAYS);ad.setAttribute('aria-label','Adiar a tentativa para');
+  const ad=el('input',undefined,xr);ad.type='date';ad.value=quickDay(1)>s.next?quickDay(1):(()=>{let x=rbAddDays(s.next,1);while(rbOff(x))x=rbAddDays(x,1);return x;})();ad.min=followDate(1);ad.max=followDate(FOLLOW_MAX_DAYS);ad.setAttribute('aria-label','Adiar a tentativa para');
   const adBtn=mk('Adiar','sr-cad-defer',xr);adBtn.title='Muda o prazo do compromisso pendente no CRM (ou cria um, se o card estiver sem) e a data da tentativa. Abre a prévia.';
   adBtn.onclick=()=>ask('cad_adiar',ad.value);
   const cl=mk('Cancelar','sr-cad-link',xr);cl.disabled=false;cl.onclick=()=>{ui.defer=false;redraw();};

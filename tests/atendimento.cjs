@@ -1336,7 +1336,7 @@ await chip.getByText(/2 seus · 1 fora da cadência/).waitFor();
   const [day,next]=await p.evaluate(()=>{
    const target=days=>{
     const d=new Date();d.setDate(d.getDate()+days);
-    while([6,0].includes(d.getDay()))d.setDate(d.getDate()+1);
+    while([6,0].includes(d.getDay())||['01-01','04-21','05-01','09-07','10-12','11-02','11-15','11-20','12-25'].includes(d.toLocaleDateString('sv-SE').slice(5)))d.setDate(d.getDate()+1);
     return d.toLocaleDateString('sv-SE');
    };
    document.querySelector('.crm360-card[data-opportunity-id="11"]').dataset.nextDueAt=target(1)+' 09:00:00';
@@ -1539,7 +1539,7 @@ await chip.getByText(/2 seus · 1 fora da cadência/).waitFor();
   await p.click('.sr-cad-toggle');
   await p.selectOption('.sr-cad select[aria-label="Última tentativa feita"]','1');
   await p.click('.sr-cad .sr-cad-local');await status(p,'Incluído na cadência');
-  const [hoje,longe,longeDm]=await p.evaluate(()=>{const d=new Date();d.setDate(d.getDate()+8);while([0,6].includes(d.getDay()))d.setDate(d.getDate()+1);const l=d.toLocaleDateString('sv-SE');return [new Date().toLocaleDateString('sv-SE'),l,l.slice(8,10)+'/'+l.slice(5,7)];});
+  const [hoje,longe,longeDm]=await p.evaluate(()=>{const d=new Date();d.setDate(d.getDate()+8);while([0,6].includes(d.getDay())||['01-01','04-21','05-01','09-07','10-12','11-02','11-15','11-20','12-25'].includes(d.toLocaleDateString('sv-SE').slice(5)))d.setDate(d.getDate()+1);const l=d.toLocaleDateString('sv-SE');return [new Date().toLocaleDateString('sv-SE'),l,l.slice(8,10)+'/'+l.slice(5,7)];});
   const dt='.sr-cad input[aria-label="Data da próxima tentativa"]';
   await p.click('.sr-cad .sr-cad-date');
   await p.fill(dt,hoje);await p.locator(dt).dispatchEvent('change');
@@ -1568,7 +1568,7 @@ await chip.getByText(/2 seus · 1 fora da cadência/).waitFor();
  },'2');
  // 0.9.6.0: agenda cheia no dia previsto: a próxima etapa já mostra a primeira vaga livre e o clique agenda nela.
  await test('Cadência com dia lotado mostra e usa a primeira vaga livre',async p=>{
-  const alvo=await p.evaluate(()=>{const d=new Date();d.setDate(d.getDate()+3);while([0,6].includes(d.getDay()))d.setDate(d.getDate()+1);return d.toLocaleDateString('sv-SE');});
+  const alvo=await p.evaluate(()=>{const d=new Date();d.setDate(d.getDate()+3);while([0,6].includes(d.getDay())||['01-01','04-21','05-01','09-07','10-12','11-02','11-15','11-20','12-25'].includes(d.toLocaleDateString('sv-SE').slice(5)))d.setDate(d.getDate()+1);return d.toLocaleDateString('sv-SE');});
   // Desde a 0.10.7.0 não há limite por dia: o dia só lota quando os 36 horários (9h às 17h45) estão ocupados.
   await p.evaluate(a=>{const hoje=new Date().toLocaleDateString('sv-SE'),m={};
    for(let n=0;n<36;n++){const t=540+n*15;m[900+n]={day:hoje,slot:a+' '+String(Math.floor(t/60)).padStart(2,'0')+':'+String(t%60).padStart(2,'0'),misses:0,result:'aguardando'};}

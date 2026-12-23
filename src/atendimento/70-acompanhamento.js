@@ -121,8 +121,10 @@ function completedTaskProof(d,r,a){
 // sem requisição nativa pendente. Não grava nada. Se qualquer condição falhar antes do GET, devolve ok:false e
 // Uma falha de recarga mantém o card aberto para revisão.
 // 0.6.9.5.1: o CRM mantém consultas contínuas abertas (jQuery.active nunca zera). Conta só as da Central.
+// 0.10.9.0: a lista de modelos de e-mail (templates/ID) fica de fora. É só leitura, o CRM a pede a cada abertura do card e ela já levou 13 s,
+// o que fazia a conferência desistir depois de uma gravação que tinha dado certo.
 const occInflight=new Set();let occTrackOn=false;
-function occTrackInstall(){const jq=window.jQuery;if(occTrackOn||typeof jq!=='function')return occTrackOn;try{jq(document).on('ajaxSend.sphubsOccTrack',(_e,x,o)=>{if(/\/opportunity_center\//.test(String(o?.url||'')))occInflight.add(x);}).on('ajaxComplete.sphubsOccTrack',(_e,x)=>{occInflight.delete(x);});occTrackOn=true;}catch(e){fault('crm','central','observar_requisicoes','operacional',e);}return occTrackOn;}
+function occTrackInstall(){const jq=window.jQuery;if(occTrackOn||typeof jq!=='function')return occTrackOn;try{jq(document).on('ajaxSend.sphubsOccTrack',(_e,x,o)=>{if(/\/opportunity_center\/(?!templates(?:[\/?]|$))/.test(String(o?.url||'')))occInflight.add(x);}).on('ajaxComplete.sphubsOccTrack',(_e,x)=>{occInflight.delete(x);});occTrackOn=true;}catch(e){fault('crm','central','observar_requisicoes','operacional',e);}return occTrackOn;}
 function occIdle(){for(const x of [...occInflight])if(!x||x.readyState===4)occInflight.delete(x);const jq=window.jQuery;return occTrackOn&&occInflight.size===0&&jq?.ajaxSettings?.global!==false;}
 occTrackInstall();
 async function centerAjaxIdle(maxMs,stableMs=300){

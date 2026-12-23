@@ -1,3 +1,9 @@
+# SPHubs 0.10.9.0 · Cadência pula feriado e conferência sem falso travamento
+
+Pedido do Caio em 23/12/2026. A cadência e os prazos sugeridos dentro do card caíam em 25/12. Agora pulam sábado, domingo e feriado nacional de data fixa, como a janela Cadência e o lote. A data de um retorno combinado, escolhida à mão, continua livre.
+
+Os cards travavam em Pendências com tudo gravado (visto em #2331, #2334 e #2173). Ao abrir ou atualizar um card, o CRM pede a lista de modelos de e-mail (`opportunity_center/templates/ID`), que levou 13 s no teste. A conferência esperava esse pedido por 5 s e desistia. Agora ele não conta como gravação pendente.
+
 # SPHubs 0.10.8.0 · Número do card no quadro Cliente
 
 Pedido do Caio em 23/12/2026. Ao abrir um card, o quadro **Cliente** do CRM ganha a linha **Número do card** (`#2330`). Só visual.
