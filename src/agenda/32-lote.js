@@ -123,7 +123,7 @@ function myOverdue(){
 }
 function dueRender(){
  const u=rbUI,q=overdueQueue;if(!u)return;u.dueList.replaceChildren();
- if(!q||q.p!==activePipeline()){u.dueInfo.textContent='Os vencidos do Kanban carregado aparecem aqui. Os de outros responsáveis não entram.';u.dueTools.hidden=true;return;}
+ if(!q||q.p!==activePipeline()){u.dueInfo.textContent='Os vencidos do Kanban carregado aparecem aqui. Os de outros responsáveis ficam em Todos os atrasados do Kanban.';u.dueTools.hidden=true;return;}
  for(const k of [...q.picked])if(!q.items.some(x=>x.id===k&&dueSelectable(x)))q.picked.delete(k);
  const mine=q.items.filter(x=>x.owner==='mine'),unknown=q.items.filter(x=>!x.owner),others=q.items.length-mine.length-unknown.length;
  const inCad=mine.filter(x=>x.cad).length,blocked=mine.filter(x=>x.blocked).length;
@@ -242,6 +242,7 @@ function rbDueCheck(r,t,dueAt){
  if(r.state==='overdue'&&(driveDate(dueAt)>=driveTime()||Number(t.counts.activity_overdue)!==1))throw Error('Vencimento não confirmado pelo servidor.');
 }
 async function rbReadServer(r,p){
+ if(rbJob?.owners)return allReadServer(r,p);
  const quick=rbUserOk?rbBlock.get(r.id)?.card:null;
  if(quick){
   const {j,t}=await rbTimelineDue(r.id),a=blockPending(quick,t.items,{opp:r.id,p,me:ME_ID});
@@ -270,6 +271,7 @@ function rbPost(k,x,step,onSend){
 }
 // Mostra o novo prazo no Kanban com a função do próprio CRM. Só visual: uma falha aqui não muda o resultado.
 function rbBoardCard(k,json){
+ if(rbJob?.owners&&!liveMarkMap().has(k))return;
  try{const card=json?.card||json?.data?.card;
   if(card&&typeof window.crm360KanbanUpdateCard==='function')window.crm360KanbanUpdateCard(card,{opportunityId:k});
   else if(typeof window.crm360KanbanRefreshCard==='function')window.crm360KanbanRefreshCard(k);
@@ -288,8 +290,9 @@ async function rbOne(r,p,x,item){
   step.postMs=Date.now()-started;
   if(res.reply==='reload'){step.httpStatus=res.status;throw Error('O CRM recusou a gravação (HTTP '+res.status+').');}
   item.status='uncertain';sanPersist();
-  if(res.reply==='ok'){rbSent.set(x.id,res.json);return;}
-  const state=await rbSettle(r,p,item,[0,3000,6000,10000]);
+  if(res.reply==='ok'&&!rbJob?.owners){rbSent.set(x.id,res.json);return;}
+  // Card de outro responsável não vem no bloco: é relido aqui mesmo.
+  const state=await rbSettle(r,p,item,res.reply==='ok'?[0,1500,3000,6000]:[0,3000,6000,10000]);
   if(state==='done'){rbBoardCard(x.id,res.json);return;}
   if(res.reply==='refused'&&state==='old')return skip('O CRM não aceitou o novo prazo'+(res.json?.message?': '+norm(String(res.json.message)).slice(0,120):'')+'. O prazo antigo continua.');
   throw Error('O CRM não confirmou o novo prazo. Confira o card antes de repetir.');
@@ -331,6 +334,7 @@ function dueOwnersFrom(ids,changed,me){
 function rbJobValid(j){
  const ids=a=>Array.isArray(a)&&a.length<=5000&&a.every(k=>typeof k==='string'&&/^[1-9]\d*$/.test(k))&&new Set(a).size===a.length;
  return !!j&&typeof j==='object'&&['1','2'].includes(j.p)&&ids(j.queue)&&ids(j.check)&&!!j.opts&&/^\d{4}-\d{2}-\d{2}$/.test(j.opts.date||'')&&
+  (j.owners===undefined||!!j.owners&&typeof j.owners==='object'&&[...j.queue,...j.check].every(k=>/^\d+$/.test(j.owners[k]||'')))&&
   ['total','done','already','skipped'].every(k=>Number.isInteger(j[k])&&j[k]>=0);
 }
 // </pure:rbRules>
@@ -348,7 +352,7 @@ function rbReloadText(code=0){const n=code||traffic.snapshot().reload;return 'O 
 
 // Leitura do prazo atual no servidor quando a gravação ficou sem prova na tela. Só GET.
 async function rbSettle(r,p,item,waits=[0,3000,6000,10000]){
- const step=item.steps?.[0]||{},key=String(step.activityId||''),old=String(step.due||''),desired=String(step.desiredDue||'');let state='unknown';
+ const owner=allOwnerOf(r.id),step=item.steps?.[0]||{},key=String(step.activityId||''),old=String(step.due||''),desired=String(step.desiredDue||'');let state='unknown';
  if(!id(key)||!desired)return state;
  for(const ms of waits){
   if(ms){rbNote='relendo o card no servidor';await wait(ms);}
@@ -356,7 +360,7 @@ async function rbSettle(r,p,item,waits=[0,3000,6000,10000]){
   try{
    const j=await readFinancialJSON('/admin/crm_kanban360/opportunity_center/load/'+r.id,{cache:'no-store',timeoutMs:25000},'proof'),b=j.data?.bootstrap,o=b?.opportunity;
    if(!o||id(o.id??o.opportunity_id)!==r.id||id(o.pipeline_id)!==p||id(b.current_staff_id)!==ME_ID)break;
-   state=rbServerState(b,{opp:r.id,key,old,desired,owner:ME_ID});
+   state=owner?lotState(b,{opp:r.id,p,me:ME_ID,owner,key,old,desired}):rbServerState(b,{opp:r.id,key,old,desired,owner:ME_ID});
    if(state==='done'||state==='old'&&step.httpStatus)break;
   }catch(e){if(!e.transient)break;}
  }
@@ -455,7 +459,7 @@ async function rbRun(){
  const issue=compatibilityProblem();if(issue)throw Error(issue);
  ensureBoardIdle();scan();sanGuard();
  // Depois de recarregar, o Kanban volta só com a primeira página: carrega o resto sozinho se faltar card da fila.
- if(rbJob.queue.some(k=>!liveMarkMap().has(k))&&paginationButtons(paginationBoard()).length){
+ if(!rbJob.owners&&rbJob.queue.some(k=>!liveMarkMap().has(k))&&paginationButtons(paginationBoard()).length){
   await loadFullBoard();if(!lastLoad?.completed)throw Error('O carregamento do Kanban parou antes do fim. Clique em Retomar para tentar de novo.');scan();
  }
  await rbUnpaused();
@@ -480,11 +484,11 @@ async function rbRun(){
     if(rbStopRequested||stopScan){stop={kind:'user',text:'Parado por você.'};break;}
     if(activePipeline()!==p){stop={kind:'other',text:'O funil mudou.'};break;}
     if(JSON.stringify(rbOptions())!==settings){stop={kind:'other',text:'A configuração mudou.'};break;}
-    const k=rbJob.queue[0],row=rows.find(v=>v.id===k);
+    const k=rbJob.queue[0],row=rows.find(v=>v.id===k)||(rbJob.owners?{id:k,name:allQueue?.items.find(v=>v.id===k)?.name||'',stage:'?',state:'overdue'}:null);
     followGlobalStop.textContent='Parar lote ('+(rbStartLeft-rbTodo()+1)+'/'+rbStartLeft+')';scanContext='Reagendamento em lote · '+(rbStartLeft-rbTodo()+1)+'/'+rbStartLeft+' · #'+k;syncMini();
-    if(!row||!liveMarkMap().has(k)){skip(k,null,'Card não está no Kanban carregado (filtro, etapa ou responsável mudou).');continue;}
+    if(!row||!rbJob.owners&&!liveMarkMap().has(k)){skip(k,null,'Card não está no Kanban carregado (filtro, etapa ou responsável mudou).');continue;}
     if(cardBlocked(p,k)){skip(k,null,'Pendência de execução neste card. Confira em Pendências.');continue;}
-    await rbWarm(p);
+    if(!rbJob.owners)await rbWarm(p);
     const x=await rbNext(p,k,row);
     if(!x)continue; // parada pedida durante a espera
     if(!x.ok){if(x.read&&x.desired&&x.desired===x.oldDue)drop(k,'already');else skip(k,x,x.reason);continue;}
@@ -528,7 +532,7 @@ async function rbRun(){
 let rbStarted=0,rbStartLeft=0;
 function rbSummary(j){return j.done+' reagendados'+(j.already?' · '+j.already+' já estavam na data':'')+(j.skipped?' · '+j.skipped+' pulados':'')+(j.check.length?' · '+j.check.length+' a conferir':'');}
 function rbFinish(stop,p){
- const j=rbJob;for(const k of [...boardSelection])if(boardPid===p&&!j.queue.includes(k))boardSelection.delete(k);
+ const j=rbJob;if(j.owners)allAfterRun();for(const k of [...boardSelection])if(boardPid===p&&!j.queue.includes(k))boardSelection.delete(k);
  rbLast={text:rbSummary(j),stop:stop?.text||''};
  // Sem parada e só com cards a conferir: a fila acabou; eles ficam em Pendências, mas podem ser relidos pelo mesmo botão.
  if(stop||j.check.length){j.kind=stop?.kind||'reload';j.reason=stop?.text||'O CRM não confirmou '+j.check.length+' card(s). Os demais foram concluídos.';j.pageAt=rbPageAt;try{rbJobSave();}catch{}}
@@ -550,6 +554,7 @@ async function rbUnpaused(){
  }
 }
 function rbChosen(){
+ if(allOn())return allPicked().map(x=>({id:x.id,name:x.name,read:true,include:true,oldDue:x.due}));
  const p=activePipeline(),live=liveMarkMap(),q=overdueQueue;
  const ids=rbUI.source==='marks'?boardPid===p?[...boardSelection]:[]:q?.p===p?[...q.picked]:[];
  const due=k=>{const raw=norm((live.get(k)?.closest('.crm360-card')||live.get(k))?.getAttribute('data-next-due-at')).split(/[ T]/);return structuredSlot(raw[0],raw[1]||'00:00');};
@@ -567,10 +572,12 @@ async function rbStart(){
  ensureBoardIdle();scan();sanGuard();
  if(rbLeft())throw Error('Há um reagendamento pausado. Retome ou descarte antes de começar outro.');
  const v=rbPreview();if(v.error)throw Error(v.error);if(!v.items.length)throw Error('Nenhum card escolhido.');if(!v.days.length)throw Error(v.bad[0]?.reason||'Confira a data.');
+ const others=allOn()?allOthers():[],owners=allOn()?Object.fromEntries(allPicked().map(x=>[x.id,x.owner])):null;
+ if(others.length&&!rbUI.allOk.checked)throw Error('Marque a confirmação dos cards de outros responsáveis.');
  const n=v.items.length,o=rbOptions(),last=v.days[v.days.length-1][0];
- if(!confirm('Reagendar '+n+(n===1?' card':' cards')+' para '+rbDay(last)+'?\n\nTodos vão para esse mesmo dia. Só o prazo muda, sem novo atendimento.\nPode usar outra aba enquanto isso; só não feche esta. Você pode pausar ou parar quando quiser.'))return;
+ if(!confirm('Reagendar '+n+(n===1?' card':' cards')+' para '+rbDay(last)+'?\n\nTodos vão para esse mesmo dia. Só o prazo muda, sem novo atendimento.\n'+(others.length?'\nInclui '+others.length+(others.length===1?' card de outro responsável: ':' cards de outros responsáveis: ')+allPeople(others)+'.\n':'')+'Pode usar outra aba enquanto isso; só não feche esta. Você pode pausar ou parar quando quiser.'))return;
  rbSavePrefs();
- rbJob={p:activePipeline(),queue:v.items.map(x=>x.id),check:[],opts:rbJobOpts(),total:n,done:0,already:0,skipped:0,at:Date.now()};
+ rbJob={p:activePipeline(),queue:v.items.map(x=>x.id),check:[],opts:rbJobOpts(),total:n,done:0,already:0,skipped:0,at:Date.now(),...(owners?{owners}:{})};
  rbJobSave();await rbGo();
 }
 function rbJobOpts(){const u=rbUI;return {date:u.date.value,timeMode:u.timeMode.value,time:u.time.value,weekend:u.weekend.checked};}
@@ -618,26 +625,27 @@ function rbRefresh(){
  }
  const v=DEFAULTS[p]?rbPreview():{items:[],days:[],bad:[],error:''},n=v.items.length,q=overdueQueue?.p===p?overdueQueue:null;
  u.srcDue.textContent='Meus atrasados ('+(q?q.picked.size:0)+')';u.srcMarks.textContent='Marcados no Kanban ('+(boardPid===p?boardSelection.size:0)+')';
- u.srcDue.setAttribute('aria-pressed',String(u.source!=='marks'));u.srcMarks.setAttribute('aria-pressed',String(u.source==='marks'));
- u.srcDue.classList.toggle('primary',u.source!=='marks');u.srcMarks.classList.toggle('primary',u.source==='marks');
+ u.srcDue.setAttribute('aria-pressed',String(u.source==='due'));u.srcMarks.setAttribute('aria-pressed',String(u.source==='marks'));
+ u.srcDue.classList.toggle('primary',u.source==='due');u.srcMarks.classList.toggle('primary',u.source==='marks');
  u.count.textContent=!DEFAULTS[p]?'Abra o Kanban de um funil':n?n+(n===1?' card':' cards')+' para reagendar':u.source==='marks'?'Nenhum card marcado no Kanban':q?.items.some(x=>dueSelectable(x)&&dueAuto(x))?'Nenhum card marcado em Escolher cards':'Nenhum atrasado seu fora da cadência';
  u.info.textContent=v.error||(v.days.length?'Previsão: '+v.days.slice(0,8).map(([d,c])=>rbDay(d)+' · '+c).join('  |  ')+(v.days.length>8?'  |  … até '+rbDay(v.days[v.days.length-1][0]):''):n?v.bad[0]?.reason||'':'');
- if(dueAsking&&u.source!=='marks')u.info.textContent='Conferindo no CRM quais atrasados são seus…';
- else if(dueAskError&&u.source!=='marks'&&!v.error)u.info.textContent=(u.info.textContent?u.info.textContent+' · ':'')+'Não consegui conferir todos os responsáveis: '+dueAskError;
+ if(dueAsking&&u.source==='due')u.info.textContent='Conferindo no CRM quais atrasados são seus…';
+ else if(dueAskError&&u.source==='due'&&!v.error)u.info.textContent=(u.info.textContent?u.info.textContent+' · ':'')+'Não consegui conferir todos os responsáveis: '+dueAskError;
  u.info.className=v.error||n&&!v.days.length?'warn':'muted';
  let more=0;try{more=paginationButtons(paginationBoard()).length;}catch{}
- u.more.hidden=!more||u.source==='marks';
- u.exec.disabled=scanning||busy||dueAsking&&u.source!=='marks'||!n||!v.days.length||!!v.error;u.exec.textContent=n?'Reagendar '+(n===1?'1 card':n+' cards'):'Reagendar';
+ u.more.hidden=!more||u.source!=='due';
+ const wait=allRefresh();
+ u.exec.disabled=wait||scanning||busy||dueAsking&&u.source==='due'||!n||!v.days.length||!!v.error;u.exec.textContent=n?'Reagendar '+(n===1?'1 card':n+' cards'):'Reagendar';
  u.timeRow.hidden=u.timeMode.value==='keep';
- u.pickBox.hidden=u.source==='marks';
+ u.pickBox.hidden=u.source!=='due';
 }
 const rbPageAt=Date.now();
 function rbRender(){
  if(!rbUI)return;const p=activePipeline();
  // Abrir a tela conta os vencidos do Kanban carregado e confere no CRM, em bloco, quais são seus (com ou sem a tag).
- if(!rbRunning&&!scanning&&DEFAULTS[p]&&rbUI.source!=='marks'&&(pid!==p||overdueQueue?.p!==p||overdueQueue.today!==followDate(0)))try{if(pid!==p||!rows.length)scan();dueLoad();}catch{}
- dueRender();rbRenderResults();rbRefresh();
- if(!dueAskError&&!body.hidden&&rbUI.source!=='marks'&&overdueQueue?.p===p&&!(rbJob&&rbLeft()))dueAsk(p);
+ if(!rbRunning&&!scanning&&DEFAULTS[p]&&rbUI.source==='due'&&(pid!==p||overdueQueue?.p!==p||overdueQueue.today!==followDate(0)))try{if(pid!==p||!rows.length)scan();dueLoad();}catch{}
+ dueRender();allRender();rbRenderResults();rbRefresh();
+ if(!dueAskError&&!body.hidden&&rbUI.source==='due'&&overdueQueue?.p===p&&!(rbJob&&rbLeft()))dueAsk(p);
 }
 function rbRenderResults(){
  if(!rbUI)return;const u=rbUI;u.result.replaceChildren();const log=sanLog;
@@ -654,11 +662,14 @@ function rbRenderResults(){
  const sr=el('div',undefined,u.state,'row');u.reload=btn(sr,'Recarregar e continuar',rbReload);u.reload.classList.add('primary');u.resume=btn(sr,'Retomar',rbResume);u.resume.classList.add('primary');btn(sr,'Descartar o que falta',rbDiscard);
  // Tela única: quais cards, para quando e o botão.
  u.setup=el('div',undefined,v,'section');
- const src=el('div',undefined,u.setup,'row');u.srcDue=btn(src,'Meus atrasados',myOverdue);u.srcMarks=btn(src,'Marcados no Kanban',()=>{rbUI.source='marks';rbRender();});
+ const src=el('div',undefined,u.setup,'row');u.srcDue=btn(src,'Meus atrasados',myOverdue);u.srcMarks=btn(src,'Marcados no Kanban',()=>{rbUI.source='marks';rbRender();});u.srcAll=btn(src,'Todos os atrasados do Kanban',allOverdue);u.srcAll.title='Conta o funil inteiro no CRM, inclusive os cards de outros responsáveis';
  u.count=el('p','',u.setup,'sanCount');
  const main=el('div',undefined,u.setup,'row');
  u.date=field(main,'Nova data','date');u.date.value=followDate(1);u.date.min=followDate(0);u.date.max=followDate(FOLLOW_MAX_DAYS);
  u.info=el('p','',u.setup,'muted');
+ u.allBox=el('div',undefined,u.setup);u.allBox.hidden=true;u.allOwners=el('div',undefined,u.allBox,'sanList');
+ {const d=el('details',undefined,u.allBox);el('summary','Escolher cards',d);u.allList=el('div',undefined,d,'sanList');u.allList.style.maxHeight='220px';}
+ u.allOkLabel=el('label',undefined,u.setup,'warn');u.allOkLabel.hidden=true;u.allOk=el('input',undefined,u.allOkLabel);u.allOk.type='checkbox';u.allOkText=el('strong','',u.allOkLabel);u.allOk.onchange=()=>rbRefresh();
  u.exec=btn(u.setup,'Reagendar',rbStart);u.exec.classList.add('primary');
  u.more=btn(u.setup,'Há mais cards no Kanban: carregar todos e contar de novo',async()=>{await loadFullBoard();myOverdue();});u.more.hidden=true;
  btn(wallet,'Reagendar meus atrasados',myOverdue);btn(wallet,'Meus sem compromisso → agenda',myNoAppointment);

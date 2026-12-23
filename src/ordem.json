@@ -17,6 +17,7 @@
  "atendimento/70-acompanhamento.js",
  "agenda/31-reagendar.js",
  "agenda/32-lote.js",
+ "agenda/33-lote-todos.js",
  "atendimento/71-resultado-e-fila.js",
  "comercial/80-cadencia.js",
  "ui/51-meu-dia.js",
