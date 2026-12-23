@@ -142,7 +142,7 @@ const pend=c=>c.acts.filter(a=>a.status==='pending'),cad=(p,k,f='2')=>p.evaluate
   const y=await cad(p,'230');assert.deepEqual([y.n,y.st,y.next],[2,'ativa',util(day(1))]);
  });
  await test('Pôr vários na Renovação: a abertura já feita conta como 1ª tentativa',antigo(),async(p,s)=>{
-  await p.j.getByRole('button',{name:'Fora da cadência (2)'}).click();await p.j.getByLabel('Marcar todos').check();await p.j.locator('aside').getByRole('button',{name:'Renovação',exact:true}).click();await p.rodape('Tudo gravado');
+  await p.j.getByRole('button',{name:'Fora da cadência (2)'}).click();await p.j.getByLabel('Marcar todos').check();await p.j.locator('aside').getByRole('button',{name:'Renovação',exact:true}).click();for(let t=0;s.posts.filter(x=>x.r==='save_interaction').length<2&&t<600;t++)await new Promise(r=>setTimeout(r,100));await p.rodape('Tudo gravado');
   const b=k=>s.posts.find(x=>x.r==='save_interaction'&&x.id===k).body,m=day(-13);assert.ok(b('230').startsWith('Retomada 1/6 · '+REN+' · incluído na cadência (tentativa 1 feita em '+m.slice(8,10)+'/'+m.slice(5,7)+')'),b('230'));assert.ok(b('207').startsWith('Cadência · '+REN+' · incluído na cadência'));
   assert.equal((await cad(p,'230')).n,1);assert.equal((await cad(p,'207','1')).n,0);for(const k of ['230','207'])assert.equal(pend(s.cards.get(k)).length,1);
  });

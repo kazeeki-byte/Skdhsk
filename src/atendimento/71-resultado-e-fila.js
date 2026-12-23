@@ -640,10 +640,10 @@ function resultStatusText(rec){if(!rec)return 'Sem resultado registrado pelo ger
  return RESULT_LABEL[rec.result]+' desde '+dm(rec.set||rec.day)+'.';}
 function resultStageText(d){try{const b=one('header .crm360-center-status-btn.is-active[data-status]',d);return b&&alertVisible(b)?fold(b.innerText):'';}catch{return '';}}
 // Prévia (nada gravado aqui). mode: register = novo atendimento com resultado; label = só marca no gerenciador; reschedule = só muda o prazo.
-// Prazos relativos dos atalhos. Não altera o calendário global nem datas digitadas.
+// Prazos relativos dos atalhos: pulam sábado, domingo e feriado nacional de data fixa. Não altera o calendário global nem datas digitadas.
 function quickDay(days){
  let date=followDate(days);
- while(rbWeekend(date))date=rbAddDays(date,1);
+ while(rbOff(date))date=rbAddDays(date,1);
  return date;
 }
 function quickSlot(ctx,date,exact){
@@ -664,7 +664,7 @@ function quickSlot(ctx,date,exact){
  if(!validDay(date)||date<followDate(1)||date>limit)return null;
  for(let day=date;day<=limit;day=rbAddDays(day,1)){
   if(exact&&day!==date)break;
-  if(rbWeekend(day))continue;
+  if(exact?rbWeekend(day):rbOff(day))continue;
   for(let minutes=540;minutes<1080;minutes+=15){
    const time=String(Math.floor(minutes/60)).padStart(2,'0')+':'+String(minutes%60).padStart(2,'0');
    if(!used.has(day+' '+time))return {date:day,time};
@@ -683,9 +683,9 @@ function buildPreview(ctx,kind,date,swap){
   return {p,id:r.id,kind,mode:'native',stage:stageOf(d),ok:true,text:'Abre o formulário de perda do próprio CRM. Você escolhe o motivo e confirma lá. O resultado só é marcado quando o CRM mostrar o card como perdido.'+nativeDateWarning()};}
  let cad=null;
  if(kind==='cadencia'){const c=cadPlan(p,r.id,date);if(!c.ok)return {p,id:r.id,kind,ok:false,text:c.text};cad=c.cad;date=c.date;}
- if(kind==='cad_adiar'){const c=cadGet(p,r.id);if(!c||c.st!=='ativa')return {p,id:r.id,kind,ok:false,text:'Card fora de cadência.'};if(!validDay(date)||rbWeekend(date))return {p,id:r.id,kind,ok:false,text:'Escolha um dia útil.'};const P=cadCfg()[c.c];cad={c:c.c,n:c.n,total:P.passos.length,ch:'note',note:'Cadência · '+P.nome+' · tentativa '+Math.min(c.n+1,P.passos.length)+'/'+P.passos.length+' adiada. '+cadNextLine(c.c,c.n)};}
+ if(kind==='cad_adiar'){const c=cadGet(p,r.id);if(!c||c.st!=='ativa')return {p,id:r.id,kind,ok:false,text:'Card fora de cadência.'};if(!validDay(date)||rbOff(date))return {p,id:r.id,kind,ok:false,text:'Escolha um dia útil.'};const P=cadCfg()[c.c];cad={c:c.c,n:c.n,total:P.passos.length,ch:'note',note:'Cadência · '+P.nome+' · tentativa '+Math.min(c.n+1,P.passos.length)+'/'+P.passos.length+' adiada. '+cadNextLine(c.c,c.n)};}
  if(kind==='cad_incluir'){const c=cadDraft;if(!c||c.p!==p||c.id!==r.id||c.next!==date)return {p,id:r.id,kind,ok:false,text:'Confira a cadência e a data.'};if(cadGet(p,r.id)?.st==='ativa')return {p,id:r.id,kind,ok:false,text:'Card já está em cadência.'};const P=cadCfg()[c.c];cad={c:c.c,n:c.n,start:c.start,last:c.last,total:P.passos.length,ch:'note',note:(c.n?'Retomada '+c.n+'/'+P.passos.length+' · '+P.nome+' · incluído na cadência (tentativa '+c.n+' feita em '+dm(c.last)+'). ':'Cadência · '+P.nome+' · incluído na cadência. ')+cadNextLine(c.c,c.n)};}
- if(kind==='cadencia'&&rbWeekend(date))return {p,id:r.id,kind,ok:false,text:'Escolha um dia útil.'};
+ if(kind==='cadencia'&&rbOff(date))return {p,id:r.id,kind,ok:false,text:'Escolha um dia útil.'};
  const preset=Object.hasOwn(CARD_RESULTS,kind)?CARD_RESULTS[kind]:null;
  if((preset||kind==='aguardando')&&attended){
   const stage=stageOf(d);

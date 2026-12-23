@@ -500,4 +500,30 @@ test('Saneamento 3 · percebe campo que mudou junto',()=>{
  test('Filtrar 3 · filtro da tela volta como lista de tags',()=>assert.deepEqual(ffSnapshot({owner_id:'137','tag_ids[0]':11,'tag_ids[1]':2,mine:0}),{tag_ids:['11','2'],owner_id:'137',mine:0}));
 }
 
+// ---------- Feriado na cadência (0.10.9.0) ----------
+{
+ const line=re=>{const m=src.match(re);if(!m)throw Error('Trecho não encontrado: '+re);return m[0];};
+ const at=today=>new Function('followDate','cadCfg',[
+  line(/^function rbAddDays\(.*$/m),line(/^function rbWeekend\(.*$/m),line(/^const RB_HOLIDAYS=.*$/m),line(/^function rbOff\(.*$/m),
+  line(/^function quickDay\([\s\S]*?^\}/m),line(/^function cadStepDate\(.*$/m),line(/^function cadNextDate\(.*$/m),
+  'return {quickDay,cadStepDate,cadNextDate};'].join('\n'))((n,base)=>{const d=base?new Date(base):new Date(today+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10);},()=>({renovacao:{passos:[[0],[1],[3],[6],[10],[14]],perdido:17}}));
+ test('Feriado 1 · etapa que cai em 25/12 (sexta) vai para segunda, 28/12',()=>{
+  const x=at('2026-12-23');assert.equal(x.cadStepDate('renovacao','2026-12-22',2),'2026-12-28');assert.equal(x.cadStepDate('renovacao','2026-12-23',1),'2026-12-24');
+ });
+ test('Feriado 2 · prazo sugerido e próxima data também pulam o feriado',()=>{
+  const x=at('2026-12-24');assert.equal(x.quickDay(1),'2026-12-28');assert.equal(x.cadNextDate({c:'renovacao',start:'2026-12-01',n:1}),'2026-12-28');
+  assert.equal(at('2026-12-30').quickDay(2),'2027-01-04');
+ });
+}
+
+// ---------- Pedidos que seguram a conferência (0.10.9.0) ----------
+test('Conferência · modelos de e-mail lentos não contam como pedido pendente; gravação e leitura do card contam',()=>{
+ const on={},jq=()=>({on(ev,fn){on[ev.split('.')[0]]=fn;return this;}});jq.ajaxSettings={};
+ const a=src.indexOf('const occInflight=new Set();'),b=src.indexOf('async function centerAjaxIdle(');assert.ok(a>0&&b>a);
+ const occIdle=new Function('window','document','fault',src.slice(a,b)+'\nreturn occIdle;')({jQuery:jq},{},()=>{});
+ const base='https://crm.test/admin/crm_kanban360/opportunity_center/';
+ on.ajaxSend(0,{readyState:1},{url:base+'templates/2331?channel=email'});assert.equal(occIdle(),true);
+ for(const u of ['load/2331','complete_activity/2331','save_interaction/2331']){const x={readyState:1};on.ajaxSend(0,x,{url:base+u});assert.equal(occIdle(),false);on.ajaxComplete(0,x);assert.equal(occIdle(),true);}
+});
+
 console.log('unit: '+count+' testes aprovados');

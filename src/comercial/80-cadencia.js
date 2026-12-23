@@ -33,7 +33,7 @@ function cadGet(p,k){return cadAll()[p]?.[k]||null;}
 function cadSave(v){try{persistChecked(localStorage,CAD_KEY,v);}catch{throw Error('Cadência local não salva. Confira o card sem repetir.');}if(currentTab==='day')try{dayRender();}catch{}if(currentTab==='cad')try{cadTabRender();}catch{}return true;}
 // 0.9.3.0: cada mudança salva da cadência passa pelo histórico comercial (início, tentativa, encerramento).
 function cadPut(p,k,s,meta){const v=cadAll(),old=v[p]?.[k]||null;(v[p]||(v[p]={}))[k]=s;const ok=cadSave(v);if(ok)evFromCadence(p,k,old,s,meta);return ok;}
-function cadStepDate(c,start,i){const P=cadCfg()[c],dia=i<P.passos.length?P.passos[i][0]:P.perdido;let d=rbAddDays(start,dia);while(rbWeekend(d))d=rbAddDays(d,1);return d;}
+function cadStepDate(c,start,i){const P=cadCfg()[c],dia=i<P.passos.length?P.passos[i][0]:P.perdido;let d=rbAddDays(start,dia);while(rbOff(d))d=rbAddDays(d,1);return d;}
 // Data do próximo compromisso depois de fazer a tentativa n+1 (ou da conferência final).
 function cadNextDate(s){const d=cadStepDate(s.c,s.start,s.n+1),min=quickDay(1);return d<min?min:d;}
 function cadSig(s){return s?[s.c,s.n,s.start,s.next,s.st].join('|'):'';}
@@ -272,7 +272,7 @@ function cadSync(ctx,h){
  const mk=(t,cls,parent)=>{const b=el('button',t,parent,cls);b.type='button';b.disabled=running||blocked;return b;};
  const act=fn=>async()=>{try{await fn();}catch(e){resultMsg={p,id:r.id,kind:'error',text:e.message};}box.dataset.sig='';quickSync();};
  const toggle=(label)=>{const b=mk(keepOpen?'Fechar ▾':label,'sr-cad-toggle',head);b.disabled=false;b.onclick=()=>{box.dataset.open=keepOpen?'':'1';box.dataset.sig='';cadSync(ctx,h);};return b;};
- const ask=(kind,date)=>{if(running||blocked||!cardMatches(ctx,h))return;if(!validDay(date)||rbWeekend(date)){resultMsg={p,id:r.id,kind:'error',text:'Escolha um dia útil.'};quickSync();return;}resultMsg=null;resultResumeOpen=null;resultPending=resultPreview(ctx,kind,date);quickSync();};
+ const ask=(kind,date)=>{if(running||blocked||!cardMatches(ctx,h))return;if(!validDay(date)||rbOff(date)){resultMsg={p,id:r.id,kind:'error',text:'Escolha um dia útil.'};quickSync();return;}resultMsg=null;resultResumeOpen=null;resultPending=resultPreview(ctx,kind,date);quickSync();};
  const head=el('div',undefined,box,'sr-cad-head');el('span','Cadência',head,'sr-cad-tag');
  const key=p+':'+r.id;
  box.dataset.open=keepOpen?'1':'';
@@ -428,7 +428,7 @@ function cadSync(ctx,h){
   if(ui.date){
    const dr=el('div',undefined,left,'sr-row');
    const dt=el('input',undefined,dr);dt.type='date';dt.min=followDate(1);dt.max=followDate(FOLLOW_MAX_DAYS);dt.value=want;dt.setAttribute('aria-label','Data da próxima tentativa');dt.title=lastStep?'Conferência final nesta data':'Tentativa '+(s.n+2)+' nesta data';
-   dt.onchange=()=>{if(!validDay(dt.value))return;if(dt.value<followDate(1)){cadToast(key,'A data precisa ser a partir de amanhã ('+dm(followDate(1))+').');redraw();return;}if(rbWeekend(dt.value)){cadToast(key,'Escolha um dia útil.');redraw();return;}cadPick.set(key,{n:s.n,day:dt.value});redraw();};
+   dt.onchange=()=>{if(!validDay(dt.value))return;if(dt.value<followDate(1)){cadToast(key,'A data precisa ser a partir de amanhã ('+dm(followDate(1))+').');redraw();return;}if(rbOff(dt.value)){cadToast(key,'Escolha um dia útil.');redraw();return;}cadPick.set(key,{n:s.n,day:dt.value});redraw();};
   }
   const go=mk('','sr-btn sr-cad-go',acts);go.append(lastStep?'Sem retorno · Encerrar':'Sem retorno · Próximo passo',cadIcon('arrow'));
   go.title='Confirma que você fez a tentativa '+(s.n+1)+' e não teve resposta: registra no CRM a nota "Retomada '+(s.n+1)+'/'+total+'", conclui o compromisso atual e agenda '+(lastStep?'a conferência final':'a tentativa '+(s.n+2))+(pv.ok?' para '+dm(pv.date)+' às '+pv.time:'')+'. Só mostra sucesso depois de conferir no CRM.';
@@ -454,7 +454,7 @@ function cadSync(ctx,h){
  if(ui.defer){
   const xr=el('div',undefined,box,'sr-row sr-cad-deferrow');
   el('span',done?'Adiar a conferência final para':'Adiar a tentativa '+(s.n+1)+' para',xr,'sr-cad-note');
-  const ad=el('input',undefined,xr);ad.type='date';ad.value=quickDay(1)>s.next?quickDay(1):(()=>{let x=rbAddDays(s.next,1);while(rbWeekend(x))x=rbAddDays(x,1);return x;})();ad.min=followDate(1);ad.max=followDate(FOLLOW_MAX_DAYS);ad.setAttribute('aria-label','Adiar a tentativa para');
+  const ad=el('input',undefined,xr);ad.type='date';ad.value=quickDay(1)>s.next?quickDay(1):(()=>{let x=rbAddDays(s.next,1);while(rbOff(x))x=rbAddDays(x,1);return x;})();ad.min=followDate(1);ad.max=followDate(FOLLOW_MAX_DAYS);ad.setAttribute('aria-label','Adiar a tentativa para');
   const adBtn=mk('Adiar','sr-cad-defer',xr);adBtn.title='Muda o prazo do compromisso pendente no CRM (ou cria um, se o card estiver sem) e a data da tentativa. Abre a prévia.';
   adBtn.onclick=()=>ask('cad_adiar',ad.value);
   const cl=mk('Cancelar','sr-cad-link',xr);cl.disabled=false;cl.onclick=()=>{ui.defer=false;redraw();};
