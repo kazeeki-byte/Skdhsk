@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         SPHubs - Gerenciador de Carteira
 // @namespace    caio-sp-segmed
-// @version      0.10.10.0
+// @version      0.10.11.0
 // @description  Atendimento por card com cadência de retomadas, retomada de marcados, preservação do retorno, rascunhos e conferência financeira
 // @match        https://app.crmsphubs.com.br/admin/*
 // @run-at       document-idle
@@ -12,6 +12,7 @@
 // ==/UserScript==
 (() => {
 'use strict';
+// 0.10.11.0: o painel de WhatsApp do card, recolhido, não faz mais o CRM consultar o Z-PRO (12 a 18 s por vez, com todo o resto esperando). A consulta sai quando você abre o painel, e espera se o Gerenciador estiver gravando.
 // 0.10.10.0: abrir, atualizar e gravar num card ficam mais rápidos. O CRM pedia os Textos rápidos do card 3 ou 4 vezes iguais e respondia um por vez (até 18 s de fila); agora sai um pedido só e a resposta é reaproveitada por 5 min.
 // 0.10.9.1: a conferência depois de gravar espera a resposta do CRM por até 60 s. Ele atende um pedido por vez e a atualização do card ficava atrás dos modelos de e-mail; aos 12 s o Gerenciador desistia e o card travava em Pendências com tudo gravado.
 // 0.10.9.0: a cadência e os prazos sugeridos dentro do card pulam feriado nacional de data fixa, como a janela Cadência e o lote já faziam. Quem escolhe a data de um retorno combinado continua livre para usar o feriado. A conferência depois de gravar não espera mais a lista de modelos de e-mail do CRM, que demorava e travava o card em Pendências com tudo gravado.
@@ -128,7 +129,7 @@
 // 0.6.8: leitura de agenda tolerante a transições do Kanban; observador de avisos só durante execuções;
 // rastreio nativo completo (rede, histórico após reabertura, atributos do card). Gravações e provas inalteradas.
 // 0.9.1.0: configuração central. Versão e identidade do usuário num lugar só; as conferências de identidade continuam onde estavam.
-const VERSION='0.10.10.0';
+const VERSION='0.10.11.0';
 const ME_ID='137',ME_NAME='Caio Nunes Amelotti';
 // 0.9.1.0: registro central de falhas. Guarda só o que ajuda a diagnosticar: quando, versão, módulo, operação, etapa,
 // categoria (critica | operacional | visual), um código técnico, se a operação pode ser recuperada e quantas vezes repetiu.
@@ -3262,8 +3263,43 @@ function qtTransport(origin,newXHR,now){
  };
 }
 // </pure:textosRapidos>
+// 0.10.11.0: o atendimento de WhatsApp do card (zpro_attendance/bootstrap) consulta o Z-PRO e leva 12 a 18 s. Enquanto isso o CRM não responde mais nada:
+// medido, o mesmo load leva 0,6 s sozinho e 12,2 s junto. O CRM faz essa consulta a cada abertura do card e a repete a cada 15 s sem ticket, mesmo com o painel recolhido.
+// Agora ela só sai com o painel de WhatsApp aberto, e nunca durante uma gravação do Gerenciador. Ao abrir o painel, o próprio CRM pede de novo.
+// <pure:whatsappPainel>
+const WA_OPEN_MS=900,WA_CLOSED_MS=600,WA_WRITE_MS=90000;
+function waBootstrap(o,origin){try{const u=new URL(o.url,origin);return String(o.type||o.method||'GET').toUpperCase()==='GET'&&u.origin===new URL(origin).origin&&/\/crm_kanban360\/zpro_attendance\/bootstrap\/[1-9]\d*$/.test(u.pathname);}catch{return false;}}
+// state(): {open: painel aberto, user: você abriu, writing: Gerenciador gravando}. Devolve 'send', 'drop' ou '' (esperar).
+function waDecide(m,s,now){
+ if(!s.open&&!s.user){m.open=0;if(!m.closed)m.closed=now;return now-m.closed>=WA_CLOSED_MS?'drop':'';}
+ m.closed=0;if(!m.open)m.open=now;
+ if(s.writing&&now-m.at<WA_WRITE_MS)return '';
+ return s.user||now-m.open>=WA_OPEN_MS?'send':'';
+}
+function waTransport(origin,newXHR,now,state){
+ return o=>{
+  if(!waBootstrap(o,origin))return;
+  let off=false,x=null;
+  return {
+   send(headers,done){
+    const m={at:now(),open:0,closed:0};
+    const go=()=>{
+     if(off)return;const act=waDecide(m,state(),now());
+     if(!act){setTimeout(go,150);return;}
+     if(act==='drop'){off=true;done(0,'abort');return;}
+     x=newXHR();x.onload=x.onerror=x.ontimeout=()=>{if(!off)done(x.status||0,x.statusText||'error',x.status?{text:x.responseText}:undefined,x.status?x.getAllResponseHeaders():'');};
+     x.open('GET',o.url,true);for(const [k,v] of Object.entries(headers))x.setRequestHeader(k,v);x.send();
+    };
+    go();
+   },
+   abort(){off=true;try{x?.abort();}catch{}}
+  };
+ };
+}
+// </pure:whatsappPainel>
+function waState(){const r=one('#crm360-zpro-att-root');let user=false;try{user=panelFold.userWa;}catch{}return {open:!!r&&r.classList.contains('is-open'),user,writing:quickRunning||followRunning};}
 let qtOn=false;
-function qtInstall(){const jq=window.jQuery;if(qtOn||typeof jq?.ajaxTransport!=='function')return;try{const t=qtTransport(location.origin,()=>new XMLHttpRequest(),()=>Date.now());jq.ajaxTransport('+*',o=>t(o));qtOn=true;}catch(e){fault('crm','central','textos_rapidos','operacional',e);}}
+function qtInstall(){const jq=window.jQuery;if(qtOn||typeof jq?.ajaxTransport!=='function')return;try{const t=qtTransport(location.origin,()=>new XMLHttpRequest(),()=>Date.now());const w=waTransport(location.origin,()=>new XMLHttpRequest(),()=>Date.now(),waState);jq.ajaxTransport('+*',o=>t(o)||w(o));qtOn=true;}catch(e){fault('crm','central','textos_rapidos','operacional',e);}}
 qtInstall();
 occTrackInstall();
 async function centerAjaxIdle(maxMs,stableMs=300){

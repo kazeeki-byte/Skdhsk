@@ -547,4 +547,21 @@ test('Conferência · modelos de e-mail lentos não contam como pedido pendente;
  })().catch(e=>{console.error(e);process.exit(1);});
 }
 
+// ---------- Painel de WhatsApp do card (0.10.11.0) ----------
+{
+ const {waBootstrap,waDecide}=pure('whatsappPainel',['waBootstrap','waDecide']),O='https://crm.test',B=O+'/admin/crm_kanban360/zpro_attendance/';
+ const run=(states,step=150)=>{const m={at:0,open:0,closed:0};for(let i=0,t=1;i<states.length;i++,t+=step){const r=waDecide(m,states[i],t);if(r)return [r,i];}return ['',-1];};
+ const S=(open,user,writing)=>({open,user,writing}),rep=(x,n)=>Array(n).fill(x);
+ test('WhatsApp 1 · só a consulta inicial entra; mensagens e envio seguem direto',()=>{
+  assert.ok(waBootstrap({url:B+'bootstrap/2357?phone='},O));for(const o of [{url:B+'messages/2357'},{url:B+'send/2357',type:'POST'},{url:B+'bootstrap/2357',type:'POST'},{url:'https://outro.test/admin/crm_kanban360/zpro_attendance/bootstrap/1'}])assert.ok(!waBootstrap(o,O));
+ });
+ test('WhatsApp 2 · painel recolhido descarta; aberto que o Gerenciador recolhe em seguida também',()=>{
+  assert.equal(run(rep(S(false,false,false),10))[0],'drop');assert.equal(run([...rep(S(true,false,false),4),...rep(S(false,false,false),10)])[0],'drop');
+ });
+ test('WhatsApp 3 · painel que fica aberto consulta; aberto por você consulta na hora; gravação segura até acabar',()=>{
+  assert.equal(run(rep(S(true,false,false),10))[0],'send');assert.deepEqual(run([S(true,true,false)]),['send',0]);
+  assert.deepEqual(run([...rep(S(true,true,true),5),S(true,true,false)]),['send',5]);assert.equal(run(rep(S(true,true,true),700))[0],'send');
+ });
+}
+
 console.log('unit: '+count+' testes aprovados');

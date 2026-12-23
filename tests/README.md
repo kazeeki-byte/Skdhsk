@@ -1,3 +1,7 @@
+# SPHubs 0.10.11.0 · Painel de WhatsApp recolhido não segura o CRM
+
+Com a 0.10.10.0 a gravação continuou em 31 s (diagnóstico do Caio, 23/12, 16h09). Causa medida no CRM real: `zpro_attendance/bootstrap/ID`, a conexão do painel de WhatsApp, leva 12 a 18 s, e nesse tempo o CRM não responde mais nada da mesma sessão (`load`: 0,6 s sozinho, 12,2 s junto). O CRM faz essa consulta em toda abertura do card e a repete a cada 15 s quando não há ticket. Agora só sai com o painel aberto e fora de gravação.
+
 # SPHubs 0.10.10.0 · Um pedido só de Textos rápidos
 
 A 0.10.9.1 parou de travar, mas levava 26 s por card, 21 s só esperando o CRM. A fila é dos "Textos rápidos" (`opportunity_center/templates/ID?channel=note`): o próprio CRM faz 3 ou 4 pedidos iguais a cada abertura ou atualização e responde um por vez. Agora sai um, e os repetidos recebem a mesma resposta por 5 min (por card e canal). Erro não é guardado. As versões anteriores chamavam isso de modelos de e-mail, por engano.
