@@ -164,8 +164,43 @@ function qtTransport(origin,newXHR,now){
  };
 }
 // </pure:textosRapidos>
+// 0.10.11.0: o atendimento de WhatsApp do card (zpro_attendance/bootstrap) consulta o Z-PRO e leva 12 a 18 s. Enquanto isso o CRM não responde mais nada:
+// medido, o mesmo load leva 0,6 s sozinho e 12,2 s junto. O CRM faz essa consulta a cada abertura do card e a repete a cada 15 s sem ticket, mesmo com o painel recolhido.
+// Agora ela só sai com o painel de WhatsApp aberto, e nunca durante uma gravação do Gerenciador. Ao abrir o painel, o próprio CRM pede de novo.
+// <pure:whatsappPainel>
+const WA_OPEN_MS=900,WA_CLOSED_MS=600,WA_WRITE_MS=90000;
+function waBootstrap(o,origin){try{const u=new URL(o.url,origin);return String(o.type||o.method||'GET').toUpperCase()==='GET'&&u.origin===new URL(origin).origin&&/\/crm_kanban360\/zpro_attendance\/bootstrap\/[1-9]\d*$/.test(u.pathname);}catch{return false;}}
+// state(): {open: painel aberto, user: você abriu, writing: Gerenciador gravando}. Devolve 'send', 'drop' ou '' (esperar).
+function waDecide(m,s,now){
+ if(!s.open&&!s.user){m.open=0;if(!m.closed)m.closed=now;return now-m.closed>=WA_CLOSED_MS?'drop':'';}
+ m.closed=0;if(!m.open)m.open=now;
+ if(s.writing&&now-m.at<WA_WRITE_MS)return '';
+ return s.user||now-m.open>=WA_OPEN_MS?'send':'';
+}
+function waTransport(origin,newXHR,now,state){
+ return o=>{
+  if(!waBootstrap(o,origin))return;
+  let off=false,x=null;
+  return {
+   send(headers,done){
+    const m={at:now(),open:0,closed:0};
+    const go=()=>{
+     if(off)return;const act=waDecide(m,state(),now());
+     if(!act){setTimeout(go,150);return;}
+     if(act==='drop'){off=true;done(0,'abort');return;}
+     x=newXHR();x.onload=x.onerror=x.ontimeout=()=>{if(!off)done(x.status||0,x.statusText||'error',x.status?{text:x.responseText}:undefined,x.status?x.getAllResponseHeaders():'');};
+     x.open('GET',o.url,true);for(const [k,v] of Object.entries(headers))x.setRequestHeader(k,v);x.send();
+    };
+    go();
+   },
+   abort(){off=true;try{x?.abort();}catch{}}
+  };
+ };
+}
+// </pure:whatsappPainel>
+function waState(){const r=one('#crm360-zpro-att-root');let user=false;try{user=panelFold.userWa;}catch{}return {open:!!r&&r.classList.contains('is-open'),user,writing:quickRunning||followRunning};}
 let qtOn=false;
-function qtInstall(){const jq=window.jQuery;if(qtOn||typeof jq?.ajaxTransport!=='function')return;try{const t=qtTransport(location.origin,()=>new XMLHttpRequest(),()=>Date.now());jq.ajaxTransport('+*',o=>t(o));qtOn=true;}catch(e){fault('crm','central','textos_rapidos','operacional',e);}}
+function qtInstall(){const jq=window.jQuery;if(qtOn||typeof jq?.ajaxTransport!=='function')return;try{const t=qtTransport(location.origin,()=>new XMLHttpRequest(),()=>Date.now());const w=waTransport(location.origin,()=>new XMLHttpRequest(),()=>Date.now(),waState);jq.ajaxTransport('+*',o=>t(o)||w(o));qtOn=true;}catch(e){fault('crm','central','textos_rapidos','operacional',e);}}
 qtInstall();
 occTrackInstall();
 async function centerAjaxIdle(maxMs,stableMs=300){

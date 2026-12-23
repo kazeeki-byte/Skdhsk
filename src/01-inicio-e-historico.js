@@ -1,5 +1,6 @@
 (() => {
 'use strict';
+// 0.10.11.0: o painel de WhatsApp do card, recolhido, não faz mais o CRM consultar o Z-PRO (12 a 18 s por vez, com todo o resto esperando). A consulta sai quando você abre o painel, e espera se o Gerenciador estiver gravando.
 // 0.10.10.0: abrir, atualizar e gravar num card ficam mais rápidos. O CRM pedia os Textos rápidos do card 3 ou 4 vezes iguais e respondia um por vez (até 18 s de fila); agora sai um pedido só e a resposta é reaproveitada por 5 min.
 // 0.10.9.1: a conferência depois de gravar espera a resposta do CRM por até 60 s. Ele atende um pedido por vez e a atualização do card ficava atrás dos modelos de e-mail; aos 12 s o Gerenciador desistia e o card travava em Pendências com tudo gravado.
 // 0.10.9.0: a cadência e os prazos sugeridos dentro do card pulam feriado nacional de data fixa, como a janela Cadência e o lote já faziam. Quem escolhe a data de um retorno combinado continua livre para usar o feriado. A conferência depois de gravar não espera mais a lista de modelos de e-mail do CRM, que demorava e travava o card em Pendências com tudo gravado.
