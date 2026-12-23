@@ -345,8 +345,9 @@ test('Lote 3 · prazo no servidor: novo, antigo ou desconhecido',()=>{
  assert.equal(rbServerState(b(o.desired),o),'done');assert.equal(rbServerState(b(o.old),o),'old');assert.equal(rbServerState(b('2026-12-30 10:00'),o),'unknown');
 });
 test('Lote 4 · fila guardada estragada é ignorada',()=>{
- const j={p:'1',queue:['1'],check:[],opts:{date:'2026-12-22'},placed:{},total:1,done:0,already:0,skipped:0};
- assert.equal(rbJobValid(j),true);assert.equal(rbJobValid({...j,queue:['1','1']}),false);assert.equal(rbJobValid({...j,p:'3'}),false);assert.equal(rbJobValid(null),false);
+ const j={p:'1',queue:['1'],check:[],opts:{date:'2026-12-22'},total:1,done:0,already:0,skipped:0};
+ assert.equal(rbJobValid(j),true);assert.equal(rbJobValid({...j,opts:{...j.opts,cap:'10'},placed:{'1':'2026-12-22'}}),true); // fila pausada antes da 0.10.7.0
+ assert.equal(rbJobValid({...j,queue:['1','1']}),false);assert.equal(rbJobValid({...j,p:'3'}),false);assert.equal(rbJobValid(null),false);
 });
 }
 // ---------- Monitor de pagamentos (0.10.1.0) ----------

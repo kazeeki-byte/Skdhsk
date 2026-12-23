@@ -1,3 +1,7 @@
+# SPHubs 0.10.7.0 · Reagendar em lote sem limite por dia
+
+Pedido do Caio em 23/12/2026. O campo **Máximo por dia** saiu de Mais ▾ → Lote, junto com as opções que só serviam a ele. Todos os cards vão para a **Nova data**; se ela cair em sábado, domingo ou feriado nacional de data fixa, vão para o próximo dia útil. A cadência também deixa de ter limite por dia (só valia quando o campo era mexido na página). Fila pausada na versão anterior continua funcionando, sem o limite.
+
 # SPHubs 0.10.6.0 · Filtrar e marcar
 
 Mais ▾ → Carteira → Filtrar e marcar. Código em `src/crm/25-filtrar-e-marcar.js`. Nada é gravado no CRM.

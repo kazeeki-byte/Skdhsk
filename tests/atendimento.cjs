@@ -1559,8 +1559,10 @@ await chip.getByText(/2 seus · 1 fora da cadência/).waitFor();
  // 0.9.6.0: agenda cheia no dia previsto: a próxima etapa já mostra a primeira vaga livre e o clique agenda nela.
  await test('Cadência com dia lotado mostra e usa a primeira vaga livre',async p=>{
   const alvo=await p.evaluate(()=>{const d=new Date();d.setDate(d.getDate()+3);while([0,6].includes(d.getDay()))d.setDate(d.getDate()+1);return d.toLocaleDateString('sv-SE');});
-  await p.evaluate(()=>{const s=document.querySelector('#sphubs-carteira-v02').shadowRoot;const c=[...s.querySelectorAll('select')].find(x=>[...x.options].some(o=>o.textContent==='3 por dia'));c.value='3';c.dispatchEvent(new Event('change'));});
-  await p.evaluate(a=>localStorage['sphubs-rb-ocupacao-v0697']=JSON.stringify({'1':{'901':{day:a},'902':{day:a},'903':{day:a}}}),alvo);
+  // Desde a 0.10.7.0 não há limite por dia: o dia só lota quando os 36 horários (9h às 17h45) estão ocupados.
+  await p.evaluate(a=>{const hoje=new Date().toLocaleDateString('sv-SE'),m={};
+   for(let n=0;n<36;n++){const t=540+n*15;m[900+n]={day:hoje,slot:a+' '+String(Math.floor(t/60)).padStart(2,'0')+':'+String(t%60).padStart(2,'0'),misses:0,result:'aguardando'};}
+   localStorage['sphubs-resultados-v070']=JSON.stringify({'1':m});},alvo);
   await p.click('.sr-cad-toggle');
   await p.selectOption('.sr-cad select[aria-label="Cadência"]','novo');
   await p.selectOption('.sr-cad select[aria-label="Última tentativa feita"]','1');

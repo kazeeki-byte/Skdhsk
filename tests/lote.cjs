@@ -96,14 +96,15 @@ const jobs=p=>p.evaluate(()=>localStorage.getItem('sphubs-rb-fila-v097'));
   try{await fn(p,s);assert.deepEqual(p.erros,[]);console.log(++n,name,'('+Math.round((Date.now()-t)/1000)+' s)');}
   catch(e){console.error('FALHOU',name,p.erros,'\n',await p.evaluate(()=>document.querySelector('#sphubs-carteira-v02')?.shadowRoot.querySelector('.panel')?.innerText.slice(0,1800)).catch(()=>''),'\nposts',s.posts,await jobs(p).catch(()=>''));throw e;}
   finally{await p.close();}}
- const conferir=(s,cap)=>{const por={};for(const c of s.cards.values()){if(c.owner!==137)continue;const d=c.due.slice(0,10);assert.ok(d>=day(1),c.id+' ficou em '+d);assert.ok(!weekend(d));por[d]=(por[d]||0)+1;}assert.ok(Object.values(por).every(x=>x<=cap),JSON.stringify(por));};
+ // Sem limite por dia (0.10.7.0): todos os cards do Caio no mesmo dia, o primeiro dia útil a partir de amanhã.
+ const conferir=s=>{let alvo=1;while(weekend(day(alvo)))alvo++;for(const c of s.cards.values())if(c.owner===137)assert.equal(c.due.slice(0,10),day(alvo),'card '+c.id);};
 
- await test('35 cards de uma vez: um botão, uma confirmação, até 10 por dia',crm(36,{136:{owner:1}}),async(p,s)=>{
-  await abrirLote(p);await texto(p,'35 cards para reagendar');
+ await test('35 cards de uma vez: um botão, uma confirmação, todos no mesmo dia',crm(36,{136:{owner:1}}),async(p,s)=>{
+  await abrirLote(p);await texto(p,'35 cards para reagendar');assert.equal(await p.painel.getByText('Máximo por dia').count(),0);
   if(process.env.PRINTS)await p.screenshot({path:process.env.PRINTS+'/1-tela-unica.png'});
   await p.painel.getByText('Reagendar 35 cards',{exact:true}).click();
   if(process.env.PRINTS){await p.waitForTimeout(9000);await p.screenshot({path:process.env.PRINTS+'/2-rodando.png'});}
-  await fim(p);assert.equal(p.confirms.length,1);assert.equal(s.posts.length,35);assert.equal(new Set(s.posts).size,35);assert.ok(!s.posts.includes('136'));conferir(s,10);assert.equal(await jobs(p),null);
+  await fim(p);assert.equal(p.confirms.length,1);assert.equal(s.posts.length,35);assert.equal(new Set(s.posts).size,35);assert.ok(!s.posts.includes('136'));conferir(s);assert.equal(await jobs(p),null);
   assert.ok(!s.abertos,'abriu card');assert.equal(await p.evaluate(()=>window.atualizados),35);
  });
  for(const code of [419,403])await test('HTTP '+code+' ao salvar: recarrega, relê e continua sem repetir os salvos',crm(5),async(p,s)=>{
@@ -111,23 +112,23 @@ const jobs=p=>p.evaluate(()=>localStorage.getItem('sphubs-rb-fila-v097'));
   await texto(p,code===419?'Pausado · faltam 2 de 5 · 3 para conferir':'Pausado · faltam 2 de 5 · 1 para conferir');await texto(p,new RegExp('HTTP '+code));
   if(process.env.PRINTS&&code===419)await p.screenshot({path:process.env.PRINTS+'/3-pausado-419.png'});
   await p.painel.getByText('Recarregar e continuar',{exact:true}).click();await fim(p);
-  assert.equal(p.confirms.length,1);conferir(s,10);const c={};for(const id of s.posts)c[id]=(c[id]||0)+1;
+  assert.equal(p.confirms.length,1);conferir(s);const c={};for(const id of s.posts)c[id]=(c[id]||0)+1;
   assert.deepEqual(Object.values(c).sort(),[1,1,1,1,2]);assert.equal(c[s.posts[2]],2); // só o recusado foi reenviado
  });
  await test('F5 manual com fila pausada: mostra Retomar e não grava sozinho',crm(4),async(p,s)=>{
   s.onPost=(id,k)=>k===2?419:null;await abrirLote(p);await p.painel.getByText('Reagendar 4 cards',{exact:true}).click();await texto(p,'Pausado · faltam 2 de 4 · 2 para conferir');
   await p.reload();await texto(p,'Retomar (4)');await p.waitForTimeout(2500);assert.equal(s.posts.length,2);
-  await p.painel.getByText('Retomar (4)',{exact:true}).click();await fim(p);conferir(s,10);
+  await p.painel.getByText('Retomar (4)',{exact:true}).click();await fim(p);conferir(s);
  });
  await test('CRM leva 15 s para salvar (caso do #2130): espera e segue',Object.assign(crm(3),{lento:15000}),async(p,s)=>{
-  s.onPost=(id,k)=>k===1?'lento':null;await abrirLote(p);await p.painel.getByText('Reagendar 3 cards',{exact:true}).click();await fim(p);assert.equal(s.posts.length,3);conferir(s,10);
+  s.onPost=(id,k)=>k===1?'lento':null;await abrirLote(p);await p.painel.getByText('Reagendar 3 cards',{exact:true}).click();await fim(p);assert.equal(s.posts.length,3);conferir(s);
  });
  await test('Salvou, mas a resposta se perdeu: relê no servidor e segue sem repetir o POST',crm(3),async(p,s)=>{
-  s.onPost=(id,k)=>k===1?'perdida':null;await abrirLote(p);await p.painel.getByText('Reagendar 3 cards',{exact:true}).click();await fim(p);assert.equal(s.posts.length,3);conferir(s,10);
+  s.onPost=(id,k)=>k===1?'perdida':null;await abrirLote(p);await p.painel.getByText('Reagendar 3 cards',{exact:true}).click();await fim(p);assert.equal(s.posts.length,3);conferir(s);
  });
  await test('CRM não gravou e não respondeu: depois da recarga lê o prazo antigo e reenvia uma vez',crm(3),async(p,s)=>{
   s.onPost=(id,k)=>k===1?'sumiu':null;await abrirLote(p);await p.painel.getByText('Reagendar 3 cards',{exact:true}).click();
-  await texto(p,/não confirmou 1 card/,120000);assert.equal(s.posts.length,3);assert.equal(s.posts.filter(x=>x==='101').length,1);await p.painel.getByText('Recarregar e continuar',{exact:true}).click();await fim(p);assert.deepEqual(s.posts.filter(x=>x==='101').length,2);conferir(s,10);
+  await texto(p,/não confirmou 1 card/,120000);assert.equal(s.posts.length,3);assert.equal(s.posts.filter(x=>x==='101').length,1);await p.painel.getByText('Recarregar e continuar',{exact:true}).click();await fim(p);assert.deepEqual(s.posts.filter(x=>x==='101').length,2);conferir(s);
  });
  await test('CRM recusa um card: pula com o motivo e segue',crm(3),async(p,s)=>{
   s.onPost=(id,k)=>k===1?'recusa':null;await abrirLote(p);await p.painel.getByText('Reagendar 3 cards',{exact:true}).click();await fim(p);await texto(p,/2 reagendados · 1 pulados/);assert.equal(s.posts.length,3);
@@ -151,10 +152,10 @@ const jobs=p=>p.evaluate(()=>localStorage.getItem('sphubs-rb-fila-v097'));
  await test('Em bloco: 1 leitura completa do card para 20 cards',crm(20),async(p,s)=>{
   s.tipos={load:0,timeline:0};s.onGet=(id,k,q)=>{for(const t in s.tipos)if(q.url().includes('/'+t+'/'))s.tipos[t]++;return null;};
   await abrirLote(p);const antes=(s.blocos||[]).length;await p.painel.getByText('Reagendar 20 cards',{exact:true}).click();await fim(p);
-  assert.equal(s.posts.length,20);conferir(s,10);assert.deepEqual(s.tipos,{load:1,timeline:20});assert.equal(s.blocos.length-antes,4);
+  assert.equal(s.posts.length,20);conferir(s);assert.deepEqual(s.tipos,{load:1,timeline:20});assert.equal(s.blocos.length-antes,4);
  });
  await test('Bloco fora do ar: volta para a leitura card a card e termina',Object.assign(crm(4),{falhaBloco:'lote'}),async(p,s)=>{
-  await abrirLote(p);s.rodando=true;await p.painel.getByText('Reagendar 4 cards',{exact:true}).click();await fim(p);assert.equal(s.posts.length,4);conferir(s,10);
+  await abrirLote(p);s.rodando=true;await p.painel.getByText('Reagendar 4 cards',{exact:true}).click();await fim(p);assert.equal(s.posts.length,4);conferir(s);
  });
  await test('CRM disse que salvou, mas o prazo não mudou: não conta como feito e não repete',crm(3),async(p,s)=>{
   s.onPost=(id,k)=>k===2?'mentira':null;await abrirLote(p);await p.painel.getByText('Reagendar 3 cards',{exact:true}).click();
@@ -163,7 +164,7 @@ const jobs=p=>p.evaluate(()=>localStorage.getItem('sphubs-rb-fila-v097'));
  await test('Aba fora da tela: o lote continua até o fim',crm(4),async(p,s)=>{
   await abrirLote(p);await p.painel.getByText('Reagendar 4 cards',{exact:true}).click();
   await p.evaluate(()=>{Object.defineProperty(document,'hidden',{get:()=>true,configurable:true});Object.defineProperty(document,'visibilityState',{get:()=>'hidden',configurable:true});document.dispatchEvent(new Event('visibilitychange'));});
-  await fim(p);assert.equal(s.posts.length,4);conferir(s,10);assert.match(p.confirms[0],/Pode usar outra aba/);
+  await fim(p);assert.equal(s.posts.length,4);conferir(s);assert.match(p.confirms[0],/Pode usar outra aba/);
  });
  await test('Ler Kanban e Carregar carteira lado a lado em todas as abas',crm(3),async(p,s)=>{
   await p.painel.getByText('Abrir',{exact:true}).click();
@@ -176,7 +177,7 @@ const jobs=p=>p.evaluate(()=>localStorage.getItem('sphubs-rb-fila-v097'));
  });
  await test('Parar e retomar',crm(5),async(p,s)=>{
   await abrirLote(p);await p.painel.getByText('Reagendar 5 cards',{exact:true}).click();while(s.posts.length<2)await p.waitForTimeout(100);await p.painel.getByText(/^Parar lote/).click();
-  await texto(p,/^Retomar \(\d\)$/);assert.ok(s.posts.length<5);await p.painel.getByText(/^Retomar \(\d\)$/).click();await fim(p);assert.equal(s.posts.length,5);conferir(s,10);
+  await texto(p,/^Retomar \(\d\)$/);assert.ok(s.posts.length<5);await p.painel.getByText(/^Retomar \(\d\)$/).click();await fim(p);assert.equal(s.posts.length,5);conferir(s);
  });
  await browser.close();
 })().catch(e=>{console.error(e);process.exit(1);});
