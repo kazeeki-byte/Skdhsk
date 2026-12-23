@@ -242,6 +242,13 @@ function quickActionsHost(host){
  for(const child of [...host.children])if(child!==actions&&child.matches('[data-sphubs-follow],[data-sphubs-reschedule]'))actions.append(child);
  return actions;
 }
+// 0.10.8.0: número do card no quadro Cliente do CRM, para ler e copiar sem procurar no endereço.
+function cardNumberSync({d,r}){
+ const box=all('#crm360-occ-data-strip .crm360-occ-data-card',d).find(x=>fold(one('h5',x)?.textContent)==='cliente');if(!box)return;
+ let row=one('[data-sphubs-card-number]',box);
+ if(!row){row=el('div',undefined,box,'crm360-occ-data-kv');row.dataset.sphubsCardNumber='';el('span','Número do card',row);el('strong','',row).style.userSelect='all';}
+ const n=one('strong',row),t='#'+r.id;if(n.textContent!==t)n.textContent=t;
+}
 let quickPauseTimer=0;
 let lastDrawerPanel=null;
 function quickSync(){
@@ -266,6 +273,7 @@ function quickSync(){
  const f=one('#crm360-occ-edit-form',d),req=f&&quickFreshRequests.get(f);if(!disabled&&req?.id===r.id&&req.p===p&&!quickEditedForms.has(f)){label='Conferir e assumir';hint='Somente sem edições pendentes: reabre e compara os campos antes de gravar.';}
  if(b.textContent!==label)b.textContent=label;if(b.disabled!==disabled)b.disabled=disabled;if(info.textContent!==hint)info.textContent=hint;if(info.title!==hint)info.title=hint;const kind=quickFeedback?.id===r.id&&quickFeedback.p===p?quickFeedback.kind:'';if(info.dataset.kind!==kind)info.dataset.kind=kind;
  companyShortcutSync(ctx,host);
+ try{cardNumberSync(ctx);}catch(e){console.warn('SPHubs número do card',e);}
  try{ctrSync(ctx,host);}catch(e){console.warn('SPHubs contrato',e);}
  const actions=quickActionsHost(host);
  resultSync(ctx,host);if(actions.hidden===quickMoreOpen)actions.hidden=!quickMoreOpen;

@@ -1,3 +1,9 @@
+# SPHubs 0.10.8.0 · Número do card no quadro Cliente
+
+Pedido do Caio em 23/12/2026. Ao abrir um card, o quadro **Cliente** do CRM ganha a linha **Número do card** (`#2330`). Só visual.
+
+**Pôr na cadência** (janela Cadência) pergunta cadência, última tentativa feita e data. A data vem do último contato do histórico. Grava a nota `Retomada N/M · … · incluído na cadência (tentativa N feita em dd/mm)`, cria o compromisso da próxima tentativa e conclui o anterior, como a faixa do card. Com vários marcados na Renovação, o último contato de cada um conta como a 1ª tentativa, porque a abertura é padrão e vem antes da cadência; nas outras cadências, todos começam na 1ª.
+
 # SPHubs 0.10.7.0 · Leitura rápida da Cadência e lote sem limite por dia
 
 **Janela Cadência.** A carteira vem de `GET kanban/data` e `kanban/stage_cards` (a lista de oportunidades fica de reserva). O filtro `no_interaction_days` separa os cards sem contato desde 16/12/2026, quando a nota "Retomada N/M" passou a existir: eles entram só com o compromisso da lista (`lite`), sem abrir o histórico. Os outros, e todos os que estão em cadência no navegador, têm o histórico lido 3 por vez. Card `lite` pode ser posto na cadência: antes de gravar, o card é lido e a gravação para se houver mais de um compromisso, compromisso de outra pessoa ou data diferente da tela. Medido em 23/12/2026: 316 cards, 73 históricos.

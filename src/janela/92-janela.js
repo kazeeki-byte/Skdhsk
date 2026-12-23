@@ -2,7 +2,7 @@
 // 6 segundos esperando um Desfazer e só então entra na fila de gravação (91-gravacao.js). Nada aqui envia mensagem a cliente.
 const JN_UNDO_MS=6000;
 let jnUI=null,jnPending=null;
-const jnView={open:false,f:'hoje',tipo:'',q:'',cur:'',mark:new Set(),msg:'Clicou, está feito. Você tem alguns segundos para desfazer.',hist:false,novo:''};
+const jnView={open:false,f:'hoje',tipo:'',q:'',cur:'',mark:new Set(),msg:'Clicou, está feito. Você tem alguns segundos para desfazer.',hist:false,novo:'',inc:null};
 const jnName=k=>jnInfo.get(k)?.nome||'Card #'+k;
 const jnUtil=day=>{while(rbOff(day))day=rbAddDays(day,1);return day;};
 const jnDays=(c,i)=>{const P=cadCfg()[c];return i<P.passos.length?P.passos[i][0]:P.perdido;};
@@ -65,9 +65,16 @@ const JN_ACTS={
   const s=r.s,date=i>s.n?jnGap(s,s.n,i):jnUtil(quickDay(1)),today=followDate(0);
   return {what:'foi para a '+(i+1)+'ª tentativa',next:{...s,st:'ativa',fim:'',resp:null,n:i,next:date,hist:i<s.n?s.hist.slice(0,Math.max(0,s.hist.length-(s.n-i))):[],fix:today},crm:{how:'adiar',note:'Cadência · '+r.P.nome+' · levado para a tentativa '+(i+1)+'/'+r.P.passos.length+'. '+cadNextLine(s.c,i),date}};
  },
- inicio(r,{c=r.s.c,what='cadência recomeçada'}={}){
-  const today=followDate(0),P=cadCfg()[c],date=jnUtil(quickDay(1)),start=rbAddDays(date,-P.passos[0][0]);
-  return {what,next:{c,n:0,start,next:date,st:'ativa',fim:'',resp:null,hist:[],set:today,fix:today},crm:{how:'adiar',note:'Cadência · '+P.nome+' · '+(r.s?'recomeçada':'incluído na cadência')+'. '+cadNextLine(c,0),date}};
+ inicio(r){
+  const c=r.s.c,today=followDate(0),P=cadCfg()[c],date=jnUtil(quickDay(1)),start=rbAddDays(date,-P.passos[0][0]);
+  return {what:'cadência recomeçada',next:{c,n:0,start,next:date,st:'ativa',fim:'',resp:null,hist:[],set:today,fix:today},crm:{how:'adiar',note:'Cadência · '+P.nome+' · '+'recomeçada'+'. '+cadNextLine(c,0),date}};
+ },
+ // 0.10.8.0: entrar na cadência deixa registro no CRM, como na faixa do card: nota com a última tentativa feita, compromisso novo e o anterior concluído.
+ incluir(r,{c,n=0,day=''}){
+  const P=cadCfg()[c],today=followDate(0),x=cadInclusion(c,n,day);if(!x)throw Error('precisa da data da última tentativa, até hoje');
+  const date=jnUtil(x.next>today?x.next:quickDay(1)),first=n?x.start:rbAddDays(date,-P.passos[0][0]);
+  return {what:'entrou na cadência '+P.rot,next:{c,n,start:first,next:date,st:'ativa',fim:'',resp:null,hist:n?[day]:[],set:today,fix:today},
+   crm:{how:'registrar',ch:'note',note:(n?'Retomada '+n+'/'+P.passos.length+' · '+P.nome+' · incluído na cadência (tentativa '+n+' feita em '+dm(day)+'). ':'Cadência · '+P.nome+' · incluído na cadência. ')+cadNextLine(c,n),date}};
  },
  fora(r){return {what:'fora da cadência',next:{...r.s,st:'removida',fim:followDate(0)},run:()=>cadEnd(r.p,r.id,'removida')};},
  voltar(r){return JN_ACTS.adiar(r,{date:jnUtil(quickDay(1)),what:'voltou à cadência'});}
@@ -80,7 +87,8 @@ function jnBlock(r){
  if(r.c.pend.filter(x=>x.mine).length>1)return 'tem mais de um compromisso aberto. Abra no CRM';
  return '';
 }
-function jnAct(ids,name,opt={}){
+// opts: ajustes de cada card ({número: {…}}), somados a opt.
+function jnAct(ids,name,opt={},opts={}){
  jnCommit();
  const rows=jnRows(),before=jnShown(rows),used=jnUsed(),items=[],bad=[];let what='';
  for(const k of ids){
@@ -88,7 +96,7 @@ function jnAct(ids,name,opt={}){
   try{
    const local=['resp','fora'].includes(name),why=local?(r.job?jnBlock(r):''):jnBlock(r);if(why)throw Error(why);
    if(name==='nao'&&(r.s?.st!=='ativa'||r.s.n>=r.P.passos.length)||local&&r.s?.st!=='ativa'||!r.s&&!opt.c)throw Error('não está numa tentativa');
-   const a=JN_ACTS[name](r,opt);what=a.what;
+   const a=JN_ACTS[name](r,{...opt,...opts[k]});what=a.what;
    const job=a.crm?jnJob(r,a.crm,used):null;
    if(job){if(!a.same)job.next={...a.next,next:job.date||a.next.next};}
    items.push({id:k,p:r.p,next:job?.next||a.next,job,run:a.run});
@@ -103,6 +111,44 @@ function jnAct(ids,name,opt={}){
  const after=jnShown(jnRows());
  if(!after.some(r=>r.id===jnView.cur)){const at=before.findIndex(r=>r.id===jnView.cur),nx=before.slice(at+1).concat(before.slice(0,Math.max(0,at))).find(r=>after.some(x=>x.id===r.id));jnView.cur=nx?.id||after[0]?.id||'';}
  jnDraw();
+}
+// Dia do último contato no histórico. Aviso automático do CRM não conta como contato.
+function jnLastContact(t){const day=t.inter.find(i=>!/^\s*Tarefa alterada .*sistema/i.test(i.text))?.at.slice(0,10)||'';return validDay(day)&&day<=followDate(0)?day:'';}
+// Vários de uma vez. Na Renovação a abertura é padrão e vem antes da cadência (regra do Caio, 23/12/2026): quem já teve contato entra
+// com a 1ª tentativa feita nesse dia. Quem não pôde ser lido fica de fora, sem gravar.
+async function jnIncMany(ids,c){
+ if(jnView.incBusy)return;if(c!=='renovacao'){jnAct(ids,'incluir',{c});return;}
+ jnView.incBusy=true;const opts={},bad=[];
+ try{
+  for(let n=0;n<ids.length;n+=JN_GROUP){
+   jnSay('Lendo o último contato: '+n+' de '+ids.length+'…');const ks=ids.slice(n,n+JN_GROUP);
+   (await jnTimelines(ks)).forEach((g,i)=>{if(g.status!=='fulfilled'){bad.push(ks[i]);return;}const day=jnLastContact(g.value);opts[ks[i]]=day?{n:1,day}:{};});
+  }
+ }catch(e){jnSay('Não incluí ninguém: '+e.message);return;}finally{jnView.incBusy=false;}
+ const ok=ids.filter(k=>opts[k]);if(!ok.length){jnSay('Não consegui ler o histórico. Nada foi incluído.');return;}
+ jnAct(ok,'incluir',{c},opts);if(bad.length)jnSay(jnView.msg+' Sem leitura do histórico, ficaram de fora: '+bad.map(jnName).slice(0,3).join('; ')+(bad.length>3?' e mais '+(bad.length-3):'')+'.');
+}
+// Abre as perguntas da inclusão no painel do lado, já com o último contato como 1ª tentativa.
+async function jnIncOpen(k,c){
+ const v=jnView,x=v.inc={id:k,c,n:0,day:'',busy:true,src:''};v.cur=k;v.mark.clear();jnDraw();
+ try{
+  const day=jnLastContact(await jnTimeline(k,'due'));
+  if(day)Object.assign(x,{n:1,day,src:'Último contato no histórico: '+dm(day)+'. Troque se a tentativa foi em outro dia.'});
+  else x.src='Nenhum contato no histórico.';
+ }catch(e){x.src='Não consegui ler o histórico: '+e.message;}
+ x.busy=false;if(v.inc===x)jnDraw();
+}
+function jnDrawInc(a,r){
+ const v=jnView,x=v.inc,b=jnUI.b,P=cadCfg()[x.c],g=el('div',undefined,a,'box');g.style.cssText='display:flex;flex-direction:column;gap:8px';el('strong','Pôr na cadência',g);
+ const f=(t,tag)=>{const l=el('label',undefined,g);el('span',t,l).style.display='block';const e=el(tag,undefined,l);e.style.width='100%';e.setAttribute('aria-label',t);e.dataset.fk='inc'+t;return e;};
+ const c=f('Cadência','select');for(const [k,Q] of Object.entries(cadCfg()))c.add(new Option(Q.rot,k));c.value=x.c;c.onchange=()=>{x.c=c.value;x.n=Math.min(x.n,cadCfg()[x.c].passos.length);jnDraw();};
+ if(x.busy){el('p','Lendo o último contato…',g,'mut');return;}
+ const n=f('Última tentativa feita','select');n.add(new Option('Nenhuma, começar da 1ª','0'));P.passos.forEach((s,i)=>n.add(new Option((i+1)+'ª: '+(P.nomes?.[i]||s[3]),String(i+1))));n.value=String(x.n);n.onchange=()=>{x.n=+n.value;jnDraw();};
+ if(x.n){const d=f('Feita em','input');d.type='date';d.max=followDate(0);d.value=x.day;const set=()=>{d.dataset.typing='';if(x.day!==d.value){x.day=d.value;jnDraw();}};d.onkeydown=e=>{if(e.key==='Enter')set();else if(/^\d$|Arrow|Backspace|Delete/.test(e.key))d.dataset.typing='1';};d.onchange=()=>{x.day=d.value;if(d.dataset.typing!=='1')jnDraw();};d.onblur=set;}
+ el('p',x.src,g,'mut');
+ let next='';try{next=JN_ACTS.incluir(r,x).next.next;}catch{}
+ el('p',next?(x.n<P.passos.length?(x.n+1)+'ª tentativa em ':'Conferência final em ')+dm(next)+'. Grava uma nota no CRM e troca o compromisso atual por esse.':'Informe a data da última tentativa, até hoje.',g);
+ const q=el('div',undefined,g,'do'),go=b(q,'Incluir',()=>{const o={c:x.c,n:x.n,day:x.day};v.inc=null;jnAct([r.id],'incluir',o);},'main');go.disabled=!next;go.dataset.fk='incgo';b(q,'Cancelar',()=>{v.inc=null;jnDraw();});
 }
 function jnCommit(){
  const w=jnPending;if(!w)return;clearTimeout(w.timer);
@@ -216,7 +262,7 @@ function jnDrawAll(){
    const nh=el('th',undefined,tr);nh.scope='row';const nb=b(nh,'',()=>{v.cur=r.id;v.mark.clear();v.hist=false;jnDraw();},'nm');nb.dataset.fk='n'+r.id;el('b',r.nome,nb);el('br',undefined,nb);el('small',out?(r.p==='2'?'Renovações':'Comercial')+(r.info?.sub?' · '+r.info.sub:''):r.P.rot,nb);
    if(r.job?.st==='erro'){const e=el('div',undefined,nh,'err');el('span',r.job.err||'Não gravou.',e);const x=el('div',undefined,e,'do');b(x,'Tentar de novo',()=>jnRetry(r.job.jid));b(x,'Descartar',()=>{jnJobDrop(r.job.jid);jnView.msg=r.nome+': pedido descartado.';jnTimeline(r.id).then(z=>{jnStore(r.p,r.id,z);jnSaveCards();jnDraw();}).catch(()=>{});jnDraw();});}
    else if(r.job||r.wait)el('small',r.job?.jid===jnRun.job?'gravando…':'na fila',nh,'mut');
-   if(out){el('td',r.info?.stage||'',tr);el('td',r.c?.pend[0]?dm(r.c.pend[0].due.slice(0,10)):r.c?'sem data':'lendo…',tr);const c=r.p==='2'?'renovacao':/novo lead/.test(fold(r.info?.stage))?'novo':'proposta';b(el('td',undefined,tr),'Pôr na cadência',()=>jnAct([r.id],'inicio',{c,what:'entrou na cadência '+cadCfg()[c].rot})).title='Começa na 1ª tentativa de '+cadCfg()[c].rot;continue;}
+   if(out){el('td',r.info?.stage||'',tr);el('td',r.c?.pend[0]?dm(r.c.pend[0].due.slice(0,10)):r.c?'sem data':'lendo…',tr);const c=r.p==='2'?'renovacao':/novo lead/.test(fold(r.info?.stage))?'novo':'proposta';b(el('td',undefined,tr),'Pôr na cadência',()=>jnIncOpen(r.id,c)).title='Pergunta a última tentativa feita antes de gravar';continue;}
    const total=r.P.passos.length,live=s.st==='ativa'&&s.n<total;
    for(let i=0;i<6;i++){
     const td=el('td',undefined,tr);if(i>=total)continue;
@@ -260,7 +306,8 @@ function jnDrawSide(rows){
  if(active){
   group('O que aconteceu',[['Não respondeu',()=>jnAct(ids,'nao')],['Respondeu',()=>jnAct(ids,'resp')],['Proposta enviada',()=>jnAct(ids,'proposta')],['Ligação feita',()=>jnAct(ids,'ligacao')]]);
   group('Cadência',[...[1,3,7].map(n=>['Adiar '+n+(n===1?' dia':' dias'),()=>jnAct(ids,'adiar',{date:day(n)})]),...(many?[]:[['Voltar uma tentativa',()=>{if(!s.n)throw Error('Já está na 1ª tentativa.');jnAct(ids,'etapa',{i:Math.min(s.n,r.P.passos.length)-1});}]]),['Recomeçar do início',()=>jnAct(ids,'inicio')],['Tirar da cadência',()=>jnAct(ids,'fora')]]);
- }else group('Pôr na cadência',Object.entries(cadCfg()).map(([c,P])=>[P.rot,()=>jnAct(ids,'inicio',{c,what:'entrou na cadência '+P.rot})]));
+ }else if(!many&&v.inc?.id===r.id&&!r.job&&!r.wait)jnDrawInc(a,r);
+ else{group('Pôr na cadência',Object.entries(cadCfg()).map(([c,P])=>[P.rot,()=>many?jnIncMany(ids,c):jnIncOpen(r.id,c)]));if(many)el('p','Na Renovação, o último contato do histórico conta como a 1ª tentativa (abertura). Nas outras, todos começam na 1ª. Para informar mais tentativas, inclua um cliente por vez.',a,'mut');}
  if(many)return;
  group('Card',[['Abrir no CRM',()=>jnOpenCard(r.id),true],[v.hist?'Fechar histórico':'Ver tentativas',()=>{v.hist=!v.hist;jnDraw();},true]]);
  if(v.hist){const x=el('div',undefined,a,'box'),h=s?.hist||[];if(!h.length)el('p','Nenhuma tentativa com data registrada.',x);else{const o=el('ol',undefined,x);o.start=s.n-h.length+1;h.forEach((d,i)=>el('li',dm(d)+', '+(r.P.passos[s.n-h.length+i]?.[2]||'')+', sem resposta',o));}}

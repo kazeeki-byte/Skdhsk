@@ -434,6 +434,16 @@ async function run(browser){
   await abrirMenu(p);await p.click('.sr-menu .sr-sale');await venda(p).waitFor();
   await noWrite(p);
  });
+ await test('Número do card aparece no quadro Cliente e volta quando o CRM redesenha',async p=>{
+  // Mesma estrutura do CRM real (conferida em 23/12/2026).
+  const id=await p.evaluate(()=>document.querySelector('.crm360-occ-mark-won').dataset.id);
+  const quadro=()=>p.evaluate(()=>{document.querySelector('#crm360-occ-data-strip')?.remove();const x=document.createElement('section');x.id='crm360-occ-data-strip';
+   x.innerHTML='<div class="crm360-occ-data-grid"><div class="crm360-occ-data-card"><h5>Cliente</h5><div class="crm360-occ-data-kv"><span>Responsável</span><strong>Caio</strong></div></div><div class="crm360-occ-data-card"><h5>Oportunidade</h5></div></div>';
+   document.querySelector('[data-sphubs-quick-claim]').after(x);});
+  const linha=p.locator('#crm360-occ-data-strip [data-sphubs-card-number]');
+  for(let i=0;i<2;i++){await quadro();await linha.waitFor();assert.equal(await linha.count(),1);assert.equal(await linha.innerText().then(t=>t.replace(/\s/g,'')),'Númerodocard#'+id);assert.match(await p.locator('.crm360-occ-data-card').first().innerText(),/Número do card/);}
+  await noWrite(p);
+ });
  await test('Venda 50/50 exige quitação, permite reversão e separa usuários',async p=>{
   await p.evaluate(()=>{crm360CenterState.bootstrap.current_staff_id=137;});
   await p.click('.sr-sale');await tocar(p,'Adicionar');await valor(p,'Unitário (R$)','999,99');

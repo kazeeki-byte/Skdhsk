@@ -88,6 +88,7 @@ async function open(browser,s){
  await p.locator('#sphubs-carteira-v02').getByRole('button',{name:'Cadência',exact:true}).first().click();
  await p.j.getByText(/Lido às/).waitFor({timeout:30000});return p;
 }
+const incluir=async(p,n)=>{await p.linha(n).getByRole('button',{name:'Pôr na cadência'}).click();await p.j.locator('aside').getByRole('button',{name:'Incluir',exact:true}).click();};
 const pend=c=>c.acts.filter(a=>a.status==='pending'),cad=(p,k,f='2')=>p.evaluate(([k,f])=>JSON.parse(localStorage.getItem('sphubs-cadencia-v085')||'{}')[f]?.[k],[k,f]);
 (async()=>{
  const browser=await chromium.launch();let n=0;
@@ -122,15 +123,32 @@ const pend=c=>c.acts.filter(a=>a.status==='pending'),cad=(p,k,f='2')=>p.evaluate
  await test('Card sem contato recente: aparece com a data, sem abrir o histórico, e entra na cadência',crm(card(202,'Padaria','2',2,day(0)),card(204,'Gráfica Azul','1',0,util(day(2))),card(207,'Sem Nada','1',0,'')),async(p,s)=>{
   assert.deepEqual(s.lidos,['202']);assert.equal(s.lista||0,0);await p.j.getByRole('button',{name:'Fora da cadência (2)'}).click();
   const d=util(day(2));assert.match(await p.linha('Gráfica Azul').innerText(),new RegExp(d.slice(8,10)+'/'+d.slice(5,7)));assert.match(await p.linha('Sem Nada').innerText(),/sem data/);
-  await p.linha('Gráfica Azul').getByRole('button',{name:'Pôr na cadência'}).click();await p.rodape('Tudo gravado');
-  await p.linha('Sem Nada').getByRole('button',{name:'Pôr na cadência'}).click();await p.rodape(/Sem Nada: gravado/);
-  assert.deepEqual(s.posts.map(x=>[x.r,x.id]),[['postpone_activity','204'],['save_interaction','207']]);assert.equal(pend(s.cards.get('204')).length,1);assert.equal((await cad(p,'204','1')).n,0);
+  await incluir(p,'Gráfica Azul');await p.rodape('Tudo gravado');await incluir(p,'Sem Nada');await p.rodape(/Sem Nada: gravado/);
+  assert.deepEqual(s.posts.map(x=>[x.r,x.id]),[['save_interaction','204'],['complete_activity','204'],['save_interaction','207']]);assert.match(s.posts[0].body,/^Cadência · Primeiro contato sem resposta · incluído na cadência\. Próxima: tentativa 1\/6/);assert.equal(pend(s.cards.get('204')).length,1);assert.equal((await cad(p,'204','1')).n,0);
   // Agora na cadência deste navegador: o histórico passa a ser lido, e o próximo Atualizar não relê sem mudança.
   const at=async()=>{await p.j.getByRole('button',{name:'Atualizar'}).click();await p.waitForTimeout(800);await p.j.getByText(/Lido às/).waitFor({timeout:30000});};await at();s.lidos=[];await at();assert.deepEqual(s.lidos,[]);
  });
+ // Caso do #2330 (23/12/2026): contato fora da cadência há dias, aviso automático depois dele e compromisso em outra data.
+ const antigo=()=>{const c=card(230,'Estética','2',0,util(day(12)));for(const [d,b] of [[-13,'MENSAGEM ENVIADA VIA WHATSAPP'],[-9,'Tarefa alterada manualmente pelo sistema de IA para 7 dias']])c.inter.push({kind:'interaction',id:++seq,activity_id:0,opportunity_id:230,created_at:day(d)+' 10:00:00',body:b});return crm(c,card(207,'Sem Nada','1',0,''));};
+ await test('Pôr na cadência: sugere o último contato, grava a nota Retomada e vale em outro navegador',antigo(),async(p,s)=>{
+  await p.j.getByRole('button',{name:'Fora da cadência (2)'}).click();await p.linha('Estética').getByRole('button',{name:'Pôr na cadência'}).click();
+  const a=p.j.locator('aside'),n=a.getByLabel('Última tentativa feita',{exact:true}),d=a.getByLabel('Feita em',{exact:true});await n.waitFor();
+  assert.equal(await n.inputValue(),'1');assert.equal(await d.inputValue(),day(-13));assert.equal(s.posts.length,0);await print(p,'5-incluir');
+  await d.fill('');await a.getByText('Informe a data da última tentativa').waitFor();assert.equal(await a.getByRole('button',{name:'Incluir',exact:true}).isDisabled(),true);
+  await d.fill(day(-1));await n.selectOption('2');await a.getByRole('button',{name:'Incluir',exact:true}).click();await p.rodape('Tudo gravado');
+  assert.deepEqual(s.posts.map(x=>x.r),['save_interaction','complete_activity']);const m=day(-1);assert.ok(s.posts[0].body.startsWith('Retomada 2/6 · '+REN+' · incluído na cadência (tentativa 2 feita em '+m.slice(8,10)+'/'+m.slice(5,7)+'). Próxima: tentativa 3/6'),s.posts[0].body);
+  assert.equal(pend(s.cards.get('230')).length,1);const x=await cad(p,'230');assert.deepEqual([x.n,x.hist,x.st],[2,[m],'ativa']);assert.equal(x.next,util(day(1)));
+  await p.evaluate(()=>{for(const k of ['sphubs-cadencia-v085','sphubs-janela-cards-v1'])localStorage.removeItem(k);});await p.reload();await p.volta;await p.j.getByText(/Lido às/).waitFor({timeout:30000});
+  const y=await cad(p,'230');assert.deepEqual([y.n,y.st,y.next],[2,'ativa',util(day(1))]);
+ });
+ await test('Pôr vários na Renovação: a abertura já feita conta como 1ª tentativa',antigo(),async(p,s)=>{
+  await p.j.getByRole('button',{name:'Fora da cadência (2)'}).click();await p.j.getByLabel('Marcar todos').check();await p.j.locator('aside').getByRole('button',{name:'Renovação',exact:true}).click();await p.rodape('Tudo gravado');
+  const b=k=>s.posts.find(x=>x.r==='save_interaction'&&x.id===k).body,m=day(-13);assert.ok(b('230').startsWith('Retomada 1/6 · '+REN+' · incluído na cadência (tentativa 1 feita em '+m.slice(8,10)+'/'+m.slice(5,7)+')'),b('230'));assert.ok(b('207').startsWith('Cadência · '+REN+' · incluído na cadência'));
+  assert.equal((await cad(p,'230')).n,1);assert.equal((await cad(p,'207','1')).n,0);for(const k of ['230','207'])assert.equal(pend(s.cards.get(k)).length,1);
+ });
  await test('Card sem contato recente com dois compromissos ou data mudada: não grava',crm(card(204,'Gráfica Azul','1',0,util(day(2))),card(208,'Mudou','1',0,util(day(3)))),async(p,s)=>{
   s.cards.get('204').acts.push({kind:'activity',activity_id:++seq,interaction_id:0,opportunity_id:204,owner_id:137,status:'pending',completed_at:null,due_at:util(day(9))+' 09:00:00',created_at:day(-3)+' 10:00:00'});pend(s.cards.get('208'))[0].due_at=util(day(8))+' 11:00:00';
-  await p.j.getByRole('button',{name:'Fora da cadência (2)'}).click();for(const n of ['Gráfica Azul','Mudou'])await p.linha(n).getByRole('button',{name:'Pôr na cadência'}).click();
+  await p.j.getByRole('button',{name:'Fora da cadência (2)'}).click();for(const n of ['Gráfica Azul','Mudou'])await incluir(p,n);
   await p.rodape(/2 gravações com problema/);await p.j.getByText(/2 compromissos abertos/).first().waitFor();await p.j.getByText(/mudou no CRM/).first().waitFor();assert.equal(s.posts.length,0);
  });
  await test('CRM ignora a separação dos sem contato: lê todos os históricos',Object.assign(base3(),{semFiltro:true}),async(p,s)=>{assert.deepEqual([...s.lidos].sort(),['201','202','203','204']);await p.j.getByRole('button',{name:'Para hoje (2)'}).waitFor();});
@@ -159,7 +177,7 @@ const pend=c=>c.acts.filter(a=>a.status==='pending'),cad=(p,k,f='2')=>p.evaluate
  await test('Vários marcados de uma vez e card fora da cadência',base3(),async(p,s)=>{
   await p.j.getByLabel('Marcar todos').check();await p.j.locator('aside').getByText('2 clientes marcados').waitFor();await p.j.locator('aside').getByRole('button',{name:'Não respondeu'}).click();await p.rodape(/faltam 1/);await print(p,'3-gravando');await p.rodape('Tudo gravado');
   assert.deepEqual([(await cad(p,'201')).n,(await cad(p,'202')).n],[2,3]);assert.equal(s.posts.length,4);
-  await p.j.getByRole('button',{name:/^Fora da cadência/}).click();await p.linha('Gráfica Azul').getByRole('button',{name:'Pôr na cadência'}).click();await p.rodape('Tudo gravado');const x=await cad(p,'204','1');assert.equal(x.c,'novo');assert.equal(x.n,0);assert.equal(x.next,util(day(1)));
+  await p.j.getByRole('button',{name:/^Fora da cadência/}).click();await incluir(p,'Gráfica Azul');await p.rodape('Tudo gravado');const x=await cad(p,'204','1');assert.equal(x.c,'novo');assert.equal(x.n,0);assert.equal(x.next,util(day(1)));
  });
  await test('Proposta enviada troca de cadência; card sem compromisso ganha um',crm(card(202,'Padaria','2',2,day(0)),card(206,'Sem Data','2',1,'')),async(p,s)=>{
   await p.j.getByRole('button',{name:/^Todos \(/}).click();await p.linha('Padaria').locator('.nm').click();await p.j.locator('aside').getByRole('button',{name:'Proposta enviada'}).click();await p.rodape('Tudo gravado');
