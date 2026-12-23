@@ -1,3 +1,11 @@
+# SPHubs 0.10.13.0 · Todos os atrasados do Kanban
+
+Pedido do Caio em 23/12/2026. Mais ▾ → Lote → **Todos os atrasados do Kanban** reagenda também os cards de outros responsáveis. Código em `src/agenda/33-lote-todos.js`.
+
+- A lista vem de `GET kanban/data` e `kanban/stage_cards` (funil inteiro, sem os filtros da tela), então o card não precisa estar carregado no quadro.
+- Cards de outros só entram com a caixa **Confirmo reagendar N cards de outros responsáveis** marcada. Mudar a seleção desmarca a caixa.
+- Só o prazo muda. Card com mais de um compromisso pendente, com responsável trocado depois da contagem ou com compromisso de outra pessoa é pulado, com o motivo.
+- `cards-status` não devolve cards de outros, e o `load` deles vem sem `next_activity`. O compromisso é lido no `timeline` do próprio `load`, antes e depois do envio.
 # SPHubs 0.10.12.0 · A resposta do CRM libera o card
 
 O registro dentro do card levava 10 s, 8,3 s só esperando o histórico mostrar o que o CRM já tinha respondido. Agora a resposta do próprio POST é a prova, se o card, o número do compromisso e a data baterem (`writeReply`, puro). Medido no CRM real em 3 cards escolhidos pelo Caio: registro 0,5 a 0,7 s, conclusão do anterior 0,6 a 1,1 s, 3/3 iguais na releitura.

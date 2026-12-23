@@ -350,6 +350,30 @@ test('Lote 4 · fila guardada estragada é ignorada',()=>{
  assert.equal(rbJobValid({...j,queue:['1','1']}),false);assert.equal(rbJobValid({...j,p:'3'}),false);assert.equal(rbJobValid(null),false);
 });
 }
+// ---------- Todos os atrasados do Kanban (0.10.13.0) ----------
+{
+const {lotNoFilter,lotLate,lotRead,lotState,lotOwners}=pure('lotTodos',['lotNoFilter','lotLate','lotRead','lotState','lotOwners']);
+const o={opp:'9',p:'2',me:'137',owner:'31',now:'2026-12-23 17:00'},act=(x={})=>({kind:'activity',activity_id:5,opportunity_id:9,owner_id:31,status:'overdue',completed_at:null,due_at:'2026-12-21 09:48:00',...x});
+const b=(items=[act()],op={},n=items.length)=>({current_staff_id:137,permissions:{schedule:true},opportunity:{id:9,pipeline_id:2,stage_id:9,owner_id:31,status:'open',won_at:null,lost_at:null,...op},next_activity:null,timeline:{items,counts:{activity_pending:n}}});
+test('Todos 1 · contagem só vale sem filtro; atrasado é aberto com prazo passado',()=>{
+ assert.equal(lotNoFilter({limit:100,sort:'newest',tags_mode:'any',renewal_due_mode:'all',owner_id:null,mine:false,tag_ids:[],search:''}),true);
+ for(const f of [{owner_id:137},{mine:true},{tag_ids:[3]},{search:'x'},{renewal_due_mode:'due'},null])assert.equal(lotNoFilter(f),false);
+ const c={id:9,owner_id:'31',status:'open',next_due_at:'2026-12-21 09:48:00'};assert.equal(lotLate(c,o.now),true);
+ for(const x of [{status:'won'},{next_due_at:null},{next_due_at:'2026-12-23 17:00:00'},{owner_id:null}])assert.equal(lotLate({...c,...x},o.now),false);
+});
+test('Todos 2 · leitura de card de outro sem next_activity; na dúvida, pula',()=>{
+ assert.deepEqual(lotRead(b(),o),{key:'5',oldDue:'2026-12-21 09:48',stageId:'9',title:''});
+ for(const [v,re] of [[b([act(),act({activity_id:6})]),/2 compromissos/],[b([act()],{},3),/3 compromissos/],[b([]),/não confirmado/],[b([act()],{owner_id:24}),/responsável do card mudou/],[b([act({owner_id:24})]),/outra pessoa/],[b([act()],{status:'lost'}),/não está mais aberto/],[b([act({due_at:'2026-12-24 09:00:00'})]),/não está mais atrasado/],[{...b(),permissions:{schedule:false}},/não deixa/],[{...b(),current_staff_id:1},/usuário/]])assert.throws(()=>lotRead(v,o),re);
+});
+test('Todos 3 · prova do novo prazo pela mesma atividade e o mesmo responsável',()=>{
+ const w={...o,key:'5',old:'2026-12-21 09:48',desired:'2026-12-28 09:48'},n=act({due_at:'2026-12-28 09:48:00',status:'pending'});
+ assert.equal(lotState(b([n]),w),'done');assert.equal(lotState(b(),w),'old');
+ for(const v of [b([{...n,owner_id:137}]),b([{...n,activity_id:6}]),b([n],{owner_id:137}),b([{...n,completed_at:'x'}]),b([{...n,due_at:'2026-12-30 09:00:00'}])])assert.equal(lotState(v,w),'unknown');
+});
+test('Todos 4 · responsáveis: você primeiro, depois do maior para o menor',()=>{
+ assert.deepEqual(lotOwners([{owner:'24'},{owner:'31'},{owner:'31'},{owner:'137'}],'137').map(x=>x.owner+':'+x.n),['137:1','31:2','24:1']);
+});
+}
 // ---------- Monitor de pagamentos (0.10.1.0) ----------
 {
 const {monBaseline,monGroups,monLate,monVerdict}=pure('monitor',['monBaseline','monGroups','monLate','monVerdict']);
