@@ -91,7 +91,16 @@ async function jnComplete(fr,job){
 }
 async function jnExec(job){
  const step=t=>{jnRun.step=t;jnDrawFoot();};
- step('conferindo');let snap=await jnSnap(job),state=jnJobState(job,snap);
+ step('conferindo');let snap=await jnSnap(job);
+ // Card que a janela conhecia só pela lista do Kanban: o número do compromisso vem desta leitura, e só se a data for a mesma da tela.
+ if(job.lite){
+  const mine=snap.pend.filter(x=>x.mine);
+  if(snap.others)throw jnStop('Há um compromisso de outra pessoa neste card. Resolva no CRM.');
+  if(mine.length>1)throw jnStop('O card tem '+mine.length+' compromissos abertos. Resolva no CRM.');
+  if((mine[0]?.due||'')!==job.due)throw jnStop('O compromisso do card mudou no CRM. Descarte e refaça.');
+  jnJobSet(job,{lite:false,key:mine[0]?.key||''});
+ }
+ let state=jnJobState(job,snap);
  // Envio anterior sem resposta: dá até 90 s para o CRM terminar antes de concluir qualquer coisa.
  while(job.sent&&state==='novo'&&Date.now()-job.sent<90000){step('esperando o CRM confirmar');await wait(4000);snap=await jnSnap(job);state=jnJobState(job,snap);}
  if(job.sent&&state==='novo')throw jnStop('O CRM não mostra esta gravação. Confira o card e tente de novo.',{retry:true});

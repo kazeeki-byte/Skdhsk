@@ -1,4 +1,7 @@
-# SPHubs 0.10.7.0 · Reagendar em lote sem limite por dia
+# SPHubs 0.10.7.0 · Leitura rápida da Cadência e lote sem limite por dia
+
+**Janela Cadência.** A carteira vem de `GET kanban/data` e `kanban/stage_cards` (a lista de oportunidades fica de reserva). O filtro `no_interaction_days` separa os cards sem contato desde 16/12/2026, quando a nota "Retomada N/M" passou a existir: eles entram só com o compromisso da lista (`lite`), sem abrir o histórico. Os outros, e todos os que estão em cadência no navegador, têm o histórico lido 3 por vez. Card `lite` pode ser posto na cadência: antes de gravar, o card é lido e a gravação para se houver mais de um compromisso, compromisso de outra pessoa ou data diferente da tela. Medido em 23/12/2026: 316 cards, 73 históricos.
+
 
 Pedido do Caio em 23/12/2026. O campo **Máximo por dia** saiu de Mais ▾ → Lote, junto com as opções que só serviam a ele. Todos os cards vão para a **Nova data**; se ela cair em sábado, domingo ou feriado nacional de data fixa, vão para o próximo dia útil. A cadência também deixa de ter limite por dia (só valia quando o campo era mexido na página). Fila pausada na versão anterior continua funcionando, sem o limite.
 

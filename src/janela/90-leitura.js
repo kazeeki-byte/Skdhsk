@@ -41,10 +41,20 @@ function jnFreeTime(day,used,prefer=''){
  for(let m=540;m<1080;m+=15){const t=String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0');if(!used.has(day+' '+t))return t;}
  return '';
 }
+// 0.10.7.0: a nota "Retomada N/M" só existe desde 16/12/2026. Card sem contato desde então não pode ter tentativa, e o CRM separa esses
+// cards pelo filtro "sem contato há N dias". Passados 60 dias o corte acompanha a data: nenhuma cadência dura tanto.
+function jnQuietDays(now){return Math.min(60,Math.max(1,Math.floor((now-Date.parse('2026-12-16T00:00:00-03:00'))/864e5)+1));}
+// Card que não precisa do histórico: só o que a lista do Kanban mostra. lite = compromisso sem número; a gravação lê o card antes.
+// Se o histórico já lido tem o mesmo compromisso, ele continua valendo. Devolve null quando não há o que trocar.
+function jnLite(old,p,due,now){
+ if(old&&(old.pend[0]?.due||'')===due)return null;
+ return {p,pend:due?[{key:'',due,mine:true}]:[],others:0,days:[],c:'',n:0,newer:false,base:0,sig:'',lite:true,at:now};
+}
 // </pure:janela>
 const JN_CARDS_KEY='sphubs-janela-cards-v1',JN_MAX_PAGES=40;
 const JN_BLOCK_MS=120000; // com a lista recente, reabrir a janela não repete o bloco antes disso
-const jnRead={blockAt:0,running:false,stop:false,text:'',done:0,total:0,error:'',at:0,complete:false};
+const JN_GROUP=3,JN_GROUP_SLOW_MS=6000; // históricos por vez; medido em 23/12/2026: 3 juntos 0,32 s por card, 6 juntos 0,31 s
+const jnRead={quiet:new Set(),blockAt:0,running:false,stop:false,text:'',done:0,total:0,error:'',at:0,complete:false};
 const jnInfo=new Map(); // número do card → {p,nome,sub,stage,valor}. Só memória da aba.
 let jnCache=null;
 function jnCards(){
@@ -66,8 +76,38 @@ function jnListRows(html){
  }
  return {list:out,rows:trs.length};
 }
+// Carteira pela leitura do Kanban: menos pedidos que a lista de oportunidades e já com o compromisso de cada card.
+async function jnBoard(){
+ const seen=new Map(),quiet=new Set(),days=String(jnQuietDays(Date.now())),each=async()=>{await jnWaitWriter();if(jnRead.stop)throw jnStop('',{halt:true});};
+ const mine=c=>id(c?.id)&&String(c.owner_id)===ME_ID&&c.status==='open';
+ const owner=a=>{if(String(a?.owner_id)!==ME_ID)throw Error('O CRM não filtrou os seus cards.');};
+ for(const p of Object.keys(DEFAULTS))for(const s of await boardStages(p,{pipeline_id:p,owner_id:ME_ID},owner,each))for(const c of s.cards)if(mine(c))
+  seen.set(String(c.id),{id:String(c.id),p,nome:norm(c.title),sub:norm(c.lead_display_name||c.company_display_name),stage:s.name,owner:ME_NAME,valor:norm(c.amount_display),due:blockSlot(c.next_due_at)});
+ // Sem esta separação a leitura continua certa, só mais longa: todos os históricos são abertos.
+ try{
+  for(const p of Object.keys(DEFAULTS))for(const s of await boardStages(p,{pipeline_id:p,owner_id:ME_ID,no_interaction_days:days},a=>{owner(a);if(String(a.no_interaction_days)!==days)throw Error('O CRM não separou os cards sem contato.');},each))for(const c of s.cards)if(mine(c))quiet.add(String(c.id));
+ }catch(e){if(e.halt||traffic.paused('batch'))throw e;quiet.clear();fault('janela','leitura','sem_contato','operacional',e,{recoverable:true});}
+ return {seen,quiet};
+}
+async function jnOldList(){
+ const seen=new Map();
+ for(let page=1;page<=JN_MAX_PAGES;page++){
+  await jnWaitWriter();if(jnRead.stop)throw jnStop('',{halt:true});
+  const {list,rows}=jnListRows(await dsListPage('open',page));
+  for(const x of list)if(DEFAULTS[x.p]&&dsMine(x.owner))seen.set(x.id,x);
+  if(rows<100||!list.length)return {seen,quiet:new Set()};
+ }
+ throw Error('Lista de cards maior que o previsto.');
+}
+const jnTimelineUrl=k=>'/admin/crm_kanban360/opportunity_center/timeline/'+k+'?page=1&limit=50&type=commercial_activity&sort=newest';
 async function jnTimeline(k,scope='batch'){
- const j=await readFinancialJSON('/admin/crm_kanban360/opportunity_center/timeline/'+k+'?page=1&limit=50&type=commercial_activity&sort=newest',scope==='proof'?{cache:'no-store',timeoutMs:20000}:{},scope);
+ return jnTimelineOf(k,await readFinancialJSON(jnTimelineUrl(k),scope==='proof'?{cache:'no-store',timeoutMs:20000}:{},scope));
+}
+// Um grupo de históricos na mesma vez da fila de leituras. Só libera a fila quando todos terminam; cada um acerta ou falha sozinho.
+function jnTimelines(ks){
+ return traffic.read(()=>Promise.allSettled(ks.map(async k=>jnTimelineOf(k,await performRead(jnTimelineUrl(k),{},'batch')))),'batch',JN_GROUP_SLOW_MS);
+}
+function jnTimelineOf(k,j){
  const t=j?.data||j;
  if(!Array.isArray(t?.items)||t.items.some(i=>i?.opportunity_id!=null&&id(i.opportunity_id)!==k))throw Error('Histórico do card #'+k+' sem confirmação.');
  const r=jnReadTimeline(t.items,cadCfg(),ME_ID,{text:payText,dayOf:cadHistDay});
@@ -88,26 +128,24 @@ function jnStore(p,k,r,sig=''){
  jnCards()[k]={p,pend:r.pend.map(x=>({key:x.key,due:x.due,mine:x.mine})),others:r.others,days:r.days.slice(-12),c:r.c,n:r.n,newer:r.newer,base:r.base,sig,at:Date.now()};
  try{jnAdopt(p,k,r);}catch(e){fault('janela','leitura','cadencia','operacional',e);}
 }
+const jnActive=k=>cadGet(jnInfo.get(k).p,k)?.st==='ativa'; // na cadência deste navegador: o histórico é sempre lido
 async function jnReadAll(force=false){
  if(jnRead.running)return;
  Object.assign(jnRead,{running:true,stop:false,error:'',done:0,total:0,text:'Lendo a lista de cards…'});jnDraw();
  try{
   if(force||!jnRead.complete||Date.now()-jnRead.at>6e5){
-   const seen=new Map();
-   for(let page=1;page<=JN_MAX_PAGES;page++){
-    await jnWaitWriter();if(jnRead.stop)return;
-    const {list,rows}=jnListRows(await dsListPage('open',page));
-    for(const x of list)if(DEFAULTS[x.p]&&dsMine(x.owner))seen.set(x.id,x);
-    if(rows<100||!list.length)break;
-    if(page===JN_MAX_PAGES)throw Error('Lista de cards maior que o previsto.');
-   }
+   let got;
+   try{got=await jnBoard();}
+   catch(e){if(e.halt||traffic.paused('batch'))throw e;fault('janela','leitura','kanban','operacional',e,{recoverable:true});got=await jnOldList();}
+   const {seen,quiet}=got;jnRead.quiet=quiet;
    jnInfo.clear();for(const [k,x] of seen)jnInfo.set(k,x);
    jnRead.complete=true;jnRead.at=Date.now();
    for(const k of Object.keys(jnCards()))if(!jnInfo.has(k))delete jnCards()[k];
+   for(const k of quiet)if(jnInfo.has(k)&&!jnActive(k)&&!jnBusyCard(k)){const x=jnInfo.get(k),c=jnLite(jnCards()[k],x.p,x.due,Date.now());if(c)jnCards()[k]=c;}
    jnDraw();
   }
   // 0.10.3.0: um bloco diz quem mudou desde a última leitura; o histórico só é aberto para esses. Sem o bloco, vale a regra por tempo de antes.
-  const sigs=new Map(),ids=[...jnInfo.keys()];
+  const sigs=new Map(),ids=[...jnInfo.keys()].filter(k=>!jnRead.quiet.has(k)||jnActive(k));
   if(force||Date.now()-jnRead.blockAt>JN_BLOCK_MS)try{
    for(let n=0;n<ids.length;n+=BLOCK_MAX){
     await jnWaitWriter();if(jnRead.stop)return;
@@ -116,19 +154,20 @@ async function jnReadAll(force=false){
    }
    jnRead.blockAt=Date.now();
   }catch(e){if(traffic.paused('batch'))throw e;fault('janela','leitura','bloco','operacional',e,{recoverable:true});}
-  const all=cadAll(),cards=jnCards(),now=Date.now(),active=k=>all[jnInfo.get(k).p]?.[k]?.st==='ativa';
-  const todo=ids.filter(k=>!cards[k]||(sigs.has(k)?cards[k].sig!==sigs.get(k):now-cards[k].at>(active(k)?18e5:432e5)));
+  const all=cadAll(),cards=jnCards(),now=Date.now(),active=jnActive;
+  const todo=ids.filter(k=>!cards[k]||cards[k].lite||(sigs.has(k)?cards[k].sig!==sigs.get(k):now-cards[k].at>(active(k)?18e5:432e5)));
   // Primeiro quem já está na cadência, do mais urgente para o menos.
   todo.sort((a,b)=>active(b)-active(a)||(active(a)?all[jnInfo.get(a).p][a].next.localeCompare(all[jnInfo.get(b).p][b].next):0)||+b-+a);
   jnRead.total=todo.length;let failed=0;
-  for(const k of todo){
+  for(let n=0;n<todo.length;n+=JN_GROUP){
    await jnWaitWriter();if(jnRead.stop)return;
-   jnRead.text='Lendo a cadência no CRM: '+jnRead.done+' de '+todo.length;
-   try{jnStore(jnInfo.get(k).p,k,await jnTimeline(k),sigs.get(k));}
-   catch(e){if(traffic.paused('batch')||++failed>=5)throw e;}
-   if(++jnRead.done%10===0){jnSaveCards();jnDraw();}else jnDrawFoot();
+   jnRead.text='Lendo a cadência no CRM: '+jnRead.done+' de '+todo.length;jnDrawFoot();
+   const ks=todo.slice(n,n+JN_GROUP),got=await jnTimelines(ks);
+   got.forEach((g,i)=>{if(g.status==='fulfilled')jnStore(jnInfo.get(ks[i]).p,ks[i],g.value,sigs.get(ks[i]));else failed++;});
+   const bad=got.find(g=>g.status==='rejected');if(bad&&(traffic.paused('batch')||failed>=5))throw bad.reason;
+   jnRead.done+=ks.length;jnSaveCards();jnDraw();
   }
   if(failed)jnRead.error=failed+(failed===1?' card não foi lido.':' cards não foram lidos.');
- }catch(e){jnRead.error=e.message;fault('janela','leitura','ler','operacional',e,{recoverable:true});}
+ }catch(e){if(e.halt)return;jnRead.error=e.message;fault('janela','leitura','ler','operacional',e,{recoverable:true});}
  finally{jnRead.running=false;jnRead.text='';jnSaveCards();jnDraw();}
 }

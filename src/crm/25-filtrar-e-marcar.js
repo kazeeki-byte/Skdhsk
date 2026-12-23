@@ -44,15 +44,18 @@ function ffOptions(){
 async function ffGet(path,q){
  return (await readFinancialJSON('/admin/crm_kanban360/kanban/'+path+'?'+new URLSearchParams(q),{cache:'no-store',timeoutMs:25000,slowMs:BLOCK_SLOW_MS},'batch'))?.data;
 }
-async function ffRead(p,o){
- const q=ffQuery(p,ME_ID,ffTag(),o),d=await ffGet('data',{...q,limit:FF_LIMIT}),stages=d?.board?.stages;
+// Todos os cards do funil que passam nos filtros q, por etapa: [{name,id,cards}]. O total de cada etapa tem de fechar com o do CRM.
+async function boardStages(p,q,check,each){
+ await each?.();
+ const d=await ffGet('data',{...q,limit:FF_LIMIT}),stages=d?.board?.stages;
  if(!Array.isArray(stages)||String(d.board.pipeline?.id)!==p)throw Error('O CRM não respondeu a contagem deste funil.');
- if(!ffApplied(q,d.filters?.applied))throw Error('O CRM não aplicou todos os filtros. Nada foi marcado.');
- const ids=new Set(),byStage=[];let pages=1;
+ check(d.filters?.applied);
+ const out=[];let pages=1;
  for(const s of stages){
   const seen=new Map((s.cards||[]).map(c=>[String(c.id),c]));let more=s.has_more,next=s.next_offset;
   while(more){
    if(++pages>FF_PAGES)throw Error('Lista grande demais. Escolha uma etapa.');
+   await each?.();
    const before=seen.size,r=await ffGet('stage_cards',{...q,stage_id:s.stage.id,offset:next??before,limit:FF_LIMIT});
    if(!Array.isArray(r?.cards)||String(r.stage_id)!==String(s.stage.id))throw Error('O CRM não respondeu uma página da lista.');
    for(const c of r.cards)seen.set(String(c.id),c);
@@ -60,8 +63,15 @@ async function ffRead(p,o){
    more=r.has_more;next=r.next_offset;
   }
   if(seen.size!==Number(s.count))throw Error('A carteira mudou durante a contagem. Conte de novo.');
-  const kept=[...seen.values()].filter(c=>ffKeep(c,ME_ID,ffTag(),o)).map(c=>String(c.id));
-  if(kept.length)byStage.push([norm(s.stage.name)||'Etapa '+s.stage.id,kept.length]);
+  out.push({id:s.stage.id,name:norm(s.stage.name)||'Etapa '+s.stage.id,cards:[...seen.values()]});
+ }
+ return out;
+}
+async function ffRead(p,o){
+ const q=ffQuery(p,ME_ID,ffTag(),o),ids=new Set(),byStage=[];
+ for(const s of await boardStages(p,q,a=>{if(!ffApplied(q,a))throw Error('O CRM não aplicou todos os filtros. Nada foi marcado.');})){
+  const kept=s.cards.filter(c=>ffKeep(c,ME_ID,ffTag(),o)).map(c=>String(c.id));
+  if(kept.length)byStage.push([s.name,kept.length]);
   for(const k of kept)ids.add(k);
  }
  return {p,o,q,ids,byStage};

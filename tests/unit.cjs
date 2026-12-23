@@ -381,7 +381,7 @@ test('Monitor 5 · só sai sozinho com Ganho no dia do pagamento ou depois, sem 
 }
 // ---------- Janela nova, aba Cadência (0.10.0.0) ----------
 {
-const {jnReadTimeline,jnJobState,jnFreeTime}=pure('janela',['jnReadTimeline','jnJobState','jnFreeTime']);
+const {jnReadTimeline,jnJobState,jnFreeTime,jnQuietDays,jnLite}=pure('janela',['jnReadTimeline','jnJobState','jnFreeTime','jnQuietDays','jnLite']);
 const cfg={renovacao:{nome:'Renovação sem resposta',passos:[1,2,3,4,5,6]}},h={text:String,dayOf:t=>/feita em 10\/12/.test(t)?'2026-12-10':''};
 const it=(i,at,body)=>({kind:'interaction',id:i,activity_id:0,created_at:at+' 10:00:00',body}),ac=(k,due,o={})=>({kind:'activity',activity_id:k,owner_id:137,status:'pending',due_at:due+':00',...o});
 const nota=n=>'Retomada '+n+'/6 · Renovação sem resposta · Objetivo.';
@@ -405,6 +405,11 @@ test('Janela 3 · só dá como gravado o que o servidor mostra',()=>{
  assert.equal(jnJobState(j,s([{id:11,text:nota(3)}],[old])),'mudou'); // nota salva sem o compromisso
  const a={how:'adiar',key:'5',date:'2026-12-24',time:'09:00'};
  assert.equal(jnJobState(a,s([],[old])),'novo');assert.equal(jnJobState(a,s([],[{...old,due:'2026-12-24 09:00'}])),'feito');assert.equal(jnJobState(a,s([],[novo])),'mudou');
+});
+test('Janela 5 · quem não precisa do histórico',()=>{
+ const t=x=>Date.parse(x+'-03:00');assert.equal(jnQuietDays(t('2026-12-23T14:49:00')),8);assert.equal(jnQuietDays(t('2026-12-24T00:01:00')),9);assert.equal(jnQuietDays(t('2027-06-01T00:00:00')),60);
+ const lido={p:'1',pend:[{key:'5',due:'2026-12-28 09:00',mine:true}]};assert.equal(jnLite(lido,'1','2026-12-28 09:00',1),null);assert.equal(jnLite({p:'1',pend:[]},'1','',1),null);
+ assert.deepEqual(jnLite(lido,'1','2026-12-29 09:00',1).pend,[{key:'',due:'2026-12-29 09:00',mine:true}]);assert.deepEqual(jnLite(undefined,'1','',1).pend,[]);assert.equal(jnLite(undefined,'1','',1).lite,true);
 });
 test('Janela 4 · horário livre',()=>{
  const u=new Set(['2026-12-24 09:00','2026-12-24 09:15']);assert.equal(jnFreeTime('2026-12-24',u),'09:30');assert.equal(jnFreeTime('2026-12-24',u,'14:10'),'14:10');assert.equal(jnFreeTime('2026-12-24',u,'09:15'),'09:30');
