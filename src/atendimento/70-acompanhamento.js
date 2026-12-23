@@ -135,12 +135,15 @@ async function centerAjaxIdle(maxMs,stableMs=300){
   await wait(50);}
  return false;
 }
+// 0.10.9.1: o CRM responde um pedido por vez. Ao abrir ou atualizar o card ele pede os modelos de e-mail várias vezes (medido: até 18 s) e o load fica na fila.
+// Com prazo de quem chama, espera a resposta até lá (no máximo 40 s) em vez de desistir em 12 s com tudo gravado.
+const OCC_RELOAD_MS=40000;
 async function centerServerReload(r,deadline,ownerStep=null){
- const t0=Date.now(),end=Math.min(deadline||t0+12000,t0+12000);let xhr=null,seen=0,g=null,n=null;const ns='ajaxSend.sphubs06950Reload';
+ const t0=Date.now(),end=Math.min(deadline||t0+12000,t0+OCC_RELOAD_MS);let xhr=null,seen=0,g=null,n=null;const ns='ajaxSend.sphubs06950Reload';
  const onNavigate=()=>{try{if(xhr&&xhr.readyState!==4)xhr.abort();}catch{}};
  const listener=(_e,x,opts)=>{const route=shadowRoute(opts.url);if(route?.name==='load'&&route.pathId===r.id&&String(opts.type||opts.method).toUpperCase()==='GET'){seen++;if(seen===1)xhr=x;}};
  try{
-  if(!(await centerAjaxIdle(Math.min(5000,Math.max(0,end-Date.now())))))return {ok:false,result:'native_request_pending'};
+  if(!(await centerAjaxIdle(Math.min(20000,Math.max(0,end-Date.now())))))return {ok:false,result:'native_request_pending'};
   await scanGate(end);
   const d=verifyDrawer(r);n=rescheduleNative(d,r,!!ownerStep);
   if(ownerStep){
@@ -338,7 +341,7 @@ async function registerKeeping(r,x,outcome){
   const proof=await waitWriteProof(r,confirmed,'conferência da interação e do compromisso preservado',400);
   mark(x,'save_observed');
   if(!proof.fresh){
-   const refresh=await centerServerReload(r,Date.now()+15000);
+   const refresh=await centerServerReload(r,Date.now()+40000);
    if(!refresh.ok)throw Error('Histórico não confirmado após o contato. Não repita.');
   }
   d=checkedLive(r);

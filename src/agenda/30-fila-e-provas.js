@@ -116,7 +116,7 @@ function writeProofDrawer(r){
 // One extra read-only refresh per proof phase, even when the drawer stays open.
 // The delay triggers a refresh, not failure or retry of a write.
 async function waitWriteProof(r,predicate,label,stableMs){
- const deadline=Date.now()+40000,begun=Date.now();
+ const deadline=Date.now()+60000,begun=Date.now();
  const reopenStart=lastScan?.verificationReopens||0,reloadStart=lastScan?.serverReloads||0;
  const isFresh=()=>(lastScan?.verificationReopens||0)>reopenStart||(lastScan?.serverReloads||0)>reloadStart;
  let refreshed=false,readySince=null,proof=writeProofDrawer(r),idleSince=0;

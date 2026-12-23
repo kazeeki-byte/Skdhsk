@@ -1,3 +1,7 @@
+# SPHubs 0.10.9.1 · Conferência espera a fila do CRM
+
+Os cards ainda travavam na 0.10.9.0 (diagnóstico do Caio, 23/12, 15h41: desistência aos 14 s). Medido no CRM real: ao abrir um card saem três pedidos de modelos de e-mail, respondidos um depois do outro (0,9, 13 e 18 s), e o `load` do card espera na mesma fila. A atualização desistia em 12 s; agora espera até o prazo da conferência (60 s no total). Nada é gravado de novo.
+
 # SPHubs 0.10.9.0 · Cadência pula feriado e conferência sem falso travamento
 
 Pedido do Caio em 23/12/2026. A cadência e os prazos sugeridos dentro do card caíam em 25/12. Agora pulam sábado, domingo e feriado nacional de data fixa, como a janela Cadência e o lote. A data de um retorno combinado, escolhida à mão, continua livre.

@@ -384,6 +384,17 @@ async function run(browser){
   assert.equal(d.traffic.holds.length,0);
   assert.deepEqual(await p.evaluate(()=>[gravados.length,gets,reloads]),[1,2,1]);
  });
+ // 0.10.9.1: no CRM real o load do card fica atrás dos modelos de e-mail por até 18 s. Antes a conferência desistia aos 12 s.
+ await test('CRM leva 16 s para atualizar o card depois de gravar: espera e segue, sem repetir',async p=>{
+  await p.evaluate(()=>{
+   window.reloads=0;const original=Crm360Occ.reloadCenterShell;
+   Crm360Occ.reloadCenterShell=()=>{reloads++;const real=window.setTimeout;window.setTimeout=(f,ms,...a)=>real(f,16000,...a);try{original();}finally{window.setTimeout=real;}};
+   window.fetch=async()=>{throw new DOMException('timeout','AbortError');};
+  });
+  await p.click('[data-result=sem_resposta]');await p.click('.sr-go');
+  await p.locator('.sr-position').filter({hasText:'2 de 2'}).waitFor({timeout:40000});
+  assert.deepEqual(await p.evaluate(()=>[gravados.length,reloads]),[1,1]);
+ });
  // 0.8.13.2: o CRM esconde o resumo do cabeçalho; o responsável continua sendo reconhecido e o registro segue.
  await test('Resumo do cabeçalho oculto pelo CRM ainda reconhece o responsável e registra',async p=>{
   assert.equal(await p.locator('#crm360-occ-header-summary').isVisible(),false);
