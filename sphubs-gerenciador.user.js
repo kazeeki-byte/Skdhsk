@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         SPHubs - Gerenciador de Carteira
 // @namespace    caio-sp-segmed
-// @version      0.10.9.0
+// @version      0.10.9.1
 // @description  Atendimento por card com cadência de retomadas, retomada de marcados, preservação do retorno, rascunhos e conferência financeira
 // @match        https://app.crmsphubs.com.br/admin/*
 // @run-at       document-idle
@@ -12,6 +12,7 @@
 // ==/UserScript==
 (() => {
 'use strict';
+// 0.10.9.1: a conferência depois de gravar espera a resposta do CRM por até 60 s. Ele atende um pedido por vez e a atualização do card ficava atrás dos modelos de e-mail; aos 12 s o Gerenciador desistia e o card travava em Pendências com tudo gravado.
 // 0.10.9.0: a cadência e os prazos sugeridos dentro do card pulam feriado nacional de data fixa, como a janela Cadência e o lote já faziam. Quem escolhe a data de um retorno combinado continua livre para usar o feriado. A conferência depois de gravar não espera mais a lista de modelos de e-mail do CRM, que demorava e travava o card em Pendências com tudo gravado.
 // 0.10.8.0: O número do card aparece no quadro Cliente, dentro do card. Pôr na cadência, na janela Cadência, pergunta a última tentativa feita e a data (vem do último contato), grava a nota Retomada N/M no CRM, cria o compromisso da próxima e conclui o anterior. Antes só mudava a data do compromisso.
 // 0.10.7.0: Reagendar em lote sem o Máximo por dia: todos os cards vão para a data escolhida (ou o próximo dia útil). Saem também as opções que só serviam ao limite, e a cadência deixa de ter limite por dia. Janela Cadência mais rápida: a carteira vem da leitura do Kanban, só os cards com contato desde 16/12/2026 (quando a Retomada passou a existir) ou já em cadência têm o histórico aberto, 3 por vez, e uma resposta lenta isolada não freia mais a leitura.
@@ -126,7 +127,7 @@
 // 0.6.8: leitura de agenda tolerante a transições do Kanban; observador de avisos só durante execuções;
 // rastreio nativo completo (rede, histórico após reabertura, atributos do card). Gravações e provas inalteradas.
 // 0.9.1.0: configuração central. Versão e identidade do usuário num lugar só; as conferências de identidade continuam onde estavam.
-const VERSION='0.10.9.0';
+const VERSION='0.10.9.1';
 const ME_ID='137',ME_NAME='Caio Nunes Amelotti';
 // 0.9.1.0: registro central de falhas. Guarda só o que ajuda a diagnosticar: quando, versão, módulo, operação, etapa,
 // categoria (critica | operacional | visual), um código técnico, se a operação pode ser recuperada e quantas vezes repetiu.
@@ -1517,7 +1518,7 @@ function writeProofDrawer(r){
 // One extra read-only refresh per proof phase, even when the drawer stays open.
 // The delay triggers a refresh, not failure or retry of a write.
 async function waitWriteProof(r,predicate,label,stableMs){
- const deadline=Date.now()+40000,begun=Date.now();
+ const deadline=Date.now()+60000,begun=Date.now();
  const reopenStart=lastScan?.verificationReopens||0,reloadStart=lastScan?.serverReloads||0;
  const isFresh=()=>(lastScan?.verificationReopens||0)>reopenStart||(lastScan?.serverReloads||0)>reloadStart;
  let refreshed=false,readySince=null,proof=writeProofDrawer(r),idleSince=0;
@@ -3231,12 +3232,15 @@ async function centerAjaxIdle(maxMs,stableMs=300){
   await wait(50);}
  return false;
 }
+// 0.10.9.1: o CRM responde um pedido por vez. Ao abrir ou atualizar o card ele pede os modelos de e-mail várias vezes (medido: até 18 s) e o load fica na fila.
+// Com prazo de quem chama, espera a resposta até lá (no máximo 40 s) em vez de desistir em 12 s com tudo gravado.
+const OCC_RELOAD_MS=40000;
 async function centerServerReload(r,deadline,ownerStep=null){
- const t0=Date.now(),end=Math.min(deadline||t0+12000,t0+12000);let xhr=null,seen=0,g=null,n=null;const ns='ajaxSend.sphubs06950Reload';
+ const t0=Date.now(),end=Math.min(deadline||t0+12000,t0+OCC_RELOAD_MS);let xhr=null,seen=0,g=null,n=null;const ns='ajaxSend.sphubs06950Reload';
  const onNavigate=()=>{try{if(xhr&&xhr.readyState!==4)xhr.abort();}catch{}};
  const listener=(_e,x,opts)=>{const route=shadowRoute(opts.url);if(route?.name==='load'&&route.pathId===r.id&&String(opts.type||opts.method).toUpperCase()==='GET'){seen++;if(seen===1)xhr=x;}};
  try{
-  if(!(await centerAjaxIdle(Math.min(5000,Math.max(0,end-Date.now())))))return {ok:false,result:'native_request_pending'};
+  if(!(await centerAjaxIdle(Math.min(20000,Math.max(0,end-Date.now())))))return {ok:false,result:'native_request_pending'};
   await scanGate(end);
   const d=verifyDrawer(r);n=rescheduleNative(d,r,!!ownerStep);
   if(ownerStep){
@@ -3434,7 +3438,7 @@ async function registerKeeping(r,x,outcome){
   const proof=await waitWriteProof(r,confirmed,'conferência da interação e do compromisso preservado',400);
   mark(x,'save_observed');
   if(!proof.fresh){
-   const refresh=await centerServerReload(r,Date.now()+15000);
+   const refresh=await centerServerReload(r,Date.now()+40000);
    if(!refresh.ok)throw Error('Histórico não confirmado após o contato. Não repita.');
   }
   d=checkedLive(r);
