@@ -85,6 +85,103 @@ function fieldsFor(d,c='note'){const f=one('#crm360-occ-interaction-form',d),sav
 function hasOtherModal(allowed=null){return all('.modal.show,.modal.in,[role="dialog"][aria-modal="true"]').some(e=>alertVisible(e)&&!e.closest('#crm360-overdue-commitment-dialog')&&e!==drawer()&&e!==allowed&&e.id!=='crm360-opp-center-overlay');}
 async function openForExec(r,deadline=0){const t=performance.now();try{return await openForExecImpl(r,deadline);}finally{if(lastScan){lastScan.openCalls=(lastScan.openCalls||0)+1;lastScan.openMs=Math.round((lastScan.openMs||0)+performance.now()-t);}}}
 async function openForExecImpl(r,deadline=0){await scanGate(deadline);if(drawer())throw Error('Feche o card aberto antes de executar.');const a=await until(()=>{if(drawer())throw Error('Outro card foi aberto.');return liveCard(r);},'card disponível',0,deadline);assertScan();if(!a.isConnected||drawer()||liveCard(r)!==a)throw Error('Card mudou antes da abertura.');a.click();await until(()=>readyCard(r),'card e histórico estabilizarem',700,deadline);return verifyDrawer(r);}
+// 0.10.12.0: a resposta do próprio CRM ("salvo com sucesso") é a prova da gravação quando traz os números e a data certos.
+// Recusada = o CRM disse que não gravou. Qualquer dúvida = unknown, e a conferência pelo histórico continua como antes.
+// <pure:respostaGravacao>
+const replyId=v=>/^[1-9]\d*$/.test(String(v??''))?String(v):'';
+function replyDue(a){
+ const raw=a?.due_at||(a?.due_date?a.due_date+' '+(a.due_time||''):'');
+ const m=String(raw||'').replace('T',' ').match(/^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2})(?::\d{2})?/);
+ return m?m[1]+' '+m[2]:raw?'invalid':'';
+}
+// w: {kind,opp,planned,me,oldKey,newKey,known:[tarefas que já existiam]}
+function writeReply(w,status,j){
+ const out=(verdict,reason,key='')=>({verdict,reason,key});
+ if([401,403,419,422,429].includes(status))return out('refused','http_refused');
+ if(status!==200)return out('unknown',status?'http_error':'connection_lost');
+ if(!j||typeof j!=='object'||Array.isArray(j))return out('unknown','unreadable');
+ const key=replyId(j.activity_id),next=j.next_activity||null,nextKey=replyId(next?.id??next?.activity_id);
+ if(j.success===false)return key||replyId(j.interaction_id)?out('unknown','contradictory'):out('refused','crm_refused');
+ if(j.success!==true)return out('unknown','no_success');
+ const opps=[j.opportunity_id,j.opportunity?.id,j.activity?.opportunity_id,j.interaction?.opportunity_id,j.card?.opportunity_id,next?.opportunity_id].filter(v=>v!=null&&v!=='');
+ if(opps.some(v=>String(v)!==w.opp))return out('unknown','other_card');
+ if(!key)return out('unknown','no_activity_id');
+ const wrongOwner=a=>[a?.owner_id,a?.assigned_to].some(v=>v!=null&&v!==''&&String(v)!==w.me);
+ if(w.kind==='complete_activity'){
+  if(key!==w.oldKey)return out('unknown','other_activity');
+  if(!w.newKey||nextKey!==w.newKey)return out('unknown','next_not_matching');
+  if(replyDue(next)!==w.planned)return out('unknown','other_date');
+  return wrongOwner(next)?out('unknown','other_owner'):out('confirmed','confirmed',w.newKey);
+ }
+ if(key===w.oldKey||w.known.includes(key))return out('unknown','not_new');
+ if(!replyId(j.interaction_id))return out('unknown','no_interaction_id');
+ if(j.activity&&replyId(j.activity.id)&&replyId(j.activity.id)!==key)return out('unknown','other_activity');
+ const dues=[replyDue(j.activity),nextKey===key?replyDue(next):''].filter(Boolean);
+ if(dues.some(v=>v!==w.planned))return out('unknown','other_date');
+ if(wrongOwner(j.activity)||nextKey===key&&wrongOwner(next))return out('unknown','other_owner');
+ // Sem compromisso anterior, a data precisa vir agora. Com anterior, ela é provada de novo na resposta da conclusão.
+ if(!dues.length&&!w.oldKey)return out('unknown','no_date');
+ return out('confirmed','confirmed',key);
+}
+// </pure:respostaGravacao>
+// Acompanha somente o POST que nasce do nosso clique. Não envia, não repete e não cancela nada.
+function watchReply(r,x,kind){
+ const jq=window.jQuery,ns='ajaxSend.sphubsReply',begun=Date.now();let xhr=null,odd=false;
+ const observe=(_e,req,opts)=>{
+  const route=shadowRoute(opts?.url);
+  if(!route||!['save_interaction','complete_activity','postpone_activity','cancel_activity'].includes(route.name))return;
+  const activity=shadowParam(opts.data,'activity_id');
+  if(xhr||route.name!==kind||route.pathId!==r.id||String(opts.type||opts.method).toUpperCase()!=='POST'||
+     kind==='complete_activity'&&activity.present&&activity.value!==x.oldKey)odd=true;
+  xhr=req;
+ };
+ jq(document).on(ns,observe);
+ return {
+  stop(){jq(document).off(ns,observe);},
+  async result(){
+   while(true){
+    assertScan();
+    if(odd)return {verdict:'unknown',reason:'other_request',key:''};
+    if(!xhr&&Date.now()-begun>=1500)return {verdict:'unknown',reason:'not_observed',key:''};
+    if(xhr?.readyState===4)break;
+    if(Date.now()-begun>=60000)return {verdict:'unknown',reason:'no_reply',key:''};
+    await wait(40);
+   }
+   let j=xhr.responseJSON;if(!j){try{j=JSON.parse(xhr.responseText);}catch{j=null;}}
+   return writeReply({kind,opp:r.id,planned:x.date+' '+x.time,me:ME_ID,oldKey:x.oldKey||'',newKey:x.newKey||'',known:x.preexistingKeys||[]},Number(xhr.status)||0,j);
+  }
+ };
+}
+// Espera curta para a tela do CRM aplicar a própria resposta. null = não aplicou; quem chamou volta à conferência pelo histórico.
+async function replyApplied(r,check,ms=6000){
+ const end=Date.now()+ms;
+ while(Date.now()<end){
+  assertScan();
+  try{
+   if(drawer()&&!hasOtherModal()&&!alertDialogs().length&&!centerWriting(r)){const d=checkedLive(r);if(!busyInside(d)&&noDraft(d)&&check(d))return d;}
+  }catch{}
+  await wait(60);
+ }
+ return null;
+}
+// Releitura no servidor depois de liberar o card. Só consulta; se não bater, avisa e não corrige nada.
+const replyLatest=new Map();
+function replyRecheck(r,x){
+ const p=pid;let tries=0;replyLatest.set(r.id,x);
+ const note=v=>{x.recheck=v;if(journal?.items?.includes(x)){try{persistJournal();}catch{}}};
+ const run=async()=>{
+  if(replyLatest.get(r.id)!==x)return;
+  if(scanning||busy||traffic.paused()){if(++tries<8)setTimeout(run,4000);else note('not_read');return;}
+  try{
+   const b=await rbLoadJSON(r,p);
+   if(replyLatest.get(r.id)!==x)return;
+   if(savedReturnMatches(b,r,x,x.newKey)){note('match');return;}
+   note('mismatch');
+   followMessage(r,p,'Confira o card #'+r.id+': ao reler, o CRM mostrou um próximo compromisso diferente do que foi gravado. Se não foi você que mudou, corrija no card.','error');
+  }catch{note('not_read');}
+ };
+ setTimeout(run,4000);
+}
 // Após uma gravação, o CRM pode ocultar ou recriar o drawer. A recuperação é
 // exclusivamente de navegação/leitura; jamais repete o clique de gravação.
 function writeProofDrawer(r){

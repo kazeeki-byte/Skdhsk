@@ -1411,6 +1411,60 @@ await chip.getByText(/2 seus · 1 fora da cadência/).waitFor();
   await p.evaluate(()=>{document.querySelector('ol .note').innerText='Outro compromisso';});
   await p.click('.sr-go');await status(p,/mudou/);await noWrite(p);
  });
+ // 0.10.12.0: a resposta do CRM libera o card. Cada falha é simulada em tests/central.js (window.respostaCrm).
+ const trocar=async(p,cfg)=>{
+  await p.evaluate(c=>{window.respostaCrm=c;},cfg);await makeFuture(p);
+  await p.click('[data-result=whatsapp]');await p.click('.sr-swap');
+  const t=Date.now();await p.click('.sr-go');return ()=>Date.now()-t;
+ };
+ const pedidos=(p,extra='null')=>p.evaluate('[gravados.length,pedidosCrm.join(),'+extra+']');
+ const provas=async p=>{const d=await downloadDiag(p),i=d.operations.flatMap(o=>o.items).find(i=>i.saveReply);return [i.saveReply,i.completionReply||null,i.newProofMode||null,i.status];};
+ await test('Resposta do CRM libera o card sem esperar o histórico',async p=>{
+  const passou=await trocar(p,{historico:300});await pos(p,2);console.log('  troca pela resposta: '+passou()+' ms');
+  assert.deepEqual(await pedidos(p),[1,'save_interaction,complete_activity',null]);
+  assert.deepEqual(await provas(p),['confirmed','confirmed','server_reply','done']);
+ });
+ await test('Resposta do CRM basta mesmo com o histórico parado',async p=>{
+  const passou=await trocar(p,{historico:60000});await pos(p,2);console.log('  histórico parado: '+passou()+' ms');
+  assert.deepEqual(await pedidos(p),[1,'save_interaction,complete_activity',null]);
+ });
+ await test('Sem compromisso anterior, a resposta do CRM também libera',async p=>{
+  await p.evaluate(()=>{window.respostaCrm={historico:300};});await p.click('[data-result=whatsapp]');await p.click('.sr-go');await pos(p,2);
+  assert.deepEqual(await pedidos(p),[1,'save_interaction',null]);
+  assert.deepEqual(await provas(p),['confirmed',null,'server_reply','done']);
+ });
+ await test('Recusa do CRM ao registrar para na hora, sem repetir e sem pendência',async p=>{
+  const passou=await trocar(p,{save:'recusa'});await status(p,/recusou e nada foi gravado/);assert.ok(passou()<6000);
+  assert.deepEqual(await pedidos(p,'abertos.length'),[1,'save_interaction',1]);
+  assert.notEqual(await p.inputValue('#crm360-occ-body'),'');
+  const d=await downloadDiag(p);assert.equal((d.pending||[]).length,0);
+ });
+ await test('Recusa ao concluir o anterior vira pendência, com o novo gravado uma vez',async p=>{
+  await trocar(p,{complete:'recusa'});await status(p,/Pendência deste card/i,20000);
+  assert.deepEqual(await pedidos(p,'abertos.length'),[1,'save_interaction,complete_activity',1]);
+ });
+ for(const [modo,motivo] of [['semId','no_activity_id'],['outraData','other_date'],['outroCard','other_card'],['queda','connection_lost']])for(const fase of ['save','complete']){
+  if(modo==='queda'&&fase==='save')continue;// o CRM mantém o texto no formulário: ver o teste seguinte
+  await test('Resposta duvidosa ('+modo+' em '+fase+') volta à conferência pelo histórico, sem repetir',async p=>{
+   await trocar(p,{[fase]:modo});await p.locator('.sr-position').filter({hasText:'2 de 2'}).waitFor({timeout:30000});
+   assert.deepEqual(await pedidos(p),[1,'save_interaction,complete_activity',null]);
+   const v=await provas(p);assert.deepEqual([v[fase==='save'?0:1],v[fase==='save'?1:0],v[3]],[motivo,'confirmed','done']);
+  });
+ }
+ await test('Queda da internet depois de gravar trava o card para conferir e não grava de novo',async p=>{
+  await trocar(p,{save:'queda'});await status(p,/Pendência deste card/i,75000);
+  assert.deepEqual(await pedidos(p,'abertos.length'),[1,'save_interaction',1]);
+ });
+ await test('Queda da internet sem gravação trava o card e não repete',async p=>{
+  await trocar(p,{save:'quedaSemGravar'});await status(p,/Pendência deste card/i,75000);
+  assert.deepEqual(await pedidos(p,'abertos.length'),[1,'save_interaction',1]);
+ });
+ await test('Releitura depois de liberar avisa quando o CRM mostra outro compromisso',async p=>{
+  await p.evaluate(()=>{window.releituraDiverge=true;});await trocar(p,{historico:300});await pos(p,2);
+  await p.waitForFunction(()=>window.releituras>0,null,{timeout:9000});
+  await p.waitForFunction(()=>/ao reler, o CRM mostrou/.test(document.querySelector('#sphubs-carteira-v02').shadowRoot.textContent));
+  assert.deepEqual(await pedidos(p),[1,'save_interaction,complete_activity',null]);
+ });
  await test('Depois de um contato, próximo card evita o horário já confirmado',async p=>{
   await p.click('[data-result=whatsapp]');await p.click('.sr-go');
   await p.locator('.sr-position').filter({hasText:'2 de 2'}).waitFor({timeout:18000});
