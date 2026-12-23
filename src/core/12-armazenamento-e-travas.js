@@ -63,7 +63,7 @@ function safeFields(obj,keys){
  return out;
 }
 function recordOnly(i){
- const obj=safeFields(i,'id status issue saveProofMs completionProofMs serverConfirmed serverConflict reusedSaveProof reusedCompletionProof newProofMode phase total completed updatedAt reviewedAt date time channel state oldKey newKey oldSlot elapsedMs openMs replaceFuture keep');
+ const obj=safeFields(i,'id status issue saveProofMs completionProofMs serverConfirmed serverConflict reusedSaveProof reusedCompletionProof newProofMode saveReply completionReply recheck phase total completed updatedAt reviewedAt date time channel state oldKey newKey oldSlot elapsedMs openMs replaceFuture keep');
  if(i.error&&!obj.issue)obj.issue=issueCode(i.error);
  if(Array.isArray(i.steps))obj.steps=i.steps.map(t=>{
   const step=safeFields(t,'kind issue activityId due desiredDue httpStatus notSent writeConfirmed confirmationMode historyStatusAtConfirmation liveProofMs modalMs openMs closeMs elapsedMs postMs idempotent dirtyAfterPost scheduleEditModeAfterPost discardWarning');

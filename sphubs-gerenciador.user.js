@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         SPHubs - Gerenciador de Carteira
 // @namespace    caio-sp-segmed
-// @version      0.10.11.0
+// @version      0.10.12.0
 // @description  Atendimento por card com cadência de retomadas, retomada de marcados, preservação do retorno, rascunhos e conferência financeira
 // @match        https://app.crmsphubs.com.br/admin/*
 // @run-at       document-idle
@@ -12,6 +12,7 @@
 // ==/UserScript==
 (() => {
 'use strict';
+// 0.10.12.0: registrar no card usa a resposta do próprio CRM ("salvo com sucesso") como prova, conferindo número do card, do compromisso e data. Recusa para na hora; resposta perdida ou incompleta volta à conferência pelo histórico. O card é relido por trás depois de liberado.
 // 0.10.11.0: o painel de WhatsApp do card, recolhido, não faz mais o CRM consultar o Z-PRO (12 a 18 s por vez, com todo o resto esperando). A consulta sai quando você abre o painel, e espera se o Gerenciador estiver gravando.
 // 0.10.10.0: abrir, atualizar e gravar num card ficam mais rápidos. O CRM pedia os Textos rápidos do card 3 ou 4 vezes iguais e respondia um por vez (até 18 s de fila); agora sai um pedido só e a resposta é reaproveitada por 5 min.
 // 0.10.9.1: a conferência depois de gravar espera a resposta do CRM por até 60 s. Ele atende um pedido por vez e a atualização do card ficava atrás dos modelos de e-mail; aos 12 s o Gerenciador desistia e o card travava em Pendências com tudo gravado.
@@ -129,7 +130,7 @@
 // 0.6.8: leitura de agenda tolerante a transições do Kanban; observador de avisos só durante execuções;
 // rastreio nativo completo (rede, histórico após reabertura, atributos do card). Gravações e provas inalteradas.
 // 0.9.1.0: configuração central. Versão e identidade do usuário num lugar só; as conferências de identidade continuam onde estavam.
-const VERSION='0.10.11.0';
+const VERSION='0.10.12.0';
 const ME_ID='137',ME_NAME='Caio Nunes Amelotti';
 // 0.9.1.0: registro central de falhas. Guarda só o que ajuda a diagnosticar: quando, versão, módulo, operação, etapa,
 // categoria (critica | operacional | visual), um código técnico, se a operação pode ser recuperada e quantas vezes repetiu.
@@ -627,7 +628,7 @@ function safeFields(obj,keys){
  return out;
 }
 function recordOnly(i){
- const obj=safeFields(i,'id status issue saveProofMs completionProofMs serverConfirmed serverConflict reusedSaveProof reusedCompletionProof newProofMode phase total completed updatedAt reviewedAt date time channel state oldKey newKey oldSlot elapsedMs openMs replaceFuture keep');
+ const obj=safeFields(i,'id status issue saveProofMs completionProofMs serverConfirmed serverConflict reusedSaveProof reusedCompletionProof newProofMode saveReply completionReply recheck phase total completed updatedAt reviewedAt date time channel state oldKey newKey oldSlot elapsedMs openMs replaceFuture keep');
  if(i.error&&!obj.issue)obj.issue=issueCode(i.error);
  if(Array.isArray(i.steps))obj.steps=i.steps.map(t=>{
   const step=safeFields(t,'kind issue activityId due desiredDue httpStatus notSent writeConfirmed confirmationMode historyStatusAtConfirmation liveProofMs modalMs openMs closeMs elapsedMs postMs idempotent dirtyAfterPost scheduleEditModeAfterPost discardWarning');
@@ -1489,6 +1490,103 @@ function fieldsFor(d,c='note'){const f=one('#crm360-occ-interaction-form',d),sav
 function hasOtherModal(allowed=null){return all('.modal.show,.modal.in,[role="dialog"][aria-modal="true"]').some(e=>alertVisible(e)&&!e.closest('#crm360-overdue-commitment-dialog')&&e!==drawer()&&e!==allowed&&e.id!=='crm360-opp-center-overlay');}
 async function openForExec(r,deadline=0){const t=performance.now();try{return await openForExecImpl(r,deadline);}finally{if(lastScan){lastScan.openCalls=(lastScan.openCalls||0)+1;lastScan.openMs=Math.round((lastScan.openMs||0)+performance.now()-t);}}}
 async function openForExecImpl(r,deadline=0){await scanGate(deadline);if(drawer())throw Error('Feche o card aberto antes de executar.');const a=await until(()=>{if(drawer())throw Error('Outro card foi aberto.');return liveCard(r);},'card disponível',0,deadline);assertScan();if(!a.isConnected||drawer()||liveCard(r)!==a)throw Error('Card mudou antes da abertura.');a.click();await until(()=>readyCard(r),'card e histórico estabilizarem',700,deadline);return verifyDrawer(r);}
+// 0.10.12.0: a resposta do próprio CRM ("salvo com sucesso") é a prova da gravação quando traz os números e a data certos.
+// Recusada = o CRM disse que não gravou. Qualquer dúvida = unknown, e a conferência pelo histórico continua como antes.
+// <pure:respostaGravacao>
+const replyId=v=>/^[1-9]\d*$/.test(String(v??''))?String(v):'';
+function replyDue(a){
+ const raw=a?.due_at||(a?.due_date?a.due_date+' '+(a.due_time||''):'');
+ const m=String(raw||'').replace('T',' ').match(/^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2})(?::\d{2})?/);
+ return m?m[1]+' '+m[2]:raw?'invalid':'';
+}
+// w: {kind,opp,planned,me,oldKey,newKey,known:[tarefas que já existiam]}
+function writeReply(w,status,j){
+ const out=(verdict,reason,key='')=>({verdict,reason,key});
+ if([401,403,419,422,429].includes(status))return out('refused','http_refused');
+ if(status!==200)return out('unknown',status?'http_error':'connection_lost');
+ if(!j||typeof j!=='object'||Array.isArray(j))return out('unknown','unreadable');
+ const key=replyId(j.activity_id),next=j.next_activity||null,nextKey=replyId(next?.id??next?.activity_id);
+ if(j.success===false)return key||replyId(j.interaction_id)?out('unknown','contradictory'):out('refused','crm_refused');
+ if(j.success!==true)return out('unknown','no_success');
+ const opps=[j.opportunity_id,j.opportunity?.id,j.activity?.opportunity_id,j.interaction?.opportunity_id,j.card?.opportunity_id,next?.opportunity_id].filter(v=>v!=null&&v!=='');
+ if(opps.some(v=>String(v)!==w.opp))return out('unknown','other_card');
+ if(!key)return out('unknown','no_activity_id');
+ const wrongOwner=a=>[a?.owner_id,a?.assigned_to].some(v=>v!=null&&v!==''&&String(v)!==w.me);
+ if(w.kind==='complete_activity'){
+  if(key!==w.oldKey)return out('unknown','other_activity');
+  if(!w.newKey||nextKey!==w.newKey)return out('unknown','next_not_matching');
+  if(replyDue(next)!==w.planned)return out('unknown','other_date');
+  return wrongOwner(next)?out('unknown','other_owner'):out('confirmed','confirmed',w.newKey);
+ }
+ if(key===w.oldKey||w.known.includes(key))return out('unknown','not_new');
+ if(!replyId(j.interaction_id))return out('unknown','no_interaction_id');
+ if(j.activity&&replyId(j.activity.id)&&replyId(j.activity.id)!==key)return out('unknown','other_activity');
+ const dues=[replyDue(j.activity),nextKey===key?replyDue(next):''].filter(Boolean);
+ if(dues.some(v=>v!==w.planned))return out('unknown','other_date');
+ if(wrongOwner(j.activity)||nextKey===key&&wrongOwner(next))return out('unknown','other_owner');
+ // Sem compromisso anterior, a data precisa vir agora. Com anterior, ela é provada de novo na resposta da conclusão.
+ if(!dues.length&&!w.oldKey)return out('unknown','no_date');
+ return out('confirmed','confirmed',key);
+}
+// </pure:respostaGravacao>
+// Acompanha somente o POST que nasce do nosso clique. Não envia, não repete e não cancela nada.
+function watchReply(r,x,kind){
+ const jq=window.jQuery,ns='ajaxSend.sphubsReply',begun=Date.now();let xhr=null,odd=false;
+ const observe=(_e,req,opts)=>{
+  const route=shadowRoute(opts?.url);
+  if(!route||!['save_interaction','complete_activity','postpone_activity','cancel_activity'].includes(route.name))return;
+  const activity=shadowParam(opts.data,'activity_id');
+  if(xhr||route.name!==kind||route.pathId!==r.id||String(opts.type||opts.method).toUpperCase()!=='POST'||
+     kind==='complete_activity'&&activity.present&&activity.value!==x.oldKey)odd=true;
+  xhr=req;
+ };
+ jq(document).on(ns,observe);
+ return {
+  stop(){jq(document).off(ns,observe);},
+  async result(){
+   while(true){
+    assertScan();
+    if(odd)return {verdict:'unknown',reason:'other_request',key:''};
+    if(!xhr&&Date.now()-begun>=1500)return {verdict:'unknown',reason:'not_observed',key:''};
+    if(xhr?.readyState===4)break;
+    if(Date.now()-begun>=60000)return {verdict:'unknown',reason:'no_reply',key:''};
+    await wait(40);
+   }
+   let j=xhr.responseJSON;if(!j){try{j=JSON.parse(xhr.responseText);}catch{j=null;}}
+   return writeReply({kind,opp:r.id,planned:x.date+' '+x.time,me:ME_ID,oldKey:x.oldKey||'',newKey:x.newKey||'',known:x.preexistingKeys||[]},Number(xhr.status)||0,j);
+  }
+ };
+}
+// Espera curta para a tela do CRM aplicar a própria resposta. null = não aplicou; quem chamou volta à conferência pelo histórico.
+async function replyApplied(r,check,ms=6000){
+ const end=Date.now()+ms;
+ while(Date.now()<end){
+  assertScan();
+  try{
+   if(drawer()&&!hasOtherModal()&&!alertDialogs().length&&!centerWriting(r)){const d=checkedLive(r);if(!busyInside(d)&&noDraft(d)&&check(d))return d;}
+  }catch{}
+  await wait(60);
+ }
+ return null;
+}
+// Releitura no servidor depois de liberar o card. Só consulta; se não bater, avisa e não corrige nada.
+const replyLatest=new Map();
+function replyRecheck(r,x){
+ const p=pid;let tries=0;replyLatest.set(r.id,x);
+ const note=v=>{x.recheck=v;if(journal?.items?.includes(x)){try{persistJournal();}catch{}}};
+ const run=async()=>{
+  if(replyLatest.get(r.id)!==x)return;
+  if(scanning||busy||traffic.paused()){if(++tries<8)setTimeout(run,4000);else note('not_read');return;}
+  try{
+   const b=await rbLoadJSON(r,p);
+   if(replyLatest.get(r.id)!==x)return;
+   if(savedReturnMatches(b,r,x,x.newKey)){note('match');return;}
+   note('mismatch');
+   followMessage(r,p,'Confira o card #'+r.id+': ao reler, o CRM mostrou um próximo compromisso diferente do que foi gravado. Se não foi você que mudou, corrija no card.','error');
+  }catch{note('not_read');}
+ };
+ setTimeout(run,4000);
+}
 // Após uma gravação, o CRM pode ocultar ou recriar o drawer. A recuperação é
 // exclusivamente de navegação/leitura; jamais repete o clique de gravação.
 function writeProofDrawer(r){
@@ -1791,22 +1889,54 @@ async function runOneImpl(r,x,options={}){
  x.preexistingKeys=activityRows(d,r).map(a=>a.key);const saveStarted=Date.now();mark(x,'save_requested');assertScan();mutationContext(d,r,x.stage,{filled:true});
  if(x.oldKey)requireTask(d,r,x.oldKey);
  if(f.f!==sourceForm||userInteractionForms.has(sourceForm)||!f.save.isConnected||f.ow.value!==ME_ID||f.da.value!==x.date||f.ti.value!==x.time||f.bo.value!==x.note)throw Error('Formulário mudou. Revise os campos.');
- assertAgendaIntent(x);traceMark('save_click');f.save.click();
- let savedProof;try{savedProof=await waitWriteProof(r,d=>{const found=stageOf(d)===x.stage&&exactNew(d,r,x);if(!found)x.proofDiagnostic=proofSummary(d,r,x);return !!found;},'confirmação do registro no histórico (não clique novamente)',500);}finally{x.saveProofMs=Date.now()-saveStarted;persistJournal();}
- traceMark('save_proof');mark(x,'save_observed');if(journal?.mode==='quick_followup'&&(savedProof?.fresh||(!x.oldKey&&await confirmReturn(r,x).catch(()=>false)))){x.reusedSaveProof=true;}else{if(x.serverConflict)throw Error('Servidor e histórico divergem. Confira o compromisso sem repetir.');d=await refreshOrReopen(r,Date.now()+40000,x);}d=checkedLive(r);
- const created=exactNew(d,r,x);if(stageOf(d)!==x.stage||!created||!taskIdentity(d,r,created.key))throw Error('Novo compromisso não localizado no card reaberto. Confira manualmente; não haverá novo registro.');
- x.newKey=created.key;x.newProofMode=created.proofMode;delete x.proofDiagnostic;mark(x,'new_verified');
+ // Pronto para concluir o anterior mesmo que o histórico ainda não mostre o novo (o número dele veio na resposta).
+ const oldReady=d=>{
+  const open=activityRows(d,r).filter(a=>a.open);
+  if(approvedOldRow(d,r,x,x.oldSlot)?.key!==x.oldKey||open.some(a=>a.key!==x.oldKey&&a.key!==x.newKey)||![x.oldSlot,planned].includes(currentSlot(d))||!rescheduleFormClean(rescheduleNative(d,r),d))return false;
+  if(!x.approvedOld)return true;
+  const task=pendingTasks(d,r).find(t=>t.key===x.oldKey);return !!task&&taskSame(task,x.approvedOld);
+ };
+ const quick=journal?.mode==='quick_followup',saveWatch=quick?watchReply(r,x,'save_interaction'):null;let reply=null,fast=false;
+ try{assertAgendaIntent(x);traceMark('save_click');f.save.click();if(saveWatch)reply=await saveWatch.result();}finally{saveWatch?.stop();}
+ if(reply)x.saveReply=reply.reason;
+ if(reply?.verdict==='refused'){x.saveProofMs=Date.now()-saveStarted;mark(x,'skipped','o CRM recusou e nada foi gravado. Veja o aviso do CRM; o texto continua no card');return;}
+ if(reply?.verdict==='confirmed'){
+  x.newKey=reply.key;
+  fast=!!await replyApplied(r,d=>stageOf(d)===x.stage&&(x.oldKey?oldReady(d):currentSlot(d)===planned));
+  if(!fast)delete x.newKey;
+ }
+ if(fast){
+  x.saveProofMs=Date.now()-saveStarted;x.newProofMode='server_reply';
+  traceMark('save_proof');mark(x,'save_observed');mark(x,'new_verified');d=checkedLive(r);
+ }else{
+  let savedProof;try{savedProof=await waitWriteProof(r,d=>{const found=stageOf(d)===x.stage&&exactNew(d,r,x);if(!found)x.proofDiagnostic=proofSummary(d,r,x);return !!found;},'confirmação do registro no histórico (não clique novamente)',500);}finally{x.saveProofMs=Date.now()-saveStarted;persistJournal();}
+  traceMark('save_proof');mark(x,'save_observed');if(journal?.mode==='quick_followup'&&(savedProof?.fresh||(!x.oldKey&&await confirmReturn(r,x).catch(()=>false)))){x.reusedSaveProof=true;}else{if(x.serverConflict)throw Error('Servidor e histórico divergem. Confira o compromisso sem repetir.');d=await refreshOrReopen(r,Date.now()+40000,x);}d=checkedLive(r);
+  const created=exactNew(d,r,x);if(stageOf(d)!==x.stage||!created||!taskIdentity(d,r,created.key))throw Error('Novo compromisso não localizado no card reaberto. Confira manualmente; não haverá novo registro.');
+  x.newKey=created.key;x.newProofMode=created.proofMode;delete x.proofDiagnostic;mark(x,'new_verified');
+ }
  let completionProof=null;
  if(x.oldKey){
   const old=approvedOldRow(d,r,x,x.oldSlot);
-  if(!old||old.key!==x.oldKey||![x.oldSlot,planned].includes(currentSlot(d))||activityRows(d,r).filter(a=>a.open).length!==2)throw Error('Atividade antiga ou próxima ação mudou; confira manualmente.');
-  await scanGate();d=checkedLive(r);const before=approvedOldRow(d,r,x,x.oldSlot);const again=exactNew(d,r,x);
-  if(!before||before.key!==x.oldKey||again?.key!==x.newKey||![x.oldSlot,planned].includes(currentSlot(d))||stageOf(d)!==x.stage||hasOtherModal()||activityRows(d,r).filter(a=>a.open).length!==2||!future(x.date,x.time))throw Error('Estado mudou antes da conclusão.');
+  if(!fast&&(!old||old.key!==x.oldKey||![x.oldSlot,planned].includes(currentSlot(d))||activityRows(d,r).filter(a=>a.open).length!==2))throw Error('Atividade antiga ou próxima ação mudou; confira manualmente.');
+  // O CRM pode estar redesenhando o histórico neste instante: espera ele assentar em vez de travar o card.
+  await scanGate();if(fast&&!await replyApplied(r,oldReady,12000))throw Error('O novo compromisso foi gravado, mas o anterior não apareceu para concluir. Conclua o anterior no card, sem registrar de novo.');
+  d=checkedLive(r);const before=approvedOldRow(d,r,x,x.oldSlot);const again=exactNew(d,r,x);
+  if(!before||before.key!==x.oldKey||(fast?!oldReady(d):again?.key!==x.newKey||activityRows(d,r).filter(a=>a.open).length!==2)||![x.oldSlot,planned].includes(currentSlot(d))||stageOf(d)!==x.stage||hasOtherModal()||!future(x.date,x.time))throw Error('Estado mudou antes da conclusão.');
   if(x.approvedOld){const tasks=pendingTasks(d,r);const approved=tasks.find(t=>t.key===x.oldKey);if(!approved||!taskSame(approved,x.approvedOld))throw Error('Atividade anterior não corresponde à aprovação. Novo registro preservado; confira manualmente.');}
-  const completionStarted=Date.now();mark(x,'completion_requested');assertScan();mutationContext(d,r,x.stage);requireTask(d,r,x.oldKey);assertAgendaIntent(x);traceMark('completion_click');before.e.click();
-  try{completionProof=await waitWriteProof(r,d=>{return stageOf(d)===x.stage&&currentSlot(d)===planned&&exactNew(d,r,x)?.key===x.newKey&&completedTaskProof(d,r,x.approvedOld||{key:x.oldKey})&&!busyInside(d);},'confirmação da conclusão e próxima ação',600);}finally{x.completionProofMs=Date.now()-completionStarted;traceMark('completion_wait_end');persistJournal();}
+  const completionStarted=Date.now();mark(x,'completion_requested');assertScan();mutationContext(d,r,x.stage);requireTask(d,r,x.oldKey);
+  const doneWatch=quick?watchReply(r,x,'complete_activity'):null;let doneReply=null;
+  try{assertAgendaIntent(x);traceMark('completion_click');before.e.click();if(doneWatch)doneReply=await doneWatch.result();}finally{doneWatch?.stop();}
+  if(doneReply)x.completionReply=doneReply.reason;
+  if(doneReply?.verdict==='refused')throw Error('O novo compromisso foi gravado, mas o CRM recusou concluir o anterior. Conclua o anterior no card, sem registrar de novo.');
+  fast=doneReply?.verdict==='confirmed'&&!!await replyApplied(r,d=>stageOf(d)===x.stage&&currentSlot(d)===planned);
+  if(fast){x.completionProofMs=Date.now()-completionStarted;traceMark('completion_wait_end');persistJournal();}
+  else try{completionProof=await waitWriteProof(r,d=>{return stageOf(d)===x.stage&&currentSlot(d)===planned&&exactNew(d,r,x)?.key===x.newKey&&completedTaskProof(d,r,x.approvedOld||{key:x.oldKey})&&!busyInside(d);},'confirmação da conclusão e próxima ação',600);}finally{x.completionProofMs=Date.now()-completionStarted;traceMark('completion_wait_end');persistJournal();}
  }
  mark(x,'final_verification');
+ if(fast){
+  mark(x,'done');const localSaved=resultTouch(pid,r.id,options.outcome);replyRecheck(r,x);
+  if(!options.keepOpen)await closeForExec(r,true);return localSaved;
+ }
  // First follow-up was already verified after a fresh reopen, with no subsequent write.
  // Keep the second reopen for replacements (completion is a separate write).
  if(journal?.mode==='quick_followup'&&x.oldKey&&completionProof?.fresh){d=checkedLive(r);x.reusedCompletionProof=true;}else if(x.oldKey||journal?.mode!=='quick_followup'){d=await refreshOrReopen(r,Date.now()+40000,x);d=checkedLive(r);}else{d=checkedLive(r);x.redundantReopenAvoided=true;}
@@ -1961,7 +2091,7 @@ function exportReport(){
   return aliases.get(k);
  }
  function item(i){
-  const out={card:card(i.id),...safeFields(i,'status phase issue total completed updatedAt reviewedAt channel state elapsedMs openMs serverConfirmed serverConflict saveProofMs completionProofMs newProofMode reusedSaveProof reusedCompletionProof')};
+  const out={card:card(i.id),...safeFields(i,'status phase issue total completed updatedAt reviewedAt channel state elapsedMs openMs serverConfirmed serverConflict saveProofMs completionProofMs newProofMode reusedSaveProof reusedCompletionProof saveReply completionReply recheck')};
   if(i.steps?.length)out.steps=i.steps.map(t=>{
    const step=safeFields(t,'kind issue elapsedMs writeConfirmed serverConfirmed confirmationMode historyStatusAtConfirmation verificationMs interactionMs verificationReopens liveProofMs modalMs closeMs discardWarning dirtyAfterPost');
    if(t.historyRefresh)step.refresh=safeFields(t.historyRefresh,'result source ms reloaded');

@@ -1,3 +1,14 @@
+# SPHubs 0.10.12.0 · A resposta do CRM libera o card
+
+O registro dentro do card levava 10 s, 8,3 s só esperando o histórico mostrar o que o CRM já tinha respondido. Agora a resposta do próprio POST é a prova, se o card, o número do compromisso e a data baterem (`writeReply`, puro). Medido no CRM real em 3 cards escolhidos pelo Caio: registro 0,5 a 0,7 s, conclusão do anterior 0,6 a 1,1 s, 3/3 iguais na releitura.
+
+- Recusa (`success:false` sem números, ou HTTP 401/403/419/422/429): para na hora, nada é repetido.
+- Resposta perdida, incompleta, de outro card ou com outra data: conferência pelo histórico, como antes.
+- Depois de liberar, o card é relido no servidor (só GET). Se não bater, o Gerenciador avisa e não corrige nada.
+- O diagnóstico mostra `saveReply`, `completionReply` e `recheck` por card.
+
+Simulações: `window.respostaCrm` em `tests/central.js` (recusa, semId, outraData, outroCard, queda, quedaSemGravar), cenários em `tests/atendimento.cjs` (`FILTRO='Resposta|Recusa|Queda|Releitura depois'`).
+
 # SPHubs 0.10.11.0 · Painel de WhatsApp recolhido não segura o CRM
 
 Com a 0.10.10.0 a gravação continuou em 31 s (diagnóstico do Caio, 23/12, 16h09). Causa medida no CRM real: `zpro_attendance/bootstrap/ID`, a conexão do painel de WhatsApp, leva 12 a 18 s, e nesse tempo o CRM não responde mais nada da mesma sessão (`load`: 0,6 s sozinho, 12,2 s junto). O CRM faz essa consulta em toda abertura do card e a repete a cada 15 s quando não há ticket. Agora só sai com o painel aberto e fora de gravação.

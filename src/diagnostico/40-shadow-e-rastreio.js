@@ -141,22 +141,54 @@ async function runOneImpl(r,x,options={}){
  x.preexistingKeys=activityRows(d,r).map(a=>a.key);const saveStarted=Date.now();mark(x,'save_requested');assertScan();mutationContext(d,r,x.stage,{filled:true});
  if(x.oldKey)requireTask(d,r,x.oldKey);
  if(f.f!==sourceForm||userInteractionForms.has(sourceForm)||!f.save.isConnected||f.ow.value!==ME_ID||f.da.value!==x.date||f.ti.value!==x.time||f.bo.value!==x.note)throw Error('Formulário mudou. Revise os campos.');
- assertAgendaIntent(x);traceMark('save_click');f.save.click();
- let savedProof;try{savedProof=await waitWriteProof(r,d=>{const found=stageOf(d)===x.stage&&exactNew(d,r,x);if(!found)x.proofDiagnostic=proofSummary(d,r,x);return !!found;},'confirmação do registro no histórico (não clique novamente)',500);}finally{x.saveProofMs=Date.now()-saveStarted;persistJournal();}
- traceMark('save_proof');mark(x,'save_observed');if(journal?.mode==='quick_followup'&&(savedProof?.fresh||(!x.oldKey&&await confirmReturn(r,x).catch(()=>false)))){x.reusedSaveProof=true;}else{if(x.serverConflict)throw Error('Servidor e histórico divergem. Confira o compromisso sem repetir.');d=await refreshOrReopen(r,Date.now()+40000,x);}d=checkedLive(r);
- const created=exactNew(d,r,x);if(stageOf(d)!==x.stage||!created||!taskIdentity(d,r,created.key))throw Error('Novo compromisso não localizado no card reaberto. Confira manualmente; não haverá novo registro.');
- x.newKey=created.key;x.newProofMode=created.proofMode;delete x.proofDiagnostic;mark(x,'new_verified');
+ // Pronto para concluir o anterior mesmo que o histórico ainda não mostre o novo (o número dele veio na resposta).
+ const oldReady=d=>{
+  const open=activityRows(d,r).filter(a=>a.open);
+  if(approvedOldRow(d,r,x,x.oldSlot)?.key!==x.oldKey||open.some(a=>a.key!==x.oldKey&&a.key!==x.newKey)||![x.oldSlot,planned].includes(currentSlot(d))||!rescheduleFormClean(rescheduleNative(d,r),d))return false;
+  if(!x.approvedOld)return true;
+  const task=pendingTasks(d,r).find(t=>t.key===x.oldKey);return !!task&&taskSame(task,x.approvedOld);
+ };
+ const quick=journal?.mode==='quick_followup',saveWatch=quick?watchReply(r,x,'save_interaction'):null;let reply=null,fast=false;
+ try{assertAgendaIntent(x);traceMark('save_click');f.save.click();if(saveWatch)reply=await saveWatch.result();}finally{saveWatch?.stop();}
+ if(reply)x.saveReply=reply.reason;
+ if(reply?.verdict==='refused'){x.saveProofMs=Date.now()-saveStarted;mark(x,'skipped','o CRM recusou e nada foi gravado. Veja o aviso do CRM; o texto continua no card');return;}
+ if(reply?.verdict==='confirmed'){
+  x.newKey=reply.key;
+  fast=!!await replyApplied(r,d=>stageOf(d)===x.stage&&(x.oldKey?oldReady(d):currentSlot(d)===planned));
+  if(!fast)delete x.newKey;
+ }
+ if(fast){
+  x.saveProofMs=Date.now()-saveStarted;x.newProofMode='server_reply';
+  traceMark('save_proof');mark(x,'save_observed');mark(x,'new_verified');d=checkedLive(r);
+ }else{
+  let savedProof;try{savedProof=await waitWriteProof(r,d=>{const found=stageOf(d)===x.stage&&exactNew(d,r,x);if(!found)x.proofDiagnostic=proofSummary(d,r,x);return !!found;},'confirmação do registro no histórico (não clique novamente)',500);}finally{x.saveProofMs=Date.now()-saveStarted;persistJournal();}
+  traceMark('save_proof');mark(x,'save_observed');if(journal?.mode==='quick_followup'&&(savedProof?.fresh||(!x.oldKey&&await confirmReturn(r,x).catch(()=>false)))){x.reusedSaveProof=true;}else{if(x.serverConflict)throw Error('Servidor e histórico divergem. Confira o compromisso sem repetir.');d=await refreshOrReopen(r,Date.now()+40000,x);}d=checkedLive(r);
+  const created=exactNew(d,r,x);if(stageOf(d)!==x.stage||!created||!taskIdentity(d,r,created.key))throw Error('Novo compromisso não localizado no card reaberto. Confira manualmente; não haverá novo registro.');
+  x.newKey=created.key;x.newProofMode=created.proofMode;delete x.proofDiagnostic;mark(x,'new_verified');
+ }
  let completionProof=null;
  if(x.oldKey){
   const old=approvedOldRow(d,r,x,x.oldSlot);
-  if(!old||old.key!==x.oldKey||![x.oldSlot,planned].includes(currentSlot(d))||activityRows(d,r).filter(a=>a.open).length!==2)throw Error('Atividade antiga ou próxima ação mudou; confira manualmente.');
-  await scanGate();d=checkedLive(r);const before=approvedOldRow(d,r,x,x.oldSlot);const again=exactNew(d,r,x);
-  if(!before||before.key!==x.oldKey||again?.key!==x.newKey||![x.oldSlot,planned].includes(currentSlot(d))||stageOf(d)!==x.stage||hasOtherModal()||activityRows(d,r).filter(a=>a.open).length!==2||!future(x.date,x.time))throw Error('Estado mudou antes da conclusão.');
+  if(!fast&&(!old||old.key!==x.oldKey||![x.oldSlot,planned].includes(currentSlot(d))||activityRows(d,r).filter(a=>a.open).length!==2))throw Error('Atividade antiga ou próxima ação mudou; confira manualmente.');
+  // O CRM pode estar redesenhando o histórico neste instante: espera ele assentar em vez de travar o card.
+  await scanGate();if(fast&&!await replyApplied(r,oldReady,12000))throw Error('O novo compromisso foi gravado, mas o anterior não apareceu para concluir. Conclua o anterior no card, sem registrar de novo.');
+  d=checkedLive(r);const before=approvedOldRow(d,r,x,x.oldSlot);const again=exactNew(d,r,x);
+  if(!before||before.key!==x.oldKey||(fast?!oldReady(d):again?.key!==x.newKey||activityRows(d,r).filter(a=>a.open).length!==2)||![x.oldSlot,planned].includes(currentSlot(d))||stageOf(d)!==x.stage||hasOtherModal()||!future(x.date,x.time))throw Error('Estado mudou antes da conclusão.');
   if(x.approvedOld){const tasks=pendingTasks(d,r);const approved=tasks.find(t=>t.key===x.oldKey);if(!approved||!taskSame(approved,x.approvedOld))throw Error('Atividade anterior não corresponde à aprovação. Novo registro preservado; confira manualmente.');}
-  const completionStarted=Date.now();mark(x,'completion_requested');assertScan();mutationContext(d,r,x.stage);requireTask(d,r,x.oldKey);assertAgendaIntent(x);traceMark('completion_click');before.e.click();
-  try{completionProof=await waitWriteProof(r,d=>{return stageOf(d)===x.stage&&currentSlot(d)===planned&&exactNew(d,r,x)?.key===x.newKey&&completedTaskProof(d,r,x.approvedOld||{key:x.oldKey})&&!busyInside(d);},'confirmação da conclusão e próxima ação',600);}finally{x.completionProofMs=Date.now()-completionStarted;traceMark('completion_wait_end');persistJournal();}
+  const completionStarted=Date.now();mark(x,'completion_requested');assertScan();mutationContext(d,r,x.stage);requireTask(d,r,x.oldKey);
+  const doneWatch=quick?watchReply(r,x,'complete_activity'):null;let doneReply=null;
+  try{assertAgendaIntent(x);traceMark('completion_click');before.e.click();if(doneWatch)doneReply=await doneWatch.result();}finally{doneWatch?.stop();}
+  if(doneReply)x.completionReply=doneReply.reason;
+  if(doneReply?.verdict==='refused')throw Error('O novo compromisso foi gravado, mas o CRM recusou concluir o anterior. Conclua o anterior no card, sem registrar de novo.');
+  fast=doneReply?.verdict==='confirmed'&&!!await replyApplied(r,d=>stageOf(d)===x.stage&&currentSlot(d)===planned);
+  if(fast){x.completionProofMs=Date.now()-completionStarted;traceMark('completion_wait_end');persistJournal();}
+  else try{completionProof=await waitWriteProof(r,d=>{return stageOf(d)===x.stage&&currentSlot(d)===planned&&exactNew(d,r,x)?.key===x.newKey&&completedTaskProof(d,r,x.approvedOld||{key:x.oldKey})&&!busyInside(d);},'confirmação da conclusão e próxima ação',600);}finally{x.completionProofMs=Date.now()-completionStarted;traceMark('completion_wait_end');persistJournal();}
  }
  mark(x,'final_verification');
+ if(fast){
+  mark(x,'done');const localSaved=resultTouch(pid,r.id,options.outcome);replyRecheck(r,x);
+  if(!options.keepOpen)await closeForExec(r,true);return localSaved;
+ }
  // First follow-up was already verified after a fresh reopen, with no subsequent write.
  // Keep the second reopen for replacements (completion is a separate write).
  if(journal?.mode==='quick_followup'&&x.oldKey&&completionProof?.fresh){d=checkedLive(r);x.reusedCompletionProof=true;}else if(x.oldKey||journal?.mode!=='quick_followup'){d=await refreshOrReopen(r,Date.now()+40000,x);d=checkedLive(r);}else{d=checkedLive(r);x.redundantReopenAvoided=true;}
@@ -311,7 +343,7 @@ function exportReport(){
   return aliases.get(k);
  }
  function item(i){
-  const out={card:card(i.id),...safeFields(i,'status phase issue total completed updatedAt reviewedAt channel state elapsedMs openMs serverConfirmed serverConflict saveProofMs completionProofMs newProofMode reusedSaveProof reusedCompletionProof')};
+  const out={card:card(i.id),...safeFields(i,'status phase issue total completed updatedAt reviewedAt channel state elapsedMs openMs serverConfirmed serverConflict saveProofMs completionProofMs newProofMode reusedSaveProof reusedCompletionProof saveReply completionReply recheck')};
   if(i.steps?.length)out.steps=i.steps.map(t=>{
    const step=safeFields(t,'kind issue elapsedMs writeConfirmed serverConfirmed confirmationMode historyStatusAtConfirmation verificationMs interactionMs verificationReopens liveProofMs modalMs closeMs discardWarning dirtyAfterPost');
    if(t.historyRefresh)step.refresh=safeFields(t.historyRefresh,'result source ms reloaded');

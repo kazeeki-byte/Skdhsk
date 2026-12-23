@@ -15,6 +15,49 @@ function montarCentral(){
   interactionBaseline:baseline,scheduleEditMode:false,historyView:'all'
  };
  const futuros=new Map(),interacoes=new Map();
+ // 0.10.12.0: respostas de gravação como no CRM real, com falhas simuladas. window.respostaCrm={save,complete,ms,historico}; sem ela, nada muda.
+ // ok · recusa · semId · outraData · outroCard · queda (gravou, mas a resposta se perdeu) · quedaSemGravar.
+ const servidor=new Map();window.pedidosCrm=[];
+ const tarefas=id=>{if(!servidor.has(id))servidor.set(id,futuros.has(id)?[{...futuros.get(id),key:'1'+id,state:'scheduled'}]:[]);return servidor.get(id);};
+ const proxima=id=>tarefas(id).filter(t=>t.state==='scheduled').sort((a,b)=>(a.date+a.time).localeCompare(b.date+b.time))[0]||null;
+ const comoCrm=(id,t)=>t&&{id:t.key,opportunity_id:id,owner_id:137,due_at:t.date+' '+t.time+':00'};
+ function responder(rota,id,data,modo,gravar,montar,depois){
+  const cfg=window.respostaCrm,req=$.Deferred(),opts={url:'/admin/crm_kanban360/opportunity_center/'+rota+'/'+id,type:'POST',data};
+  pedidosCrm.push(rota);state.saving=true;req.readyState=1;$(document).trigger('ajaxSend',[req,opts]);
+  setTimeout(()=>{
+   const grava=!['recusa','quedaSemGravar'].includes(modo);if(grava)gravar();
+   state.saving=false;req.readyState=4;
+   if(modo.startsWith('queda')){req.status=0;req.reject(req,'error');$(document).trigger('ajaxComplete',[req,opts]);return;}
+   req.status=200;req.responseJSON=modo==='recusa'?{success:false,message:'Recusado pelo CRM'}:montar();
+   if(modo==='semId')delete req.responseJSON.activity_id;
+   if(modo==='outroCard')req.responseJSON.opportunity_id='999';
+   if(modo==='outraData'){const a=req.responseJSON[rota==='save_interaction'?'activity':'next_activity'];a.due_at='2030-01-01 09:00:00';}
+   if(grava)depois();
+   req.resolve(req.responseJSON);$(document).trigger('ajaxComplete',[req,opts]);
+   if(grava)setTimeout(()=>{if(state.oppId===id)desenhar(id);},cfg.historico??300);
+  },cfg.ms??150);
+ }
+ function cabecalho(id){
+  const t=proxima(id);
+  $('#crm360-occ-next-wrap').html(t?`<span class="crm360-occ-next" data-activity-id="${t.key}" data-due-date="${t.date}" data-due-time="${t.time}">${t.date.split('-').reverse().join('/')} ${t.time}</span>`:'Sem próxima atividade');
+ }
+ function desenhar(id){
+  cabecalho(id);$('ol').empty();
+  for(const t of tarefas(id)){
+   const attrs=`data-activity-id="${t.key}" data-due-date="${t.date}" data-due-time="${t.time}"`,aberta=t.state==='scheduled';
+   const li=$(`<li class="crm360-occ-timeline-item crm360-history-card" data-kind="activity" data-activity-state="${t.state}" ${attrs} data-opportunity-id="${id}" data-owner-id="137">
+    <div>Atividade ${aberta?'agendada':'concluída'}: Retorno referente a ${t.channel}</div><div class="note"></div>
+    <div>Previsto para: ${t.date.split('-').reverse().join('/')} ${t.time}</div><div>Responsável pelo próximo passo: Caio Nunes Amelotti</div>
+    ${aberta?`<input type="checkbox" class="crm360-occ-complete-activity" data-opportunity-id="${id}" data-activity-id="${t.key}">`:''}</li>`);
+   li.find('.note').text(t.note);li.appendTo('ol');
+  }
+ }
+ $(document).on('click','.crm360-occ-complete-activity',function(){
+  if(!window.respostaCrm)return;
+  const id=String(this.dataset.opportunityId),key=this.dataset.activityId,data=new FormData();data.set('activity_id',key);
+  responder('complete_activity',id,data,respostaCrm.complete||'ok',()=>{tarefas(id).find(t=>t.key===key).state='completed';},
+   ()=>({success:true,message:'Salvo com sucesso.',activity_id:key,next_activity:comoCrm(id,proxima(id)),card:{id}}),()=>cabecalho(id));
+ });
  const originalFetch=window.fetch.bind(window);
  window.fetch=async(url,opts)=>{
   if(opts?.cache!=='no-store'||!String(url).endsWith('/opportunity_center/load/'+state.oppId))return originalFetch(url,opts);
@@ -86,6 +129,16 @@ function montarCentral(){
    const l=/load\/(\d+)/.exec(u);if(l&&F.load[l[1]])return Response.json({data:{bootstrap:{opportunity:{id:l[1],...F.load[l[1]]}}}});
   }
   return originalFetch2(url,opts);
+ };
+ // Releitura do servidor no modo respostaCrm. window.releituraDiverge simula o CRM mostrando outro compromisso depois.
+ const originalFetch3=window.fetch.bind(window);
+ window.fetch=async(url,opts)=>{
+  const m=/\/opportunity_center\/load\/(\d+)$/.exec(String(url));
+  if(!window.respostaCrm||!m)return originalFetch3(url,opts);
+  if((opts?.method||'GET')!=='GET')throw Error('Operação não permitida');
+  window.releituras=(window.releituras||0)+1;
+  const id=m[1],next_activity=comoCrm(id,proxima(id));if(window.releituraDiverge)next_activity.id='999';
+  return Response.json({data:{bootstrap:{current_staff_id:137,opportunity:{id,stage_id:1,pipeline_id:new URL(location.href).searchParams.get('pipeline_id'),owner_id:137,status:'open'},next_activity}}});
  };
  window.futuro=(dias=2)=>{
   const id=state.oppId,dt=new Date();dt.setDate(dt.getDate()+dias);
@@ -186,6 +239,13 @@ function montarCentral(){
    const item={id,date:$('#crm360-occ-next-date').val(),time:$('#crm360-occ-next-time').val(),
     note:$('#crm360-occ-body').val(),channel:$('.crm360-occ-channel-btn.is-active').text()};
    gravados.push(item);
+   if(window.respostaCrm){
+    const nova={...item,key:'2'+id,state:'scheduled'},data=new FormData();data.set('body',item.note);tarefas(id);
+    responder('save_interaction',id,data,respostaCrm.save||'ok',()=>tarefas(id).push(nova),
+     ()=>({success:true,message:'Registro salvo com sucesso.',interaction_id:771,interaction:{id:771,opportunity_id:id},activity_id:nova.key,activity:comoCrm(id,nova),next_activity:comoCrm(id,proxima(id)),card:{id}}),
+     ()=>{$('#crm360-occ-body').val('');cabecalho(id);});
+    return;
+   }
    if(futuros.has(id)&&!item.date){
     const req=$.Deferred(),data=new FormData();
     data.set('channel',Object.keys(channels).find(c=>channels[c]===item.channel));
@@ -200,6 +260,7 @@ function montarCentral(){
    $('#crm360-occ-body').val('');showTask(item);
   });
   const last=gravados.find(x=>x.id===id);
+  if(window.respostaCrm&&servidor.has(id)){desenhar(id);return;}
   if(futuros.has(id)){
    showTask(futuros.get(id));
    if(interacoes.has(id))showContact(interacoes.get(id));

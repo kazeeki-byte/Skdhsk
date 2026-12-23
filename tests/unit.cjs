@@ -564,4 +564,28 @@ test('Conferência · modelos de e-mail lentos não contam como pedido pendente;
  });
 }
 
+// ---------- Resposta do CRM como prova da gravação (0.10.12.0) ----------
+{
+ const {writeReply}=pure('respostaGravacao',['writeReply']);
+ const W={kind:'save_interaction',opp:'22',planned:'2026-12-28 09:00',me:'137',oldKey:'50',newKey:'',known:['50']};
+ const at=(id,due='2026-12-28 09:00:00')=>({id,opportunity_id:'22',owner_id:'137',due_at:due});
+ const S=(o={})=>({success:true,interaction_id:771,activity_id:60,activity:at(60),next_activity:at(50,'2026-12-24 18:00:00'),...o});
+ const C={...W,kind:'complete_activity',newKey:'60'},F=(o={})=>({success:true,activity_id:'50',next_activity:at(60),...o});
+ const v=(w,j,st=200)=>{const r=writeReply(w,st,j);return r.verdict+':'+r.reason;};
+ test('Resposta 1 · registro e conclusão com números e data certos confirmam',()=>{
+  assert.deepEqual(writeReply(W,200,S()),{verdict:'confirmed',reason:'confirmed',key:'60'});assert.deepEqual(writeReply(C,200,F()),{verdict:'confirmed',reason:'confirmed',key:'60'});
+  assert.equal(v(W,S({activity:undefined})),'confirmed:confirmed');assert.equal(v({...W,oldKey:'',known:[]},S({activity:undefined,next_activity:null})),'unknown:no_date');
+ });
+ test('Resposta 2 · recusa só quando o CRM diz que não gravou',()=>{
+  assert.equal(v(W,{success:false}),'refused:crm_refused');assert.equal(v(W,{success:false,activity_id:60}),'unknown:contradictory');
+  for(const st of [401,403,419,422,429])assert.equal(v(W,null,st),'refused:http_refused');
+ });
+ test('Resposta 3 · perdida, incompleta ou de outro card nunca confirma',()=>{
+  assert.equal(v(W,null,0),'unknown:connection_lost');assert.equal(v(W,S(),500),'unknown:http_error');assert.equal(v(W,null),'unknown:unreadable');assert.equal(v(W,{}),'unknown:no_success');
+  assert.equal(v(W,S({activity_id:null})),'unknown:no_activity_id');assert.equal(v(W,S({activity_id:50})),'unknown:not_new');assert.equal(v(W,S({interaction_id:0})),'unknown:no_interaction_id');
+  assert.equal(v(W,S({opportunity_id:23})),'unknown:other_card');assert.equal(v(W,S({activity:at(60,'2026-12-29 09:00:00')})),'unknown:other_date');assert.equal(v(W,S({activity:{...at(60),owner_id:9}})),'unknown:other_owner');
+  assert.equal(v(C,F({activity_id:51})),'unknown:other_activity');assert.equal(v(C,F({next_activity:null})),'unknown:next_not_matching');assert.equal(v(C,F({next_activity:at(60,'2026-12-28 10:00')})),'unknown:other_date');
+ });
+}
+
 console.log('unit: '+count+' testes aprovados');
