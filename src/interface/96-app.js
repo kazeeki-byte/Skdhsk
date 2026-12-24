@@ -117,13 +117,16 @@ const ifBusyText=c=>c.job?.st==='erro'?'Não gravou: '+(c.job.err||'confira'):c.
 // ---------- Ações ----------
 function ifKeep(){ifV.undo={ids:[...ifMarks()],own:ifMarks()===ifOwnMarks};}
 function ifDone(){ifClear();ifCloseSheet();ifDrawNow();}
-function ifAct(ids,name,opt={},opts={}){ifKeep();jnAct(ids,name,opt,opts);if(jnPending)ifDone();else ifDrawNow();}
+function ifAct(ids,name,opt={},opts={}){ifKeep();if(jnAct(ids,name,opt,opts))ifDone();else ifDrawNow();}
 function ifUndo(){const u=ifV.undo;jnUndo();if(u?.ids.length){const m=u.own?ifOwnMarks:ifMarks();for(const k of u.ids)m.add(k);try{syncBoardMarks();}catch{}}ifV.undo=null;ifDrawNow();}
 function ifSend(list,make,text){ifKeep();ifPut(list,make,text);ifDone();}
 // Por que um card não pode receber nota ou compromisso pela sua conta.
 function ifWhyNot(c){return c.unread?'ainda não foi lido no CRM':!c.mine?'é de '+ifWho(c.ownerId):c.wait?'está esperando para gravar':jnBlock(c.r||{job:c.job,c:jnCards()[c.id]});}
 function ifSplit(ids,why){const snap=ifSnap(),ok=[],out=[];for(const k of ids){const c=ifFind(k,snap),w=why(c);if(w)out.push([c,w]);else ok.push(c);}return {ok,out};}
-const IF_RETURN=()=>jnUtil(quickDay(5));
+// Retorno padrão de quem está fora da cadência. É só a sugestão que abre preenchida; a data e a hora se mudam antes de gravar.
+const IF_RET_KEY='sphubs-retorno-padrao-v1';
+function ifRet(){const v=read(localStorage,IF_RET_KEY),n=Number(v.dias);return {dias:Number.isInteger(n)&&n>=1&&n<=60?n:5,hora:/^([01]\d|2[0-3]):[0-5]\d$/.test(v.hora)?v.hora:'09:00'};}
+const ifRetTime=(date,prefer)=>jnFreeTime(date,jnUsed(),prefer||ifRet().hora)||prefer||ifRet().hora;
 function ifGuess(c){const s=fold(c.stage||'');return s.includes('ass')&&s.includes('pag')?'assinatura':c.s?.c==='proposta'||s.includes('negocia')?'proposta':c.p==='2'?'renovacao':c.s?.n?'ligacao':'contato';}
 function ifStart(ids){const cs=ids.map(k=>ifFind(k)),one=cs.length===1?cs[0]:null;ifOpen({k:'cadencia',ids,pick:{c:cs.every(c=>c.p==='2')?'renovacao':cs.every(c=>/novo lead/.test(fold(c.stage)))?'novo':'proposta',n:0,day:''}});if(one)ifLast(one);}
 // Último contato do histórico, para sugerir a tentativa já feita. Só leitura.
@@ -158,11 +161,11 @@ async function ifOpenCard(k,p){
 async function ifRoundGo(i){const R=ifV.round;if(!R)return;if(i>=R.ids.length){ifV.round=null;ifSay('Você passou por todos os marcados.');ifDrawNow();return;}await ifOpenCard(R.ids[i],R.p);R.i=i;ifDrawNow();}
 // Tudo o que dá para fazer com um cliente: igual na lista, no Hoje e dentro do card.
 function ifGroups(c){
- const k=[c.id],act=(n,o)=>()=>ifAct(k,n,o),to=(s,pick={})=>()=>ifOpen({k:s,ids:k,pick}),R=res=>()=>ifAct(k,'resultado',{res,date:IF_RETURN()}),live=c.s?.st==='ativa'&&c.s.n<c.P.passos.length;
+ const k=[c.id],act=(n,o)=>()=>ifAct(k,n,o),to=(s,pick={})=>()=>ifOpen({k:s,ids:k,pick}),R=res=>to('retorno',{res}),live=c.s?.st==='ativa'&&c.s.n<c.P.passos.length;
  const actions=[['Mensagem pronta',()=>ifMessage(c)],['Reagendar',to('reagendar')],['Tag e responsável',to('tag')],['Mudar etapa',to('etapa')],['Perdido',to('perdido')]];
  if(!c.mine)return [['Ações',actions.filter(x=>x[0]!=='Reagendar'&&x[0]!=='Mudar etapa')]];
  if(!c.s||c.s.st!=='ativa')actions.splice(2,0,['Pôr na cadência',()=>ifStart(k)]);
- const out=[['O que aconteceu',live?[['Não respondeu',act('nao')],['Respondeu',act('resp')],['Proposta enviada',act('proposta')],['Ligação feita',act('ligacao')]]:[['Em negociação',R('negociacao')],['Proposta enviada',act('proposta')],['Cobrei assinatura',R('assinatura')],['Cobrei pagamento',R('pagamento')],['Pediu para falar depois',to('reagendar')]]],['Ações',actions]];
+ const out=[['O que aconteceu',live?[['Não respondeu',act('nao')],['Respondeu',act('resp')],['Proposta enviada',act('proposta')],['Ligação feita',act('ligacao')]]:[['Em negociação',R('negociacao')],['Proposta enviada',R('proposta')],['Cobrei assinatura',R('assinatura')],['Cobrei pagamento',R('pagamento')],['Pediu para falar depois',to('reagendar')]]],['Ações',actions]];
  if(c.s?.st==='ativa')out.push(['Cadência',[...(c.s.n?[['Voltar uma tentativa',act('etapa',{i:Math.min(c.s.n,c.P.passos.length)-1})]]:[]),['Recomeçar do início',act('inicio')],['Tirar da cadência',act('fora')]]]);
  else if(c.kind==='conv')out.push(['Cadência',[['Voltar à cadência',act('voltar')]]]);
  return out;
@@ -285,6 +288,7 @@ function ifAjustes(m){
  const L=profiles[ifV.p],sil=silentModule.enabled;
  row('Para conferir','Gravações que o CRM não confirmou',()=>ifOpen({k:'conferir'}),String(n));
  row('Dias da cadência','Quando cai cada tentativa',()=>ifOpen({k:'dias',pick:{c:ifV.p==='2'?'renovacao':'novo'}}));
+ row('Data e hora do retorno','Sugestão fora da cadência: daqui a '+ifS(ifRet().dias,'dia','dias')+', às '+ifRet().hora,()=>ifOpen({k:'padrao',pick:ifRet()}));
  row('Quando sugerir perdido',L.days+' dias sem retorno e '+ifS(L.attempts,'tentativa','tentativas')+', no '+(ifV.p==='2'?'Renovações':'Comercial'),()=>ifOpen({k:'crit',crit:{days:L.days,attempts:L.attempts}}));
  row('Silenciar avisos do CRM','Adia ou fecha os avisos que atrapalham',()=>{silentSelect.value=sil?'off':'snooze';silentSelect.dispatchEvent(new Event('change'));ifDrawNow();},sil);
  row('Conferir pagamentos sozinho','A cada 15 minutos, com o Kanban aberto',()=>{localStorage.setItem(MON_AUTO,monAuto()?'off':'on');const c=monUI.box.querySelector('input[type=checkbox]');if(c)c.checked=monAuto();ifDrawNow();},monAuto());

@@ -21,6 +21,9 @@ async function jnSnap(job){
  if(o.won_at||o.lost_at||!['open','aberto'].includes(fold(o.status)))throw jnStop('O card já foi encerrado no CRM.');
  return jnTimeline(job.id,'proof');
 }
+// 0.11.1.0: no quadro escondido só interessa o card. Os outros pedidos da página (quadro, avisos, textos rápidos, WhatsApp) ficavam na frente
+// da gravação, porque o CRM atende um por vez. Medido em 24/12/2026, só leitura: card pronto em 3,4 s com eles e 1,7 s sem.
+const JN_SKIP=/zpro_attendance\/bootstrap|\/crm_kanban360\/(?:opportunity_center\/templates|kanban\/(?:data|cards-status|new_opportunities)|task_alerts\/|referrals\/)|\/agenda360\/alertas\//;
 // Abre o card no quadro escondido. O painel de WhatsApp do CRM é impedido de carregar ali: ele segura a sessão por ~20 s e atrasa a gravação.
 async function jnFrame(job){
  const f=document.createElement('iframe');f.setAttribute('aria-hidden','true');f.tabIndex=-1;f.dataset.sphubsJanela='1';
@@ -30,7 +33,7 @@ async function jnFrame(job){
   const w=f.contentWindow;if(!w||!w.location.pathname.includes('kanban')||w.__sphubsJanela)return;w.__sphubsJanela=1;
   const X=w.XMLHttpRequest.prototype,open=X.open,send=X.send;
   X.open=function(m,u){this.__sphubsUrl=String(u);return open.apply(this,arguments);};
-  X.send=function(){if(/zpro_attendance\/bootstrap/.test(this.__sphubsUrl)){this.abort();return;}return send.apply(this,arguments);};
+  X.send=function(){if(JN_SKIP.test(this.__sphubsUrl)){this.abort();return;}return send.apply(this,arguments);};
   w.HTMLMediaElement.prototype.play=()=>Promise.resolve();
  }catch{}},5);
  const close=()=>{clearInterval(hook);f.remove();};
@@ -51,13 +54,14 @@ async function jnSend(fr,job,route,click){
   if([401,403,419,429].includes(res.status)){traffic.failure(res.status,'','native',route,'POST');jnJobSet(job,{sent:0});throw jnStop([401,419].includes(res.status)?'A sessão do CRM expirou.':'O CRM recusou a gravação (HTTP '+res.status+').',{pause:true,reload:true});}
   if(res.status<200||res.status>299)throw jnStop('O CRM respondeu com erro '+(res.status||'de rede')+' ao salvar.',{lost:true});
   if(j?.success===false){jnJobSet(job,{sent:0});throw jnStop('O CRM não aceitou a gravação.');}
+  return {status:res.status,j};
  }finally{try{jq(fr.d).off('ajaxComplete.sphubsJanela',on);}catch{}}
 }
 function jnSet(w,e,v){e.value=v;w.jQuery(e).trigger('input').trigger('change');if(e.value!==v)throw jnStop('O CRM não aceitou o preenchimento.');}
 async function jnReady(fr,job,keys){
  const q=s=>fr.d.querySelector(s);
  await jnUntil(()=>{const s=fr.w.crm360CenterState;return String(s?.oppId)===job.id&&s.bootstrap&&q('.crm360-occ-save-btn')&&q('#crm360-occ-body')&&keys.every(k=>q('.crm360-occ-complete-activity[data-activity-id="'+k+'"]'));},'abrir o card',45000);
- await wait(1200);
+ await wait(400);
 }
 // 0.10.3.0: adiar usa o mesmo envio direto do lote, sem abrir o card. O pedido é marcado como enviado antes de sair.
 async function jnPostpone(job){
@@ -82,7 +86,7 @@ async function jnRegister(fr,job){
  jnSet(w,q('#crm360-occ-body'),job.note);await wait(200);
  const save=q('.crm360-occ-save-btn');
  if(!save||save.disabled||!QUICK_CHANNELS[job.ch].save.includes(fold(save.textContent))||q('#crm360-occ-body').value!==job.note||on()!==!!job.date||job.date&&(q('#crm360-occ-next-date').value!==job.date||q('#crm360-occ-next-time').value!==job.time))throw jnStop('O CRM mudou os campos antes de salvar.');
- await jnSend(fr,job,'save_interaction',()=>save.click());
+ return jnSend(fr,job,'save_interaction',()=>save.click());
 }
 async function jnComplete(fr,job){
  const box=()=>{const e=fr.d.querySelector('.crm360-occ-complete-activity[data-activity-id="'+job.key+'"]');return e&&!e.checked&&!e.disabled?e:null;};
@@ -121,7 +125,14 @@ async function jnExec(job){
   try{
    await jnReady(fr,job,job.key?[job.key]:[]);step('gravando');
    if(state==='novo'){
-    await jnRegister(fr,job);if(job.key&&job.date){step('concluindo o anterior');snap=await jnSettle(job,['concluir','feito']);if(jnJobState(job,snap)==='concluir')await jnComplete(fr,job);}
+    const known=snap.pend.map(x=>x.key),boot=fr.w.crm360CenterState?.bootstrap,rep=await jnRegister(fr,job);
+    if(job.key&&job.date){
+     step('concluindo o anterior');
+     // A resposta do CRM já prova o registro novo (mesma regra do card, 0.10.12.0). Na dúvida, relê o histórico antes de concluir.
+     if(writeReply({kind:'save_interaction',opp:job.id,planned:job.date+' '+job.time,me:ME_ID,oldKey:job.key,known},rep.status,rep.j).verdict==='confirmed'){
+      await jnUntil(()=>{const s=fr.w.crm360CenterState;return s.bootstrap!==boot&&!s.processing&&!s.saving;},'atualizar o card',4000).catch(()=>{});await jnComplete(fr,job);
+     }else{snap=await jnSettle(job,['concluir','feito']);if(jnJobState(job,snap)==='concluir')await jnComplete(fr,job);}
+    }
    }else await jnComplete(fr,job);
   }finally{fr.close();}
   step('conferindo');snap=await jnSettle(job,['feito']);

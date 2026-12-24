@@ -1,5 +1,6 @@
 (() => {
 'use strict';
+// 0.11.1.0: fora da cadência, registrar um atendimento abre antes a data e a hora do próximo contato, já sugeridas e editáveis (padrão em Ajustes). Um cliente só grava na hora; os 6 s de Desfazer ficam só para o lote. A gravação ficou mais curta: o quadro escondido abre só o card e a resposta do CRM dispensa uma releitura.
 // 0.11.0.2: os botões do Gerenciador aparecem também no card aberto em outra aba, que o Kanban dela não carregou.
 // 0.11.0.1: junta a 0.10.15.0: a interface nova também usa o nome, os cards e a tag de quem está logado.
 // 0.11.0.0: Interface nova. Uma janela com 4 abas (Hoje, Clientes, Cadência, Resultados) e Ajustes no ícone, no lugar do painel e da janela Cadência. Marcar clientes, na lista ou no Kanban, mostra as 6 ações: Reagendar, Pôr na cadência, Tag e responsável, Mudar etapa, Atender um por um e Perdido. Um botão grava, com 6 segundos para desfazer, e a gravação segue por trás. Os mesmos botões ficam dentro do card. Mover, Abrir e Recolher nunca deixam a janela sair da tela. O painel antigo volta em Ajustes.

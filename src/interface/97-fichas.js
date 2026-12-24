@@ -14,6 +14,14 @@ function ifSheet(){
  (IF_SHEETS[s.k]||(s.k.startsWith('f:')?IF_SHEETS.filtro:IF_SHEETS.cliente))(x,s);
  box.scrollTop=top;if(fk)[...box.querySelectorAll('[data-fk]')].find(e=>e.dataset.fk===fk)?.focus({preventScroll:true});
 }
+// Data e hora lado a lado, com o botão que diz exatamente o que vai ser gravado.
+function ifWhenInputs(x,p,label,go,can){
+ const g=el('div',undefined,x.box,'two'),ready=()=>validDay(p.date)&&p.date<=followDate(FOLLOW_MAX_DAYS)&&/^\d{2}:\d{2}$/.test(p.time)&&future(p.date,p.time);let b=null,note=null;
+ const sync=()=>{const ok=ready();b.disabled=!ok||!can;b.className='go'+(b.disabled?' off':'');b.textContent=label(ok);note.textContent=ok&&rbOff(p.date)?'Este dia é fim de semana ou feriado.':'';note.hidden=!note.textContent;};
+ const i=x.input('Data','date',p.date,v=>{p.date=v;for(const c of x.box.querySelectorAll('.chip'))c.className='chip';if(!p.own&&validDay(v)){p.time=ifRetTime(v);t.value=p.time;}sync();});i.min=followDate(0);i.max=followDate(FOLLOW_MAX_DAYS);
+ const t=x.input('Hora','time',p.time,v=>{p.time=v;p.own=true;sync();});g.append(i.parentElement,t.parentElement);
+ note=el('p','',x.box,'note');b=x.go('',true,()=>{if(!ready())throw Error('Escolha data e hora a partir de agora.');go();});sync();return b;
+}
 const ifWhom=n=>'Vale para '+ifS(n,'cliente','clientes')+'.';
 const IF_SHEETS={
  cliente(x,s){
@@ -28,9 +36,33 @@ const IF_SHEETS={
   const {ok,out}=ifSplit(s.ids,ifWhyNot),p=s.pick;x.head('Reagendar para quando?',ifWhom(s.ids.length)+' Fim de semana e feriado já ficam de fora.');
   const days=[];let d=jnUtil(followDate(1));while(days.length<4){days.push([d,ifWeek(d)+' '+dm(d)]);d=jnUtil(rbAddDays(d,1));}
   x.group('',days,p.date,k=>{p.date=k;p.other='';});
+  // Um cliente fora da cadência: escolhe também a hora. Em vários, cada um mantém a sua.
+  const only=ok.length===1&&s.ids.length===1&&ok[0].s?.st!=='ativa'?ok[0]:null;
+  if(only){
+   if(!p.date){p.date=jnUtil(quickDay(ifRet().dias));}
+   if(!p.time)p.time=jnCards()[only.id]?.pend.find(q=>q.mine)?.due.slice(11)||ifRetTime(p.date);
+   ifWhenInputs(x,p,ready=>ready?'Reagendar para '+ifWeek(p.date)+' '+dm(p.date)+' às '+p.time:'Escolha data e hora a partir de agora',()=>ifAct([only.id],'mudar',{date:p.date,time:p.time}),true);return;
+  }
   const btn=()=>{const day=p.date&&jnUtil(p.date);b.disabled=!(ok.length&&day);b.className='go'+(b.disabled?' off':'');b.textContent=!ok.length?'Nenhum pode ser reagendado':day?'Reagendar '+ok.length+' para '+ifWeek(day)+' '+dm(day):'Escolha a data';};
   const i=x.input('Outra data','date',p.other||'',v=>{p.other=v;p.date=validDay(v)&&v>=followDate(1)&&v<=followDate(FOLLOW_MAX_DAYS)?v:'';for(const c of x.box.querySelectorAll('.chip'))c.className='chip';btn();});i.min=followDate(1);i.max=followDate(FOLLOW_MAX_DAYS);
   x.out(out);const b=x.go('',true,()=>ifAct(ok.map(c=>c.id),'mudar',{date:jnUtil(p.date)}));btn();
+ },
+ // Atendimento fora da cadência: a data e a hora vêm sugeridas e nada vai para o CRM antes do botão.
+ retorno(x,s){
+  const p=s.pick,R=CARD_RESULTS[p.res],c=ifFind(s.ids[0]),why=ifWhyNot(c),first=p.res==='proposta'?Math.max(1,cadCfg().proposta.passos[0][0]):ifRet().dias;
+  if(!p.date){p.date=jnUtil(quickDay(first));p.time=ifRetTime(p.date);}
+  x.head(R.label,c.nome+'. Confira o próximo contato antes de gravar.'+(p.res==='proposta'?' O cliente entra na cadência de proposta.':''));
+  const days=[];let d=jnUtil(followDate(1));while(days.length<3){days.push([d,ifWeek(d)+' '+dm(d)]);d=jnUtil(rbAddDays(d,1));}
+  if(!days.some(q=>q[0]===p.date)&&validDay(p.date))days.push([p.date,ifWeek(p.date)+' '+dm(p.date)]);
+  x.group('Próximo contato',days,p.date,k=>{p.date=k;if(!p.own)p.time=ifRetTime(k);});
+  const b=ifWhenInputs(x,p,ready=>why?'Este card '+why:ready?'Gravar para '+ifWeek(p.date)+' '+dm(p.date)+' às '+p.time:'Escolha data e hora a partir de agora',()=>ifAct(s.ids,p.res==='proposta'?'proposta':'resultado',{res:p.res,date:p.date,time:p.time}),!why);
+ },
+ padrao(x,s){
+  const p=s.pick;x.head('Data e hora do retorno','É a sugestão que abre quando você registra um atendimento fora da cadência. Dá para mudar em cada cliente.');
+  const r=x.row('Próximo contato em','Dias a partir de hoje. Fim de semana e feriado passam para o dia útil seguinte'),step=d=>()=>{p.dias=Math.min(60,Math.max(1,p.dias+d));ifSheet();};
+  ifB(r,'−',step(-1),'chip','menos').setAttribute('aria-label','Menos um dia');el('strong',String(p.dias),r,'n');ifB(r,'+',step(1),'chip','mais').setAttribute('aria-label','Mais um dia');
+  x.input('Hora','time',p.hora,v=>{p.hora=v;b.disabled=!v;b.className='go'+(v?'':' off');});
+  const b=x.go('Salvar',true,()=>{persistChecked(localStorage,IF_RET_KEY,{dias:p.dias,hora:p.hora});ifCloseSheet();ifSay('Sugestão salva: '+ifS(p.dias,'dia','dias')+', às '+p.hora+'.');ifDrawNow();});
  },
  cadencia(x,s){
   const {ok,out}=ifSplit(s.ids,ifWhyNot),p=s.pick,cfg=cadCfg(),P=cfg[p.c],one=s.ids.length===1;

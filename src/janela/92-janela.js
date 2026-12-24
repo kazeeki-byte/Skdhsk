@@ -1,8 +1,8 @@
 // 0.10.0.0: Janela nova, aba Cadência. Uma tabela cliente × tentativas, um clique por ação, sem confirmação: a ação aparece na hora, fica
-// 6 segundos esperando um Desfazer e só então entra na fila de gravação (91-gravacao.js). Nada aqui envia mensagem a cliente.
+// 6 segundos esperando um Desfazer quando é em lote (um cliente só grava na hora, pedido do Caio em 24/12/2026) e só então entra na fila de gravação (91-gravacao.js). Nada aqui envia mensagem a cliente.
 const JN_UNDO_MS=6000;
 let jnUI=null,jnPending=null;
-const jnView={open:false,f:'hoje',tipo:'',q:'',cur:'',mark:new Set(),msg:'Clicou, está feito. Você tem alguns segundos para desfazer.',hist:false,novo:'',inc:null};
+const jnView={open:false,f:'hoje',tipo:'',q:'',cur:'',mark:new Set(),msg:'Um cliente grava na hora. Em lote, você tem alguns segundos para desfazer.',hist:false,novo:'',inc:null};
 const jnName=k=>jnInfo.get(k)?.nome||ifNames.get(k)||'Card #'+k;
 const jnUtil=day=>{while(rbOff(day))day=rbAddDays(day,1);return day;};
 const jnDays=(c,i)=>{const P=cadCfg()[c];return i<P.passos.length?P.passos[i][0]:P.perdido;};
@@ -39,7 +39,8 @@ function jnJob(r,o,used){
  const mine=r.c.pend.filter(x=>x.mine),old=mine[0]||null;
  let how=o.how,ch=o.ch||'note',date=o.date||'',time='';
  if(how==='adiar'&&!old)how='registrar';
- if(date){
+ if(date&&o.time){time=o.time;used.add(date+' '+time);}
+ else if(date){
   for(let n=0;n<30&&!time;n++){time=jnFreeTime(date,used,how==='adiar'?old.due.slice(11):'');if(!time&&o.fixo)time=old?.due.slice(11)||'09:00';if(!time)date=jnUtil(rbAddDays(date,1));}
   if(!time)throw Error('Sem horário livre.');used.add(date+' '+time);
  }
@@ -52,9 +53,9 @@ const JN_ACTS={
   return {what:'não respondeu',next:{...s,n:s.n+1,next:date,hist:[...s.hist,followDate(0)].slice(-12)},crm:{how:'registrar',ch:plan.ch,note:plan.note,date,outcome:'cadencia'}};
  },
  resp(r){return {what:'respondeu, saiu da fila de tentativas',next:{...r.s,st:'respondeu',fim:followDate(0),resp:r.s.n},run:()=>cadEnd(r.p,r.id,'respondeu')};},
- proposta(r){
-  const c='proposta',P=cadCfg()[c],today=followDate(0),date=jnUtil(rbAddDays(today,Math.max(1,P.passos[0][0])));
-  return {what:'proposta enviada, entrou na cadência de proposta',next:{c,n:0,start:today,next:date,st:'ativa',fim:'',resp:null,hist:[],set:today,fix:today},crm:{how:'registrar',ch:'proposal',note:CARD_RESULTS.proposta.note+' '+cadNextLine(c,0),date,outcome:'proposta'}};
+ proposta(r,{date='',time=''}={}){
+  const c='proposta',P=cadCfg()[c],today=followDate(0);date=date||jnUtil(rbAddDays(today,Math.max(1,P.passos[0][0])));
+  return {what:'proposta enviada, entrou na cadência de proposta',next:{c,n:0,start:today,next:date,st:'ativa',fim:'',resp:null,hist:[],set:today,fix:today},crm:{how:'registrar',ch:'proposal',note:CARD_RESULTS.proposta.note+' '+cadNextLine(c,0),date,time,outcome:'proposta'}};
  },
  ligacao(r){return {what:'ligação registrada',next:r.s,same:true,crm:{how:'registrar',ch:'call',note:'Cadência · '+(r.P?.nome||'')+' · ligação feita ao cliente.'}};},
  adiar(r,{date,what='adiado'}){
@@ -79,14 +80,14 @@ const JN_ACTS={
  fora(r){return {what:'fora da cadência',next:{...r.s,st:'removida',fim:followDate(0)},run:()=>cadEnd(r.p,r.id,'removida')};},
  voltar(r){return JN_ACTS.adiar(r,{date:jnUtil(quickDay(1)),what:'voltou à cadência'});},
  // 0.11.0.0: nova data para qualquer card. Quem está na cadência continua nela, com a mesma tentativa; quem não está só troca o compromisso.
- mudar(r,{date}){
-  const what='próximo contato em '+dm(date);if(r.s?.st==='ativa'){const a=JN_ACTS.adiar(r,{date,what});return {...a,crm:{...a.crm,fixo:true}};}
-  return {what,next:r.s,same:true,crm:{how:'adiar',note:'Retorno agendado com o cliente.',date,fixo:true}};
+ mudar(r,{date,time=''}){
+  const what='próximo contato em '+dm(date);if(r.s?.st==='ativa'){const a=JN_ACTS.adiar(r,{date,what});return {...a,crm:{...a.crm,fixo:true,time}};}
+  return {what,next:r.s,same:true,crm:{how:'adiar',note:'Retorno agendado com o cliente.',date,time,fixo:true}};
  },
  // Atendimento fora das tentativas: registra a nota fixa do resultado e deixa o retorno marcado.
- resultado(r,{res,date}){
+ resultado(r,{res,date,time=''}){
   const R=CARD_RESULTS[res];if(!R)throw Error('resultado desconhecido');
-  return {what:R.label.toLowerCase()+' registrado, retorno em '+dm(date),next:r.s,same:true,crm:{how:'registrar',ch:R.channel,note:R.note,date,outcome:res}};
+  return {what:R.label.toLowerCase()+' registrado, retorno em '+dm(date),next:r.s,same:true,crm:{how:'registrar',ch:R.channel,note:R.note,date,time,outcome:res}};
  }
 };
 function cadPlanOf(s){const P=cadCfg()[s.c],step=P.passos[s.n];return {ch:step[1],note:'Retomada '+(s.n+1)+'/'+P.passos.length+' · '+P.nome+' · '+step[3]+'. '+cadNextLine(s.c,s.n+1)};}
@@ -112,15 +113,16 @@ function jnAct(ids,name,opt={},opts={}){
    items.push({id:k,p:r.p,next:job?.next||a.next,job,run:a.run});
   }catch(e){bad.push(jnName(k)+' '+e.message);}
  }
- if(!items.length){jnSay(bad[0]?bad[0]+'.':'Nada para fazer.');return;}
- jnPending={items,timer:setTimeout(jnCommit,JN_UNDO_MS)};
+ if(!items.length){jnSay(bad[0]?bad[0]+'.':'Nada para fazer.');return false;}
+ jnHold(items);
  const one=items.length===1?items[0]:null;
  jnView.msg=(one?jnName(one.id):items.length+' clientes')+': '+what+(one?.job?.date?'. Próximo contato: '+dm(one.job.date):'')+'.'+(bad.length?' Ficou de fora: '+bad.slice(0,2).join('; ')+(bad.length>2?' e mais '+(bad.length-2):'')+'.':'');
  jnView.mark.clear();
  // Quem saiu da lista dá lugar ao próximo, para seguir trabalhando sem procurar.
  const after=jnShown(jnRows());
  if(!after.some(r=>r.id===jnView.cur)){const at=before.findIndex(r=>r.id===jnView.cur),nx=before.slice(at+1).concat(before.slice(0,Math.max(0,at))).find(r=>after.some(x=>x.id===r.id));jnView.cur=nx?.id||after[0]?.id||'';}
- jnDraw();
+ if(items.length===1)jnCommit();else jnDraw();
+ return true;
 }
 // Dia do último contato no histórico. Aviso automático do CRM não conta como contato.
 function jnLastContact(t){const day=t.inter.find(i=>!/^\s*Tarefa alterada .*sistema/i.test(i.text))?.at.slice(0,10)||'';return validDay(day)&&day<=followDate(0)?day:'';}
@@ -160,6 +162,8 @@ function jnDrawInc(a,r){
  el('p',next?(x.n<P.passos.length?(x.n+1)+'ª tentativa em ':'Conferência final em ')+dm(next)+'. Grava uma nota no CRM e troca o compromisso atual por esse.':'Informe a data da última tentativa, até hoje.',g);
  const q=el('div',undefined,g,'do'),go=b(q,'Incluir',()=>{const o={c:x.c,n:x.n,day:x.day};v.inc=null;jnAct([r.id],'incluir',o);},'main');go.disabled=!next;go.dataset.fk='incgo';b(q,'Cancelar',()=>{v.inc=null;jnDraw();});
 }
+// Só o lote espera o Desfazer. Um cliente só é gravado logo em seguida por quem chamou.
+function jnHold(items){jnPending={items,timer:items.length>1?setTimeout(jnCommit,JN_UNDO_MS):0};}
 function jnCommit(){
  const w=jnPending;if(!w)return;clearTimeout(w.timer);
  try{
@@ -170,7 +174,7 @@ function jnCommit(){
  }catch(e){jnPending=null;fault('janela','acao','guardar','critica',e);jnSay('Não consegui guardar a ação: '+e.message);}
  jnDraw();jnWork();
 }
-function jnUndo(){const w=jnPending;if(!w)return;clearTimeout(w.timer);jnPending=null;if(w.items.length===1)jnView.cur=w.items[0].id;jnView.msg='Desfeito. Nada foi gravado.';jnDraw();}
+function jnUndo(){const w=jnPending;if(!w)return;clearTimeout(w.timer);jnPending=null;jnView.msg='Desfeito. Nada foi gravado.';jnDraw();}
 window.addEventListener('pagehide',()=>{if(jnPending)jnCommit();});
 function jnOpenCard(k){const p=jnInfo.get(k)?.p||jnCards()[k]?.p;window.open('/admin/crm_kanban360/kanban?pipeline_id='+p+'&opportunity_id='+k,'_blank','noopener');}
 function jnSuggest(r){
