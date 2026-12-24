@@ -1,5 +1,6 @@
 (() => {
 'use strict';
+// 0.10.14.1: Filtrar e marcar também marca com Todos os atendentes, mostrando quantos são de cada um. O limite de marcados passa de 300 para 600.
 // 0.10.14.0: Filtrar e marcar ganha a escolha de atendente (Amanda, Juliana, Thiago, Delmar, Paulo ou você) e de qualquer tag, para levar os cards de quem saiu direto para Perdidos. O tempo vira intervalo digitado (De e Até, em dias), no funil ou parado na etapa. Todos só conta, com o total de cada atendente.
 // 0.10.13.0: Perdidos em lote aceita cards de outros responsáveis, sem assumir o card e sem trocar o responsável. A conferência mostra de quem é cada um. Se o CRM recusar, os de outros são pulados e os seus seguem.
 // 0.10.12.0: registrar no card usa a resposta do próprio CRM ("salvo com sucesso") como prova, conferindo número do card, do compromisso e data. Recusa para na hora; resposta perdida ou incompleta volta à conferência pelo histórico. O card é relido por trás depois de liberado.

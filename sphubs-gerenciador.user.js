@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         SPHubs - Gerenciador de Carteira
 // @namespace    caio-sp-segmed
-// @version      0.10.14.0
+// @version      0.10.14.1
 // @description  Atendimento por card com cadência de retomadas, retomada de marcados, preservação do retorno, rascunhos e conferência financeira
 // @match        https://app.crmsphubs.com.br/admin/*
 // @run-at       document-idle
@@ -12,6 +12,7 @@
 // ==/UserScript==
 (() => {
 'use strict';
+// 0.10.14.1: Filtrar e marcar também marca com Todos os atendentes, mostrando quantos são de cada um. O limite de marcados passa de 300 para 600.
 // 0.10.14.0: Filtrar e marcar ganha a escolha de atendente (Amanda, Juliana, Thiago, Delmar, Paulo ou você) e de qualquer tag, para levar os cards de quem saiu direto para Perdidos. O tempo vira intervalo digitado (De e Até, em dias), no funil ou parado na etapa. Todos só conta, com o total de cada atendente.
 // 0.10.13.0: Perdidos em lote aceita cards de outros responsáveis, sem assumir o card e sem trocar o responsável. A conferência mostra de quem é cada um. Se o CRM recusar, os de outros são pulados e os seus seguem.
 // 0.10.12.0: registrar no card usa a resposta do próprio CRM ("salvo com sucesso") como prova, conferindo número do card, do compromisso e data. Recusa para na hora; resposta perdida ou incompleta volta à conferência pelo histórico. O card é relido por trás depois de liberado.
@@ -132,7 +133,7 @@
 // 0.6.8: leitura de agenda tolerante a transições do Kanban; observador de avisos só durante execuções;
 // rastreio nativo completo (rede, histórico após reabertura, atributos do card). Gravações e provas inalteradas.
 // 0.9.1.0: configuração central. Versão e identidade do usuário num lugar só; as conferências de identidade continuam onde estavam.
-const VERSION='0.10.14.0';
+const VERSION='0.10.14.1';
 const ME_ID='137',ME_NAME='Caio Nunes Amelotti';
 // 0.9.1.0: registro central de falhas. Guarda só o que ajuda a diagnosticar: quando, versão, módulo, operação, etapa,
 // categoria (critica | operacional | visual), um código técnico, se a operação pode ser recuperada e quantas vezes repetiu.
@@ -2389,7 +2390,7 @@ const SAN_OWNERS={[ME_ID]:ME_NAME,'1':'Paulo Santos','24':'Thiago Lopes'};
 const SAN_TAGS={'11':'Caio','2':'PAULO','4':'Thiago'};
 const SAN_OWNER_TAG={[ME_ID]:'11','1':'2','24':'4'};
 const SAN_STAGES={'1':'Novo Lead','5':'Negociação','15':'Janela 24h','2':'Quente','3':'AG. ASS./PAG'};
-const BOARD_MAX=300; // marcações por vez no Kanban
+const BOARD_MAX=600; // marcações por vez no Kanban
 let sanStagePipeline='',sanRenewalStages={};
 const SAN_KEY='sphubs-saneamento-journal-v050';
 let sanPlan=null,sanLog=read(localStorage,SAN_KEY);if(!Array.isArray(sanLog.items))sanLog=null;
@@ -8071,7 +8072,7 @@ function plRender(){
 // carrega todos e marca só os que vieram na contagem. Nada é gravado: as ações em lote continuam com as próprias conferências.
 // 0.10.14.0: escolha de atendente e de qualquer tag. O CRM devolve 0 quando o filtro pede outro dono (24/12/2026), então para os outros
 // o pedido vai sem dono e cada card é separado aqui pelo responsável que o CRM informa.
-const FF_OWNERS=[[ME_ID,'Eu (Caio)'],['25','Amanda'],['136','Juliana'],['24','Thiago'],['31','Delmar'],['1','Paulo'],['','Todos (só contar)']];
+const FF_OWNERS=[[ME_ID,'Eu (Caio)'],['25','Amanda'],['136','Juliana'],['24','Thiago'],['31','Delmar'],['1','Paulo'],['','Todos']];
 const ffOwnerName=k=>k===ME_ID?'Caio':(FF_OWNERS.find(x=>x[0]===k)||[])[1]||(k?'Responsável nº '+k:'Sem responsável');
 const FF_LIMIT=100,FF_PAGES=30,FF_DAYS_MAX=3650;
 let ffUI=null,ffPlan=null,ffPrev=null,ffBusy=false;
@@ -8193,7 +8194,7 @@ async function ffBoard(filters,search,due){
  if(one('#crm360-kanban-board .crm360-kanban-load-error'))throw Error('O Kanban não carregou com o filtro. Tente de novo.');
 }
 const ffMark=()=>ffRun('Aplicando o filtro e carregando os cards…',async p=>{
- const plan=ffPlan;if(!plan||plan.p!==p||!plan.ids.size||!plan.o.owner)throw Error('Conte os cards primeiro.');
+ const plan=ffPlan;if(!plan||plan.p!==p||!plan.ids.size)throw Error('Conte os cards primeiro.');
  if(plan.ids.size>BOARD_MAX)throw Error('São '+plan.ids.size+' cards e o limite é '+BOARD_MAX+'. Escolha uma etapa ou mais dias.');
  const before=ffNow();if(!ffPrev||ffPrev.p!==p)ffPrev={p,...before};
  await ffBoard(ffSnapshot(plan.q),'','all');
@@ -8223,14 +8224,14 @@ function ffRefresh(){
  u.days.parentElement.hidden=u.max.parentElement.hidden=!u.time.value;
  for(const e of [u.owner,u.tag,u.time,u.days,u.max,u.stage])e.disabled=off;
  u.count.disabled=off||!DEFAULTS[p];
- u.info.textContent=!ffPlan?'':n?(n===1?'1 card se encaixa':n+' cards se encaixam')+' · '+ffPlan.byStage.map(([k,v])=>k+': '+v).join(', ')+(ffPlan.o.owner?'':'. Por atendente: '+ffPlan.owners.map(([k,v])=>ffOwnerName(k)+' '+v).join(', ')+'. Escolha um atendente para marcar.'):'Nenhum card se encaixa.';
+ u.info.textContent=!ffPlan?'':n?(n===1?'1 card se encaixa':n+' cards se encaixam')+' · '+ffPlan.byStage.map(([k,v])=>k+': '+v).join(', ')+(ffPlan.o.owner?'':'. Por atendente: '+ffPlan.owners.map(([k,v])=>ffOwnerName(k)+' '+v).join(', ')+'.'):'Nenhum card se encaixa.';
  u.info.hidden=!ffPlan;
- u.mark.hidden=!n||!ffPlan.o.owner;u.mark.disabled=off||n>BOARD_MAX;u.mark.textContent=n===1?'Marcar 1 card':'Marcar '+n+' cards';
- u.over.hidden=n<=BOARD_MAX||!ffPlan.o.owner;u.back.hidden=ffPrev?.p!==p;u.back.disabled=off;u.note.hidden=!u.note.textContent;
+ u.mark.hidden=!n;u.mark.disabled=off||n>BOARD_MAX;u.mark.textContent=n===1?'Marcar 1 card':'Marcar '+n+' cards';
+ u.over.hidden=n<=BOARD_MAX;u.back.hidden=ffPrev?.p!==p;u.back.disabled=off;u.note.hidden=!u.note.textContent;
 }
 {
  const box=el('div',undefined,wallet,'section'),u={};wallet.insertBefore(box,boardBox);
- el('h4','Filtrar e marcar',box);el('p','Só cards abertos deste funil, do atendente escolhido. Marcar troca o filtro do Kanban e substitui as marcações atuais.',box,'muted');
+ el('h4','Filtrar e marcar',box);el('p','Só cards abertos deste funil. Todos inclui os seus e os do Paulo. Marcar troca o filtro do Kanban e substitui as marcações atuais.',box,'muted');
  u.owner=field(box,'Atendente','select',FF_OWNERS);
  u.tag=field(box,'Tag','select',[['','Com ou sem tag'],['com','Com a minha tag'],['sem','Sem a minha tag'],['nenhuma','Sem nenhuma tag'],...Object.entries(sanTagCatalog).filter(([k])=>k!==ffTag()).map(([k,n])=>['t'+k,'Com a tag '+n]).sort((a,b)=>a[1].localeCompare(b[1],'pt-BR',{sensitivity:'base'}))]);
  u.time=field(box,'Tempo','select',[['','Qualquer tempo'],['funil','No funil há'],['etapa','Parado na etapa há']]);

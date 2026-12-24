@@ -2,7 +2,7 @@
 // carrega todos e marca só os que vieram na contagem. Nada é gravado: as ações em lote continuam com as próprias conferências.
 // 0.10.14.0: escolha de atendente e de qualquer tag. O CRM devolve 0 quando o filtro pede outro dono (24/12/2026), então para os outros
 // o pedido vai sem dono e cada card é separado aqui pelo responsável que o CRM informa.
-const FF_OWNERS=[[ME_ID,'Eu (Caio)'],['25','Amanda'],['136','Juliana'],['24','Thiago'],['31','Delmar'],['1','Paulo'],['','Todos (só contar)']];
+const FF_OWNERS=[[ME_ID,'Eu (Caio)'],['25','Amanda'],['136','Juliana'],['24','Thiago'],['31','Delmar'],['1','Paulo'],['','Todos']];
 const ffOwnerName=k=>k===ME_ID?'Caio':(FF_OWNERS.find(x=>x[0]===k)||[])[1]||(k?'Responsável nº '+k:'Sem responsável');
 const FF_LIMIT=100,FF_PAGES=30,FF_DAYS_MAX=3650;
 let ffUI=null,ffPlan=null,ffPrev=null,ffBusy=false;
@@ -124,7 +124,7 @@ async function ffBoard(filters,search,due){
  if(one('#crm360-kanban-board .crm360-kanban-load-error'))throw Error('O Kanban não carregou com o filtro. Tente de novo.');
 }
 const ffMark=()=>ffRun('Aplicando o filtro e carregando os cards…',async p=>{
- const plan=ffPlan;if(!plan||plan.p!==p||!plan.ids.size||!plan.o.owner)throw Error('Conte os cards primeiro.');
+ const plan=ffPlan;if(!plan||plan.p!==p||!plan.ids.size)throw Error('Conte os cards primeiro.');
  if(plan.ids.size>BOARD_MAX)throw Error('São '+plan.ids.size+' cards e o limite é '+BOARD_MAX+'. Escolha uma etapa ou mais dias.');
  const before=ffNow();if(!ffPrev||ffPrev.p!==p)ffPrev={p,...before};
  await ffBoard(ffSnapshot(plan.q),'','all');
@@ -154,14 +154,14 @@ function ffRefresh(){
  u.days.parentElement.hidden=u.max.parentElement.hidden=!u.time.value;
  for(const e of [u.owner,u.tag,u.time,u.days,u.max,u.stage])e.disabled=off;
  u.count.disabled=off||!DEFAULTS[p];
- u.info.textContent=!ffPlan?'':n?(n===1?'1 card se encaixa':n+' cards se encaixam')+' · '+ffPlan.byStage.map(([k,v])=>k+': '+v).join(', ')+(ffPlan.o.owner?'':'. Por atendente: '+ffPlan.owners.map(([k,v])=>ffOwnerName(k)+' '+v).join(', ')+'. Escolha um atendente para marcar.'):'Nenhum card se encaixa.';
+ u.info.textContent=!ffPlan?'':n?(n===1?'1 card se encaixa':n+' cards se encaixam')+' · '+ffPlan.byStage.map(([k,v])=>k+': '+v).join(', ')+(ffPlan.o.owner?'':'. Por atendente: '+ffPlan.owners.map(([k,v])=>ffOwnerName(k)+' '+v).join(', ')+'.'):'Nenhum card se encaixa.';
  u.info.hidden=!ffPlan;
- u.mark.hidden=!n||!ffPlan.o.owner;u.mark.disabled=off||n>BOARD_MAX;u.mark.textContent=n===1?'Marcar 1 card':'Marcar '+n+' cards';
- u.over.hidden=n<=BOARD_MAX||!ffPlan.o.owner;u.back.hidden=ffPrev?.p!==p;u.back.disabled=off;u.note.hidden=!u.note.textContent;
+ u.mark.hidden=!n;u.mark.disabled=off||n>BOARD_MAX;u.mark.textContent=n===1?'Marcar 1 card':'Marcar '+n+' cards';
+ u.over.hidden=n<=BOARD_MAX;u.back.hidden=ffPrev?.p!==p;u.back.disabled=off;u.note.hidden=!u.note.textContent;
 }
 {
  const box=el('div',undefined,wallet,'section'),u={};wallet.insertBefore(box,boardBox);
- el('h4','Filtrar e marcar',box);el('p','Só cards abertos deste funil, do atendente escolhido. Marcar troca o filtro do Kanban e substitui as marcações atuais.',box,'muted');
+ el('h4','Filtrar e marcar',box);el('p','Só cards abertos deste funil. Todos inclui os seus e os do Paulo. Marcar troca o filtro do Kanban e substitui as marcações atuais.',box,'muted');
  u.owner=field(box,'Atendente','select',FF_OWNERS);
  u.tag=field(box,'Tag','select',[['','Com ou sem tag'],['com','Com a minha tag'],['sem','Sem a minha tag'],['nenhuma','Sem nenhuma tag'],...Object.entries(sanTagCatalog).filter(([k])=>k!==ffTag()).map(([k,n])=>['t'+k,'Com a tag '+n]).sort((a,b)=>a[1].localeCompare(b[1],'pt-BR',{sensitivity:'base'}))]);
  u.time=field(box,'Tempo','select',[['','Qualquer tempo'],['funil','No funil há'],['etapa','Parado na etapa há']]);

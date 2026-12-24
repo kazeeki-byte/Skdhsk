@@ -82,8 +82,9 @@ const espera=(s,f)=>s.cards.filter(c=>c.owner_id==='137'&&f(c)).map(c=>c.id).sor
   await x.getByText('Marcar '+alvo.length+' cards',{exact:true}).click();await x.getByText(new RegExp('^'+alvo.length+' cards marcados\\. Escolha')).first().waitFor({timeout:40000});assert.deepEqual(await marcados(p),alvo);
   assert.ok(s.gets.every(g=>g[1].owner_id!=='136'));await x.getByText('Enviar para perdidos',{exact:true}).click();await x.getByText(alvo.length+' marcados no Kanban',{exact:true}).last().waitFor();
  });
- test('Atendente: Todos conta por pessoa e não deixa marcar; tag de outro atendente',equipe(),async(p)=>{
-  const x=p.painel;await contar(p,{dono:''});await x.getByText(/^155 cards se encaixam.*Por atendente: Caio 70, Juliana 60, Amanda 20, Thiago 5\. Escolha/).waitFor();assert.equal(await x.getByText(/^Marcar \d+ card/).filter({visible:true}).count(),0);
+ test('Todos com 456 cards: carrega e marca todos',crm(451),async(p)=>{await contar(p,{dono:''});await p.painel.getByText('Marcar 456 cards',{exact:true}).click();await p.painel.getByText(/^456 cards marcados/).first().waitFor({timeout:60000});assert.equal((await marcados(p)).length,456);});
+ test('Atendente: Todos conta por pessoa e marca todos; tag de outro atendente',equipe(),async(p)=>{
+  const x=p.painel;await contar(p,{dono:''});await x.getByText(/^155 cards se encaixam.*Por atendente: Caio 70, Juliana 60, Amanda 20, Thiago 5\.$/).waitFor();await foto(p,'5-todos');await x.getByText('Marcar 155 cards',{exact:true}).click();await x.getByText(/^155 cards marcados/).first().waitFor({timeout:40000});assert.equal((await marcados(p)).length,155);
   await contar(p,{dono:'25',tag:'t5'});await x.getByText('Marcar 20 cards',{exact:true}).click();await x.getByText(/^20 cards marcados/).first().waitFor({timeout:40000});assert.equal((await marcados(p)).length,20);
  });
  const idades=()=>{const s=crm(60);s.cards.forEach((c,i)=>{c.age=i%40;c.idle=(i*7)%40;});return s;};
@@ -98,9 +99,9 @@ const espera=(s,f)=>s.cards.filter(c=>c.owner_id==='137'&&f(c)).map(c=>c.id).sor
   await contar(p);await p.painel.getByText('Marcar 12 cards',{exact:true}).click();await p.painel.getByText(/12 cards marcados\. Escolha/).first().waitFor({timeout:40000});
   await p.painel.getByText('Enviar para perdidos',{exact:true}).click();await p.painel.getByText('12 marcados no Kanban',{exact:true}).last().waitFor();
  });
- test('Mais de 300: avisa e não marca; mudar o filtro derruba a contagem',crm(310),async(p)=>{
-  await contar(p);await p.painel.getByText(/^310 cards se encaixam ·/).waitFor();assert.ok(await p.painel.getByText('Marcar 310 cards',{exact:true}).isDisabled());await p.painel.getByText(/O limite é de 300/).waitFor();
-  await p.painel.getByLabel('Tag',{exact:true}).selectOption('com');await p.painel.getByText('Marcar 310 cards',{exact:true}).waitFor({state:'hidden'});
+ test('Mais de 600: avisa e não marca; mudar o filtro derruba a contagem',crm(610),async(p)=>{
+  await contar(p);await p.painel.getByText(/^610 cards se encaixam ·/).waitFor();assert.ok(await p.painel.getByText('Marcar 610 cards',{exact:true}).isDisabled());await p.painel.getByText(/O limite é de 600/).waitFor();
+  await p.painel.getByLabel('Tag',{exact:true}).selectOption('com');await p.painel.getByText('Marcar 610 cards',{exact:true}).waitFor({state:'hidden'});
  });
  test('CRM ignora o filtro de tempo: não marca',crm(20,{ignoraTempo:true}),async(p)=>{await contar(p,{time:'etapa',days:60});await p.painel.getByText(/não aplicou todos os filtros/).first().waitFor();assert.equal(await p.painel.getByText(/^Marcar \d+ card/).filter({visible:true}).count(),0);});
  test('Total diferente da lista: não marca',crm(20,{erraTotal:1}),async(p)=>{await contar(p);await p.painel.getByText(/carteira mudou durante a contagem/).first().waitFor();});
