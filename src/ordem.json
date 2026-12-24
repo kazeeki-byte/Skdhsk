@@ -1,6 +1,7 @@
 [
  "00-cabecalho.user.js",
  "01-inicio-e-historico.js",
+ "core/09-usuario.js",
  "core/10-configuracao-e-falhas.js",
  "core/11-som-trafego-silencio.js",
  "core/12-armazenamento-e-travas.js",

@@ -191,6 +191,7 @@ function rescheduleNative(d,r,allowOther=false){
  if(window.CRM360_JS_BUILD!==OCC_BUILD)throw Error('Build da Central mudou; reagendamento rápido bloqueado.');
  if(!api||!s||typeof jq!=='function'||typeof jq.fn?.modal!=='function'||['oppId','hasUnsavedChanges','isEditFormDirty','isInlineValueDirty','captureInteractionFormSnapshot','reloadCenterShell'].some(k=>typeof api[k]!=='function'))throw Error('API nativa da Central indisponível.');
  if(!s.open||String(s.oppId)!==r.id||String(api.oppId())!==r.id||verifyDrawer(r)!==d||(!allowOther&&ownerOf(d)!=='mine')||!isOpenOpportunity(d))throw Error('Identidade, responsável ou estado da Central não conferem.');
+ assertSameUser(s.bootstrap);
  const opp=s.bootstrap?.opportunity,stageNode=one('#crm360-stage-pipeline .crm360-stage-node.is-current',d);
  if(!opp||!stageNode||!stageOf(d)||!id(opp.stage_id)||(!allowOther&&String(opp.owner_id)!==ME_ID)||(opp.id!=null&&String(opp.id)!==r.id)||(opp.pipeline_id!=null&&String(opp.pipeline_id)!==activePipeline())||(stageNode.dataset.stageId&&stageNode.dataset.stageId!==String(opp.stage_id))||(opp.stage_name&&fold(opp.stage_name)!==fold(stageOf(d))))throw Error('ID, etapa, funil ou responsável diverge da Central.');
  if(s.processing||s.saving||s.sessionExpired||s.unsavedModalOpen||s.centerConfirmOpen||s.pendingUnsavedAction)throw Error('CRM ocupado ou com confirmação pendente.');

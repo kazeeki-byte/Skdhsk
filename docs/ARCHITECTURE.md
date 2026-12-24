@@ -21,7 +21,8 @@ O Tampermonkey continua baixando **um arquivo só**, `sphubs-gerenciador.user.js
 |---|---|---|
 | `00-cabecalho.user.js` | 12 | cabeçalho do Tampermonkey (`@version`, URLs) |
 | `01-inicio-e-historico.js` | ~95 | abertura do IIFE e histórico de versões |
-| `core/10-configuracao-e-falhas.js` | ~80 | `VERSION`, `ME_ID`, `ME_NAME`, `DEFAULTS`, registro de falhas `fault()`, utilitários (`norm`, `fold`, `id`) |
+| `core/09-usuario.js` | ~70 | Usuário logado no CRM: `USERS` (liberados), `ME_ID`, `ME_NAME`, `ME_SHORT`, `ME_TAG`, `ME_HELLO` e o armazenamento separado por usuário |
+| `core/10-configuracao-e-falhas.js` | ~80 | `VERSION`, `DEFAULTS`, registro de falhas `fault()`, utilitários (`norm`, `fold`, `id`) |
 | `core/11-som-trafego-silencio.js` | ~340 | som do Agenda360, controle de tráfego (`traffic`), silêncio global |
 | `core/12-armazenamento-e-travas.js` | ~130 | `read`/`persistChecked`, `storageFault`, trava entre abas (`executionLock`) |
 | `core/13-eventos-comerciais.js` | ~150 | 0.9.3.0: histórico comercial no IndexedDB (`evBuild`/`evCheck` puros, `evRecord`, `evAudit`, `evFromResult`, `evFromCadence`). Ver `docs/COMMERCIAL_EVENTS.md` |

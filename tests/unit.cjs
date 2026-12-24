@@ -10,6 +10,19 @@ function pure(name,exports){
 let count=0;
 function test(name,fn){if(process.env.FILTRO&&!new RegExp(process.env.FILTRO,'i').test(name))return;fn();console.log(++count,name);}
 
+// ---------- Usuário logado (0.10.15.0) ----------
+{
+ const {pickUser,userKey,ownKey}=pure('usuario',['pickUser','userKey','ownKey']);
+ test('Usuário · todas as fontes precisam concordar',()=>{
+  assert.equal(pickUser(['137',137,undefined]),'137');assert.equal(pickUser([1]),'1');
+  for(const v of [[],[null,''],['0'],['137',1],['abc'],[true]])assert.equal(pickUser(v),'');
+ });
+ test('Usuário · dados do Caio sem mudança de nome; dos outros, separados',()=>{
+  assert.equal(userKey('137','sphubs-x'),'sphubs-x');assert.equal(userKey('1','sphubs-x'),'sphubs-u1|sphubs-x');
+  assert.equal(ownKey('1',userKey('1','sphubs-x')),'sphubs-x');assert.equal(ownKey('1','sphubs-x'),'-');assert.equal(ownKey('1','sphubs-u11|sphubs-x'),'-');assert.equal(ownKey('1',null),null);assert.equal(ownKey('137','sphubs-x'),'sphubs-x');
+ });
+}
+
 // ---------- Sentinela (3.5) ----------
 const {sentinelStep,sentinelSig}=pure('sentinel',['sentinelStep','sentinelSig','sentinelId']);
 let booted=true;

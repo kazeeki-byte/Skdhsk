@@ -1,3 +1,17 @@
+# SPHubs 0.10.15.0 · Vários usuários
+
+Pedido do Caio em 24/12/2026: o Gerenciador reconhece quem está logado e deixa de assumir que é sempre ele.
+
+- O login vem de `app.user_id`, `crm360Config.staffId` e `crm360KanbanConfig.currentStaffId`. Os que existirem precisam concordar; se não, o Gerenciador não liga.
+- Só liga para quem está em `USERS` (`src/core/09-usuario.js`): Caio (137) e Paulo (1). Para liberar outra pessoa, com o ok do Caio, acrescente uma linha. É uma trava de uso: as permissões continuam sendo as do CRM.
+- "Eu (nome)", Assumir card, tag, transferências e mensagens prontas usam a pessoa logada.
+- Os dados salvos do Caio continuam com os mesmos nomes. Os de outro usuário ganham o prefixo `sphubs-u<número>|`, e o histórico comercial fica em outro banco.
+- Se o login mudar em outra aba, a gravação no card é recusada até recarregar.
+
+Testes: `tests/usuario.cjs` (também repete os cenários de Assumir card, tag e mensagens com o Paulo). As páginas de teste precisam de `window.app={user_id:'137'}` antes do script.
+
+**Não testado:** o login real do Paulo.
+
 # SPHubs 0.10.14.1 · Marcar com Todos
 
 Pedido do Caio em 24/12/2026: **Todos** deixa de só contar e passa a marcar, com o total de cada atendente à vista. Limite de marcados: 600 (`BOARD_MAX`; antes, 300). O Comercial tinha 456 abertos.

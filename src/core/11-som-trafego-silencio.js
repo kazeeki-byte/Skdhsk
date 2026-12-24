@@ -260,7 +260,7 @@ function startGlobalSilence(button,info,isBusy,select=null){
   setMode(enabled?'off':last,true);
  };
  if(select)select.onchange=()=>setMode(select.value,true);
- window.addEventListener('storage',e=>{if(e.key===key||e.key===null)setMode(pref(),false);});
+ window.addEventListener('storage',e=>{const k=storageKey(e);if(k===key||k===null)setMode(pref(),false);});
  const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
  async function tick(owned=null){
   if(stopped||document.hidden||!enabled){fallback=null;return;}
