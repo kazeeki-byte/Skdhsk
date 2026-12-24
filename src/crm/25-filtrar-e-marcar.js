@@ -1,18 +1,32 @@
 // 0.10.6.0: filtrar e marcar. Conta no servidor os seus cards que se encaixam (tag, tempo e etapa), aplica o mesmo filtro no Kanban,
 // carrega todos e marca só os que vieram na contagem. Nada é gravado: as ações em lote continuam com as próprias conferências.
+// 0.10.14.0: escolha de atendente e de qualquer tag. O CRM devolve 0 quando o filtro pede outro dono (24/12/2026), então para os outros
+// o pedido vai sem dono e cada card é separado aqui pelo responsável que o CRM informa.
+const FF_OWNERS=[[ME_ID,'Eu (Caio)'],['25','Amanda'],['136','Juliana'],['24','Thiago'],['31','Delmar'],['1','Paulo'],['','Todos (só contar)']];
+const ffOwnerName=k=>k===ME_ID?'Caio':(FF_OWNERS.find(x=>x[0]===k)||[])[1]||(k?'Responsável nº '+k:'Sem responsável');
 const FF_LIMIT=100,FF_PAGES=30,FF_DAYS_MAX=3650;
 let ffUI=null,ffPlan=null,ffPrev=null,ffBusy=false;
 // <pure:filtrar>
 // Filtros do pedido. "Sem a minha tag" não existe no CRM: o pedido vai sem tag e ffKeep separa pela tag de cada card.
 function ffQuery(p,me,myTag,o){
- const q={pipeline_id:p,owner_id:me};
+ const q={pipeline_id:p};
+ if((o.owner??me)===me)q.owner_id=me;
  if(o.stage)q.stage_id=o.stage;
  if(o.tag==='com')q['tag_ids[0]']=myTag;
+ if(/^t\d+$/.test(o.tag))q['tag_ids[0]']=o.tag.slice(1);
  if(o.tag==='nenhuma')q.tags_none='1';
- if(o.time==='funil')q.created_days_ago=String(o.days);
- if(o.time==='etapa')q.stage_idle_days=String(o.days);
+ if(o.time==='funil'&&o.days)q.created_days_ago=String(o.days);
+ if(o.time==='etapa'&&o.days)q.stage_idle_days=String(o.days);
  return q;
 }
+// Intervalo digitado. Até vazio = sem limite. Devolve o que falta corrigir em error.
+function ffDays(from,to,top){
+ const a=String(from??'').trim(),b=String(to??'').trim(),days=a?Number(a):0,max=b?Number(b):null,ok=n=>Number.isInteger(n)&&n>=0&&n<=top;
+ if(!a&&!b||!ok(days)||max!==null&&!ok(max)||!days&&max===null)return {error:'Informe os dias, de 1 a '+top+'.'};
+ return max!==null&&max<days?{error:'O Até precisa ser igual ou maior que o De.'}:{days,max};
+}
+// O CRM só filtra "há N dias ou mais". O Até sai de um segundo pedido: quem já passou do limite.
+const ffPast=o=>o.time&&o.max!=null?{...o,days:o.max+1}:null;
 // O CRM devolve os filtros que usou. Se ignorou algum, a contagem não vale.
 function ffApplied(q,a){
  if(!a||typeof a!=='object')return false;
@@ -20,13 +34,14 @@ function ffApplied(q,a){
  return ['owner_id','stage_id','created_days_ago','stage_idle_days'].every(k=>num(k)===(q[k]||''))&&
   [].concat(a.tag_ids||[]).map(String).join()===(q['tag_ids[0]']||'')&&!!+a.tags_none===!!q.tags_none;
 }
-// Confere cada card de novo: seu, aberto e com a tag pedida. Sem a lista de tags não dá para decidir.
+// Confere cada card de novo: do atendente escolhido (vazio = todos), aberto e com a tag pedida. Sem a lista de tags não dá para decidir.
 function ffKeep(c,me,myTag,o){
- if(!c||!/^[1-9]\d*$/.test(String(c.id))||String(c.owner_id)!==me||c.status!=='open')return false;
+ if(!c||!/^[1-9]\d*$/.test(String(c.id))||c.status!=='open')return false;
+ const owner=o.owner??me;if(owner&&String(c.owner_id)!==owner)return false;
  if(!o.tag)return true;
  if(!Array.isArray(c.tags))throw Error('O CRM não informou as tags dos cards.');
  const tags=c.tags.map(t=>String(t?.id));
- return o.tag==='com'?tags.includes(myTag):o.tag==='sem'?!tags.includes(myTag):!tags.length;
+ return /^t\d+$/.test(o.tag)?tags.includes(o.tag.slice(1)):o.tag==='com'?tags.includes(myTag):o.tag==='sem'?!tags.includes(myTag):!tags.length;
 }
 // O CRM guarda as tags do filtro como tag_ids[0], tag_ids[1]…; para devolver à tela ele espera uma lista.
 function ffSnapshot(params){
@@ -37,8 +52,8 @@ function ffSnapshot(params){
 // </pure:filtrar>
 const ffTag=()=>SAN_OWNER_TAG[ME_ID];
 function ffOptions(){
- const u=ffUI,o={tag:u.tag.value,time:u.time.value,days:0,stage:u.stage.value};
- if(o.time){o.days=Number(u.days.value);if(!Number.isInteger(o.days)||o.days<1||o.days>FF_DAYS_MAX)throw Error('Informe os dias, de 1 a '+FF_DAYS_MAX+'.');}
+ const u=ffUI,o={owner:u.owner.value,tag:u.tag.value,time:u.time.value,days:0,max:null,stage:u.stage.value};
+ if(o.time){const d=u.days.validity.badInput||u.max.validity.badInput?{error:'Informe os dias só com números.'}:ffDays(u.days.value,u.max.value,FF_DAYS_MAX);if(d.error)throw Error(d.error);Object.assign(o,d);}
  return o;
 }
 async function ffGet(path,q){
@@ -68,13 +83,17 @@ async function boardStages(p,q,check,each){
  return out;
 }
 async function ffRead(p,o){
- const q=ffQuery(p,ME_ID,ffTag(),o),ids=new Set(),byStage=[];
- for(const s of await boardStages(p,q,a=>{if(!ffApplied(q,a))throw Error('O CRM não aplicou todos os filtros. Nada foi marcado.');})){
-  const kept=s.cards.filter(c=>ffKeep(c,ME_ID,ffTag(),o)).map(c=>String(c.id));
+ const q=ffQuery(p,ME_ID,ffTag(),o),ids=new Set(),byStage=[],owners=new Map();
+ const list=x=>boardStages(p,x,a=>{if(!ffApplied(x,a))throw Error('O CRM não aplicou todos os filtros. Nada foi marcado.');});
+ const all=await list(q),late=ffPast(o),past=new Set();
+ if(late)for(const s of await list(ffQuery(p,ME_ID,ffTag(),late)))for(const c of s.cards)past.add(String(c.id));
+ for(const s of all){
+  const mine=s.cards.filter(c=>!past.has(String(c.id))&&ffKeep(c,ME_ID,ffTag(),o)),kept=mine.map(c=>String(c.id));
+  for(const c of mine){const k=+c.owner_id?String(c.owner_id):'';owners.set(k,(owners.get(k)||0)+1);}
   if(kept.length)byStage.push([s.name,kept.length]);
   for(const k of kept)ids.add(k);
  }
- return {p,o,q,ids,byStage};
+ return {p,o,q,ids,byStage,owners:[...owners].sort((a,b)=>b[1]-a[1])};
 }
 // Uma ação por vez nesta caixa, com os campos travados enquanto o CRM responde.
 async function ffRun(text,fn){
@@ -105,7 +124,7 @@ async function ffBoard(filters,search,due){
  if(one('#crm360-kanban-board .crm360-kanban-load-error'))throw Error('O Kanban não carregou com o filtro. Tente de novo.');
 }
 const ffMark=()=>ffRun('Aplicando o filtro e carregando os cards…',async p=>{
- const plan=ffPlan;if(!plan||plan.p!==p||!plan.ids.size)throw Error('Conte os cards primeiro.');
+ const plan=ffPlan;if(!plan||plan.p!==p||!plan.ids.size||!plan.o.owner)throw Error('Conte os cards primeiro.');
  if(plan.ids.size>BOARD_MAX)throw Error('São '+plan.ids.size+' cards e o limite é '+BOARD_MAX+'. Escolha uma etapa ou mais dias.');
  const before=ffNow();if(!ffPrev||ffPrev.p!==p)ffPrev={p,...before};
  await ffBoard(ffSnapshot(plan.q),'','all');
@@ -132,27 +151,28 @@ function ffRefresh(){
  const u=ffUI;if(!u)return;ffStages();
  const p=activePipeline();if(ffPlan&&ffPlan.p!==p)ffPlan=null;
  const n=ffPlan?.ids.size||0,off=ffBusy||scanning||busy;
- u.days.parentElement.hidden=!u.time.value;
- for(const e of [u.tag,u.time,u.days,u.stage])e.disabled=off;
+ u.days.parentElement.hidden=u.max.parentElement.hidden=!u.time.value;
+ for(const e of [u.owner,u.tag,u.time,u.days,u.max,u.stage])e.disabled=off;
  u.count.disabled=off||!DEFAULTS[p];
- u.info.textContent=!ffPlan?'':n?(n===1?'1 card se encaixa':n+' cards se encaixam')+' · '+ffPlan.byStage.map(([k,v])=>k+': '+v).join(', '):'Nenhum card seu se encaixa.';
+ u.info.textContent=!ffPlan?'':n?(n===1?'1 card se encaixa':n+' cards se encaixam')+' · '+ffPlan.byStage.map(([k,v])=>k+': '+v).join(', ')+(ffPlan.o.owner?'':'. Por atendente: '+ffPlan.owners.map(([k,v])=>ffOwnerName(k)+' '+v).join(', ')+'. Escolha um atendente para marcar.'):'Nenhum card se encaixa.';
  u.info.hidden=!ffPlan;
- u.mark.hidden=!n;u.mark.disabled=off||n>BOARD_MAX;u.mark.textContent=n===1?'Marcar 1 card':'Marcar '+n+' cards';
- u.over.hidden=n<=BOARD_MAX;u.back.hidden=ffPrev?.p!==p;u.back.disabled=off;u.note.hidden=!u.note.textContent;
+ u.mark.hidden=!n||!ffPlan.o.owner;u.mark.disabled=off||n>BOARD_MAX;u.mark.textContent=n===1?'Marcar 1 card':'Marcar '+n+' cards';
+ u.over.hidden=n<=BOARD_MAX||!ffPlan.o.owner;u.back.hidden=ffPrev?.p!==p;u.back.disabled=off;u.note.hidden=!u.note.textContent;
 }
 {
  const box=el('div',undefined,wallet,'section'),u={};wallet.insertBefore(box,boardBox);
- el('h4','Filtrar e marcar',box);el('p','Só os seus cards abertos deste funil. Marcar troca o filtro do Kanban e substitui as marcações atuais.',box,'muted');
- u.tag=field(box,'Tag','select',[['','Com ou sem tag'],['com','Com a minha tag'],['sem','Sem a minha tag'],['nenhuma','Sem nenhuma tag']]);
+ el('h4','Filtrar e marcar',box);el('p','Só cards abertos deste funil, do atendente escolhido. Marcar troca o filtro do Kanban e substitui as marcações atuais.',box,'muted');
+ u.owner=field(box,'Atendente','select',FF_OWNERS);
+ u.tag=field(box,'Tag','select',[['','Com ou sem tag'],['com','Com a minha tag'],['sem','Sem a minha tag'],['nenhuma','Sem nenhuma tag'],...Object.entries(sanTagCatalog).filter(([k])=>k!==ffTag()).map(([k,n])=>['t'+k,'Com a tag '+n]).sort((a,b)=>a[1].localeCompare(b[1],'pt-BR',{sensitivity:'base'}))]);
  u.time=field(box,'Tempo','select',[['','Qualquer tempo'],['funil','No funil há'],['etapa','Parado na etapa há']]);
- u.days=field(box,'Dias ou mais','number');u.days.min='1';u.days.max=String(FF_DAYS_MAX);u.days.value='30';
+ u.days=field(box,'De (dias)','number');u.max=field(box,'Até (dias) · vazio = sem limite','number');for(const e of [u.days,u.max]){e.min='0';e.max=String(FF_DAYS_MAX);e.step='1';}u.days.value='30';
  u.stage=field(box,'Etapa','select',[['','Todas as etapas']]);
  u.count=btn(box,'Ver quantos se encaixam',ffCount);u.count.classList.add('primary');
  u.info=el('p','',box,'counter');u.over=el('p','O limite é de '+BOARD_MAX+' marcados por vez. Escolha uma etapa ou mais dias.',box,'warn');
  u.mark=btn(box,'Marcar',ffMark);u.mark.classList.add('primary');u.note=el('p','',box,'muted');
  u.back=btn(box,'Voltar ao filtro de antes',ffRestore);
- for(const e of [u.tag,u.time,u.days,u.stage])e.addEventListener('input',()=>{ffPlan=null;u.note.textContent='';ffRefresh();});
- for(const [e,t] of [[u.tag,'Tag'],[u.time,'Tempo'],[u.stage,'Etapa']])e.setAttribute('aria-label',t);
+ for(const e of [u.owner,u.tag,u.time,u.days,u.max,u.stage])e.addEventListener('input',()=>{ffPlan=null;u.note.textContent='';ffRefresh();});
+ for(const [e,t] of [[u.owner,'Atendente'],[u.tag,'Tag'],[u.time,'Tempo'],[u.stage,'Etapa']])e.setAttribute('aria-label',t);
  ffUI=u;ffRefresh();
  try{window.jQuery?.(document).on('crm360:kanban:board-settled.sphubsFiltrarTela',()=>ffRefresh());}catch(e){fault('filtrar','tela','iniciar','operacional',e);}
 }

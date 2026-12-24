@@ -1,3 +1,12 @@
+# SPHubs 0.10.14.0 · Filtrar e marcar por atendente
+
+Pedido do Caio em 24/12/2026, para limpar os cards de quem saiu do Comercial. Filtrar e marcar ganha **Atendente** e **Com a tag X**.
+
+- O CRM devolve 0 quando `owner_id` é de outra pessoa. Para os outros, o pedido vai sem dono e o card é separado pelo `owner_id` que o CRM informa em cada um.
+- O Kanban fica com o filtro que o CRM aceita (tag, tempo, etapa), então cards de outras pessoas podem aparecer na tela, sem marcar.
+- **De / Até (dias)**: 10 a 15 inclui o 10º e o 15º dia. Até vazio = sem limite. O CRM só tem "há N dias ou mais", então o limite de cima sai de um segundo pedido (Até + 1), descontado do primeiro.
+- **Todos (só contar)** mostra o total por atendente e não marca nada.
+
 # SPHubs 0.10.13.0 · Perdidos de outros responsáveis
 
 Pedido do Caio em 24/12/2026: 117 marcados do Comercial saíram todos bloqueados por serem de outros responsáveis. O lote de Perdidos agora aceita esses cards, sem assumir.

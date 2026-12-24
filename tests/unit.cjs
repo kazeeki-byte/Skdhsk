@@ -490,7 +490,7 @@ test('Saneamento 3 · percebe campo que mudou junto',()=>{
 }
 // ---------- Filtrar e marcar (0.10.6.0) ----------
 {
- const {ffQuery,ffApplied,ffKeep,ffSnapshot}=pure('filtrar',['ffQuery','ffApplied','ffKeep','ffSnapshot']);
+ const {ffDays,ffPast,ffQuery,ffApplied,ffKeep,ffSnapshot}=pure('filtrar',['ffDays','ffPast','ffQuery','ffApplied','ffKeep','ffSnapshot']);
  const o={tag:'',time:'',days:0,stage:''};
  test('Filtrar 1 · pedido e filtros que o CRM confirma',()=>{
   const q=ffQuery('2','137','11',{...o,tag:'nenhuma',time:'etapa',days:60});assert.deepEqual(q,{pipeline_id:'2',owner_id:'137',tags_none:'1',stage_idle_days:'60'});
@@ -504,6 +504,18 @@ test('Saneamento 3 · percebe campo que mudou junto',()=>{
   assert.ok(k({},''));assert.ok(k({},'com'));assert.ok(!k({},'sem'));assert.ok(!k({},'nenhuma'));
   assert.ok(k({tags:[{id:2}]},'sem'));assert.ok(!k({tags:[{id:2}]},'nenhuma'));assert.ok(k({tags:[]},'nenhuma'));
   for(const x of [{owner_id:'24'},{status:'lost'},{id:'x'}])assert.ok(!k(x,''));assert.throws(()=>k({tags:undefined},'sem'));
+ });
+ test('Filtrar 5 · intervalo de dias digitado',()=>{
+  assert.deepEqual(ffDays('10','15',3650),{days:10,max:15});assert.deepEqual(ffDays('30','',3650),{days:30,max:null});assert.deepEqual(ffDays('','15',3650),{days:0,max:15});assert.deepEqual(ffDays('7','7',3650),{days:7,max:7});
+  for(const x of [['',''],['0',''],['15','10'],['-1','5'],['1.5',''],['9999',''],['x','']])assert.ok(ffDays(...x,3650).error,x.join());
+  const f={...o,time:'funil',days:10,max:15};assert.equal(ffQuery('1','137','11',f).created_days_ago,'10');assert.equal(ffQuery('1','137','11',ffPast(f)).created_days_ago,'16');
+  assert.equal(ffPast({...f,max:null}),null);assert.equal(ffPast({...f,time:''}),null);assert.ok(!('created_days_ago' in ffQuery('1','137','11',{...f,days:0})));
+ });
+ test('Filtrar 4 · atendente e tag escolhidos',()=>{
+  assert.deepEqual(ffQuery('1','137','11',{...o,owner:'136',tag:'t5'}),{pipeline_id:'1','tag_ids[0]':'5'});assert.equal(ffQuery('1','137','11',{...o,owner:'137'}).owner_id,'137');
+  const a={owner_id:null,stage_id:null,stage_idle_days:null,created_days_ago:null,tag_ids:[5],tags_none:false},q=ffQuery('1','137','11',{...o,owner:'25',tag:'t5'});assert.ok(ffApplied(q,a));assert.ok(!ffApplied(q,{...a,owner_id:137}));
+  const c={id:'5',owner_id:25,status:'open',tags:[{id:5},{id:7}]},k=(x,y)=>ffKeep({...c,...x},'137','11',{tag:'',...y});
+  assert.ok(k({},{owner:'25',tag:'t5'}));assert.ok(!k({},{owner:'25',tag:'t4'}));assert.ok(!k({},{owner:'136'}));assert.ok(!k({},{owner:'137'}));assert.ok(!k({},{}));assert.ok(k({},{owner:''}));assert.ok(!k({status:'lost'},{owner:'25'}));
  });
  test('Filtrar 3 · filtro da tela volta como lista de tags',()=>assert.deepEqual(ffSnapshot({owner_id:'137','tag_ids[0]':11,'tag_ids[1]':2,mine:0}),{tag_ids:['11','2'],owner_id:'137',mine:0}));
 }

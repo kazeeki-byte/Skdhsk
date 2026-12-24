@@ -12,7 +12,7 @@ function crm(n,extra={}){
  return {cards,gets:[],posts:0,...extra};
 }
 function pick(s,q){
- return s.cards.filter(c=>(!q.owner_id||c.owner_id===q.owner_id)&&(!+q.tags_none||!c.tags.length)&&(!q['tag_ids[0]']||c.tags.some(t=>t.id==q['tag_ids[0]']))&&
+ return s.cards.filter(c=>(!q.owner_id||q.owner_id==='137'&&c.owner_id===q.owner_id)&&(!+q.tags_none||!c.tags.length)&&(!q['tag_ids[0]']||c.tags.some(t=>t.id==q['tag_ids[0]']))&&
   (!q.created_days_ago||c.age>=+q.created_days_ago)&&(!q.stage_idle_days||c.idle>=+q.stage_idle_days)&&(!q.stage_id||c.stage==q.stage_id)&&(!q.search||c.id.includes(q.search)));
 }
 const page=(l,off,lim)=>({cards:l.slice(off,off+lim),has_more:off+lim<l.length,next_offset:off+lim<l.length?off+lim:null,loaded_count:Math.min(l.length,off+lim)});
@@ -47,8 +47,8 @@ async function open(browser,s){
  await p.addScriptTag({content:script});p.painel=p.locator('#sphubs-carteira-v02');
  const x=p.painel;await x.getByText('Abrir',{exact:true}).click();await x.getByRole('button',{name:/^Mais/}).first().click();await x.getByRole('button',{name:'Carteira',exact:true}).click();return p;
 }
-async function contar(p,{tag='',time='',days,stage=''}={}){
- const x=p.painel;await x.getByLabel('Tag',{exact:true}).selectOption(tag);await x.getByLabel('Tempo',{exact:true}).selectOption(time);if(days!=null)await x.getByRole('spinbutton',{name:'Dias ou mais'}).fill(String(days));
+async function contar(p,{dono,tag='',time='',days,ate,stage=''}={}){
+ const x=p.painel;if(dono!=null)await x.getByLabel('Atendente',{exact:true}).selectOption(dono);await x.getByLabel('Tag',{exact:true}).selectOption(tag);await x.getByLabel('Tempo',{exact:true}).selectOption(time);if(days!=null)await x.getByRole('spinbutton',{name:'De (dias)'}).fill(String(days));if(ate!=null)await x.getByRole('spinbutton',{name:/^Até \(dias\)/}).fill(String(ate));
  await x.getByLabel('Etapa',{exact:true}).selectOption(stage);await x.getByText('Ver quantos se encaixam',{exact:true}).click();
 }
 const marcados=p=>p.evaluate(()=>[...document.querySelectorAll('[data-sphubs-board-mark]')].filter(h=>h.querySelector('input').checked).map(h=>h.getAttribute('data-sphubs-board-mark')).sort());
@@ -76,6 +76,24 @@ const espera=(s,f)=>s.cards.filter(c=>c.owner_id==='137'&&f(c)).map(c=>c.id).sor
   const alvo=espera(s,c=>c.tags.some(t=>t.id===11)&&c.age>=60&&c.stage===9);await contar(p,{tag:'com',time:'funil',days:60,stage:'9'});await p.painel.getByText('Marcar '+alvo.length+' cards',{exact:true}).click();
   await p.painel.getByText(/cards marcados\. Escolha/).first().waitFor({timeout:40000});assert.deepEqual(await marcados(p),alvo);
  });
+ const equipe=()=>{const s=crm(70);for(let i=1;i<=80;i++)s.cards.push({id:String(5000+i),owner_id:i<=60?'136':'25',status:'open',stage:i%2?9:10,tags:i<=60?[]:[{id:5}],age:90,idle:i%4?70:5});return s;};
+ test('Atendente: marca só os cards da Juliana, em várias páginas, e leva para Perdidos',equipe(),async(p,s)=>{
+  const x=p.painel,alvo=s.cards.filter(c=>c.owner_id==='136'&&c.idle>=60).map(c=>c.id).sort();await contar(p,{dono:'136',time:'etapa',days:60});await x.getByText(new RegExp('^'+alvo.length+' cards se encaixam ·')).waitFor();await foto(p,'3-atendente');
+  await x.getByText('Marcar '+alvo.length+' cards',{exact:true}).click();await x.getByText(new RegExp('^'+alvo.length+' cards marcados\\. Escolha')).first().waitFor({timeout:40000});assert.deepEqual(await marcados(p),alvo);
+  assert.ok(s.gets.every(g=>g[1].owner_id!=='136'));await x.getByText('Enviar para perdidos',{exact:true}).click();await x.getByText(alvo.length+' marcados no Kanban',{exact:true}).last().waitFor();
+ });
+ test('Atendente: Todos conta por pessoa e não deixa marcar; tag de outro atendente',equipe(),async(p)=>{
+  const x=p.painel;await contar(p,{dono:''});await x.getByText(/^155 cards se encaixam.*Por atendente: Caio 70, Juliana 60, Amanda 20, Thiago 5\. Escolha/).waitFor();assert.equal(await x.getByText(/^Marcar \d+ card/).filter({visible:true}).count(),0);
+  await contar(p,{dono:'25',tag:'t5'});await x.getByText('Marcar 20 cards',{exact:true}).click();await x.getByText(/^20 cards marcados/).first().waitFor({timeout:40000});assert.equal((await marcados(p)).length,20);
+ });
+ const idades=()=>{const s=crm(60);s.cards.forEach((c,i)=>{c.age=i%40;c.idle=(i*7)%40;});return s;};
+ for(const [time,k] of [['funil','age'],['etapa','idle']])test('Intervalo de 10 a 15 dias: '+time,idades(),async(p,s)=>{
+  const alvo=espera(s,c=>c[k]>=10&&c[k]<=15);assert.ok(alvo.length>3);await contar(p,{time,days:10,ate:15});await p.painel.getByText('Marcar '+alvo.length+' cards',{exact:true}).click();await p.painel.getByText(/cards marcados\. Escolha/).first().waitFor({timeout:40000});assert.deepEqual(await marcados(p),alvo);
+ });
+ test('Intervalo: só Até, Até menor que De e mudar o Até derruba a contagem',idades(),async(p,s)=>{
+  const alvo=espera(s,c=>c.age<=5),x=p.painel;await contar(p,{time:'funil',days:'',ate:5});await x.getByText('Marcar '+alvo.length+' cards',{exact:true}).waitFor();await foto(p,'4-intervalo');
+  await x.getByRole('spinbutton',{name:/^Até/}).fill('6');await x.getByText(/^Marcar \d+ cards$/).waitFor({state:'hidden'});await contar(p,{time:'funil',days:20,ate:10});await x.getByText(/Até precisa ser igual ou maior/).first().waitFor();
+ });
  test('Leva a seleção para Perdidos',crm(12),async(p,s)=>{
   await contar(p);await p.painel.getByText('Marcar 12 cards',{exact:true}).click();await p.painel.getByText(/12 cards marcados\. Escolha/).first().waitFor({timeout:40000});
   await p.painel.getByText('Enviar para perdidos',{exact:true}).click();await p.painel.getByText('12 marcados no Kanban',{exact:true}).last().waitFor();
@@ -88,7 +106,7 @@ const espera=(s,f)=>s.cards.filter(c=>c.owner_id==='137'&&f(c)).map(c=>c.id).sor
  test('Total diferente da lista: não marca',crm(20,{erraTotal:1}),async(p)=>{await contar(p);await p.painel.getByText(/carteira mudou durante a contagem/).first().waitFor();});
  test('Dias inválidos e nenhum card',crm(20),async(p,s)=>{
   const g=s.gets.length;await contar(p,{time:'funil',days:0});await p.painel.getByText(/Informe os dias/).first().waitFor();assert.equal(s.gets.length,g);
-  await contar(p,{time:'funil',days:900});await p.painel.getByText('Nenhum card seu se encaixa.',{exact:true}).waitFor();
+  await contar(p,{time:'funil',days:900});await p.painel.getByText('Nenhum card se encaixa.',{exact:true}).waitFor();
  });
  test('Kanban falha ao aplicar o filtro: nada marcado e dá para voltar',crm(20),async(p,s)=>{
   await contar(p);s.falha=(k,f)=>k==='data'&&!f.limit;await p.painel.getByText('Marcar 20 cards',{exact:true}).click();await p.painel.getByText(/não carregou com o filtro/).first().waitFor();assert.deepEqual(await marcados(p),[]);
