@@ -1,3 +1,7 @@
+# SPHubs 0.11.1.1 · Botões sem espera no card aberto em outra aba
+
+O Caio viu, em 24/12/2026, o card de outra pessoa abrir em outra aba só com o Assumir; as ações vinham segundos depois, com o fim da leitura da carteira e do Kanban. Agora o card de outra pessoa usa os dados que ele mesmo traz, e o card próprio lê só o seu histórico, na frente da leitura geral. `interface.cjs` tem o cenário com o Kanban lento.
+
 # SPHubs 0.11.1.0 · Data e hora antes de gravar, um cliente grava na hora
 
 Pedidos do Caio em 24/12/2026.

@@ -39,25 +39,50 @@ const ifRead={busy:'',error:''};
 // Lista do funil com os cards de todos. O CRM devolve a carteira inteira quando o pedido vai sem responsável.
 async function ifReadBoard(p){
  if(ifRead.busy)return;
- ifRead.busy=p;ifRead.error='';ifDraw();
+ ifRead.busy=p;ifRead.error='';ifDraw();const since=Date.now();
  try{
   const got=await boardStages(p,{pipeline_id:p},a=>{if(a?.owner_id)throw Error('O CRM filtrou a lista por responsável.');},()=>jnWaitWriter()),cards=new Map();
   for(const s of got)for(const c of s.cards){
    const k=id(c.id);if(!k||c.status!=='open')continue;const ownerId=+c.owner_id?String(c.owner_id):'';
    cards.set(k,{id:k,p,nome:norm(c.title),sub:norm(c.lead_display_name||c.company_display_name),stage:s.name,stageId:id(s.id),ownerId,valor:norm(c.amount_display),due:blockSlot(c.next_due_at),tags:ifTagIds(c.tags)});ifNames.set(k,norm(c.title));
   }
-  ifBoards[p]={at:Date.now(),stages:got.map(s=>({id:id(s.id),name:s.name})),cards};
+  ifBoards[p]={at:Date.now(),stages:got.map(s=>({id:id(s.id),name:s.name})),cards};ifRetouch(since);
  }catch(e){ifRead.error=e.message;fault('interface','leitura','quadro','operacional',e,{recoverable:true});}
  finally{ifRead.busy='';ifDraw();}
 }
-function ifPatch(k,patch){for(const c of [jnInfo.get(k),ifBoards['1']?.cards.get(k),ifBoards['2']?.cards.get(k)])if(c)Object.assign(c,patch);}
-function ifDropCard(k){jnInfo.delete(k);delete jnCards()[k];for(const b of Object.values(ifBoards))b?.cards.delete(k);}
+// 0.11.1.1: o card aberto já traz responsável, etapa, tags e compromisso. Numa aba nova, as ações do card de outra pessoa saem daqui,
+// sem esperar a carteira e o Kanban inteiros. Quando a leitura geral chega, ela vale mais que isto.
+let ifLoose=null; // {boot,c}
+function ifCardBoot(k,p){const b=window.crm360CenterState?.bootstrap,o=b?.opportunity;return o&&id(o.id??o.opportunity_id)===k&&id(o.pipeline_id)===p&&id(b.current_staff_id)===ME_ID&&(!o.status||o.status==='open')?b:null;}
+function ifCardInfo(k,p,b){const o=b.opportunity;return {id:k,p,nome:norm(o.title)||ifNames.get(k)||'Card #'+k,sub:'',stage:(DS_STAGES[p]||[]).find(x=>x[0]===id(o.stage_id))?.[1]||'',stageId:id(o.stage_id),ownerId:id(o.owner_id),valor:'',due:'',tags:ifTagIds(b.tags)};}
+function ifLooseSet(k,p){
+ const b=ifCardBoot(k,p);if(!b||ifLoose?.boot===b)return;
+ const x=plFromLoad(b),known='next_due_at' in x;ifLoose={boot:b,c:{...ifCardInfo(k,p,b),due:known?blockSlot(x.next_due_at):'',noDue:!known}};
+}
+function ifLooseGet(k){
+ const c=ifLoose?.c;if(c?.id!==k||c.ownerId===ME_ID)return null;
+ const job=jnQueue().find(j=>j.id===k),wait=!!jnPending?.items.some(x=>x.id===k),day=c.due.slice(0,10);
+ return {...c,r:null,mine:false,job,wait,day,late:!!day&&day<followDate(0),s:null,P:null,kind:'fora'};
+}
+// Gravação feita no meio de uma leitura geral: a lista que chega depois ainda traz o card como era. O que foi gravado aqui vale mais.
+const ifTouched=new Map(); // card → {at,lost} ou {at,card}
+function ifRetouch(since){
+ for(const [k,t] of ifTouched){
+  if(t.at<since)continue;if(t.lost){ifDropCard(k);continue;}
+  const {ownerId,tags,stage,stageId}=t.card;ifPatch(k,{ownerId,tags,stage,stageId});
+  if(ownerId!==ME_ID)jnInfo.delete(k);else if(!jnInfo.has(k))jnInfo.set(k,{...t.card,owner:ME_NAME});
+ }
+}
+function ifPatch(k,patch){for(const c of [ifLoose?.c.id===k?ifLoose.c:null,jnInfo.get(k),ifBoards['1']?.cards.get(k),ifBoards['2']?.cards.get(k)])if(c)Object.assign(c,patch);}
+function ifDropCard(k){if(ifLoose?.c.id===k)ifLoose.c={...ifLoose.c,id:''};jnInfo.delete(k);delete jnCards()[k];for(const b of Object.values(ifBoards))b?.cards.delete(k);}
 // Card que a leitura geral ainda não trouxe (página recém-aberta no card): lê só ele.
 async function ifEnsure(k,p){
  if(jnInfo.has(k)&&jnCards()[k])return;
- const b=await plLoad(k,p),o=b.opportunity;if(id(o.owner_id)!==ME_ID)return;
- jnInfo.set(k,{id:k,p,nome:norm(o.title)||ifNames.get(k)||'Card #'+k,sub:'',stage:(DS_STAGES[p]||[]).find(x=>x[0]===id(o.stage_id))?.[1]||'',stageId:id(o.stage_id),owner:ME_NAME,ownerId:ME_ID,valor:'',due:'',tags:ifTagIds(b.tags)});
- jnStore(p,k,await jnTimeline(k,'due'));ifDraw();
+ const b=ifCardBoot(k,p)||await plLoad(k,p);if(id(b.opportunity.owner_id)!==ME_ID)return;
+ const t=await jnTimeline(k,'due');
+ // A leitura geral pode ter chegado enquanto isso: o que ela trouxe fica.
+ if(!jnInfo.has(k))jnInfo.set(k,{...ifCardInfo(k,p,b),owner:ME_NAME});
+ jnStore(p,k,t);ifDraw();
 }
 // O card aberto na tela mostra o que o CRM tinha antes: relê a Central depois de uma gravação por trás, se não houver nada digitado.
 function ifCardStale(k){
@@ -142,10 +167,10 @@ async function ifChange(job,step){
 }
 function ifFinish(job,got){
  const k=job.id,p=job.p;
- if(job.how==='perder'){plAfter(p,{id:k,before:got.before,sent:{name:job.reason.name,other:job.reason.other,note:''}},got.card,got.json);jnJobDrop(job.jid);ifDropCard(k);ifOwnMarks.delete(k);jnSaveCards();return;}
- const v=got.view,was=jnInfo.get(k)||ifBoards[p]?.cards.get(k);
+ if(job.how==='perder'){plAfter(p,{id:k,before:got.before,sent:{name:job.reason.name,other:job.reason.other,note:''}},got.card,got.json);jnJobDrop(job.jid);ifDropCard(k);ifTouched.set(k,{at:Date.now(),lost:true});ifOwnMarks.delete(k);jnSaveCards();return;}
+ const v=got.view,was=jnInfo.get(k)||ifBoards[p]?.cards.get(k)||(ifLoose?.c.id===k?{...ifLoose.c}:null);
  ifOwnerNow={k,owner:v.owner,boot:window.crm360CenterState?.bootstrap};
- ifPatch(k,{ownerId:v.owner,tags:v.tags,stage:v.stageName,stageId:v.stage});rbBoardCard(k,got.json);jnJobDrop(job.jid);
+ const now={ownerId:v.owner,tags:v.tags,stage:v.stageName,stageId:v.stage};if(was)ifTouched.set(k,{at:Date.now(),card:{...was,...now}});ifPatch(k,now);rbBoardCard(k,got.json);jnJobDrop(job.jid);
  if(v.owner!==ME_ID){jnInfo.delete(k);delete jnCards()[k];jnSaveCards();}
  else if(!jnInfo.has(k)&&was){jnInfo.set(k,{...was,owner:ME_NAME,ownerId:ME_ID});jnTimeline(k).then(r=>{jnStore(p,k,r);jnSaveCards();ifDraw();}).catch(e=>fault('interface','assumir','historico','operacional',e,{recoverable:true}));}
 }

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         SPHubs - Gerenciador de Carteira
 // @namespace    caio-sp-segmed
-// @version      0.11.1.0
+// @version      0.11.1.1
 // @description  Atendimento por card com cadência de retomadas, retomada de marcados, preservação do retorno, rascunhos e conferência financeira
 // @match        https://app.crmsphubs.com.br/admin/*
 // @run-at       document-idle
@@ -12,6 +12,7 @@
 // ==/UserScript==
 (() => {
 'use strict';
+// 0.11.1.1: numa aba nova, os botões do card aberto não esperam mais a leitura da carteira e do Kanban: usam o que o próprio card já traz.
 // 0.11.1.0: fora da cadência, registrar um atendimento abre antes a data e a hora do próximo contato, já sugeridas e editáveis (padrão em Ajustes). Um cliente só grava na hora; os 6 s de Desfazer ficam só para o lote. A gravação ficou mais curta: o quadro escondido abre só o card e a resposta do CRM dispensa uma releitura.
 // 0.11.0.2: os botões do Gerenciador aparecem também no card aberto em outra aba, que o Kanban dela não carregou.
 // 0.11.0.1: junta a 0.10.15.0: a interface nova também usa o nome, os cards e a tag de quem está logado.
@@ -186,7 +187,7 @@ const storageKey=e=>ownKey(ME_ID,e.key);
 // Se alguém trocou de login em outra aba, esta página ainda é do usuário anterior: não grava.
 function assertSameUser(b){if(b?.current_staff_id!=null&&String(b.current_staff_id)!==ME_ID)throw Error('O login do CRM mudou. Recarregue a página.');}
 // 0.9.1.0: configuração central. Versão num lugar só (a identidade do usuário fica em 09-usuario.js); as conferências de identidade continuam onde estavam.
-const VERSION='0.11.1.0';
+const VERSION='0.11.1.1';
 // 0.9.1.0: registro central de falhas. Guarda só o que ajuda a diagnosticar: quando, versão, módulo, operação, etapa,
 // categoria (critica | operacional | visual), um código técnico, se a operação pode ser recuperada e quantas vezes repetiu.
 // Não guarda nomes, telefones, valores, respostas do CRM nem tokens: o texto do erro perde números, aspas e trechos longos.
@@ -8767,12 +8768,12 @@ async function jnReadAll(force=false){
  Object.assign(jnRead,{running:true,stop:false,error:'',done:0,total:0,text:'Lendo a lista de cards…'});jnDraw();
  try{
   if(force||!jnRead.complete||Date.now()-jnRead.at>6e5){
-   let got;
+   let got;const since=Date.now();
    try{got=await jnBoard();}
    catch(e){if(e.halt||traffic.paused('batch'))throw e;fault('janela','leitura','kanban','operacional',e,{recoverable:true});got=await jnOldList();}
    const {seen,quiet}=got;jnRead.quiet=quiet;
    jnInfo.clear();for(const [k,x] of seen)jnInfo.set(k,x);
-   jnRead.complete=true;jnRead.at=Date.now();
+   ifRetouch(since);jnRead.complete=true;jnRead.at=Date.now();
    for(const k of Object.keys(jnCards()))if(!jnInfo.has(k))delete jnCards()[k];
    for(const k of quiet)if(jnInfo.has(k)&&!jnActive(k)&&!jnBusyCard(k)){const x=jnInfo.get(k),c=jnLite(jnCards()[k],x.p,x.due,Date.now());if(c)jnCards()[k]=c;}
    jnDraw();
@@ -9361,25 +9362,50 @@ const ifRead={busy:'',error:''};
 // Lista do funil com os cards de todos. O CRM devolve a carteira inteira quando o pedido vai sem responsável.
 async function ifReadBoard(p){
  if(ifRead.busy)return;
- ifRead.busy=p;ifRead.error='';ifDraw();
+ ifRead.busy=p;ifRead.error='';ifDraw();const since=Date.now();
  try{
   const got=await boardStages(p,{pipeline_id:p},a=>{if(a?.owner_id)throw Error('O CRM filtrou a lista por responsável.');},()=>jnWaitWriter()),cards=new Map();
   for(const s of got)for(const c of s.cards){
    const k=id(c.id);if(!k||c.status!=='open')continue;const ownerId=+c.owner_id?String(c.owner_id):'';
    cards.set(k,{id:k,p,nome:norm(c.title),sub:norm(c.lead_display_name||c.company_display_name),stage:s.name,stageId:id(s.id),ownerId,valor:norm(c.amount_display),due:blockSlot(c.next_due_at),tags:ifTagIds(c.tags)});ifNames.set(k,norm(c.title));
   }
-  ifBoards[p]={at:Date.now(),stages:got.map(s=>({id:id(s.id),name:s.name})),cards};
+  ifBoards[p]={at:Date.now(),stages:got.map(s=>({id:id(s.id),name:s.name})),cards};ifRetouch(since);
  }catch(e){ifRead.error=e.message;fault('interface','leitura','quadro','operacional',e,{recoverable:true});}
  finally{ifRead.busy='';ifDraw();}
 }
-function ifPatch(k,patch){for(const c of [jnInfo.get(k),ifBoards['1']?.cards.get(k),ifBoards['2']?.cards.get(k)])if(c)Object.assign(c,patch);}
-function ifDropCard(k){jnInfo.delete(k);delete jnCards()[k];for(const b of Object.values(ifBoards))b?.cards.delete(k);}
+// 0.11.1.1: o card aberto já traz responsável, etapa, tags e compromisso. Numa aba nova, as ações do card de outra pessoa saem daqui,
+// sem esperar a carteira e o Kanban inteiros. Quando a leitura geral chega, ela vale mais que isto.
+let ifLoose=null; // {boot,c}
+function ifCardBoot(k,p){const b=window.crm360CenterState?.bootstrap,o=b?.opportunity;return o&&id(o.id??o.opportunity_id)===k&&id(o.pipeline_id)===p&&id(b.current_staff_id)===ME_ID&&(!o.status||o.status==='open')?b:null;}
+function ifCardInfo(k,p,b){const o=b.opportunity;return {id:k,p,nome:norm(o.title)||ifNames.get(k)||'Card #'+k,sub:'',stage:(DS_STAGES[p]||[]).find(x=>x[0]===id(o.stage_id))?.[1]||'',stageId:id(o.stage_id),ownerId:id(o.owner_id),valor:'',due:'',tags:ifTagIds(b.tags)};}
+function ifLooseSet(k,p){
+ const b=ifCardBoot(k,p);if(!b||ifLoose?.boot===b)return;
+ const x=plFromLoad(b),known='next_due_at' in x;ifLoose={boot:b,c:{...ifCardInfo(k,p,b),due:known?blockSlot(x.next_due_at):'',noDue:!known}};
+}
+function ifLooseGet(k){
+ const c=ifLoose?.c;if(c?.id!==k||c.ownerId===ME_ID)return null;
+ const job=jnQueue().find(j=>j.id===k),wait=!!jnPending?.items.some(x=>x.id===k),day=c.due.slice(0,10);
+ return {...c,r:null,mine:false,job,wait,day,late:!!day&&day<followDate(0),s:null,P:null,kind:'fora'};
+}
+// Gravação feita no meio de uma leitura geral: a lista que chega depois ainda traz o card como era. O que foi gravado aqui vale mais.
+const ifTouched=new Map(); // card → {at,lost} ou {at,card}
+function ifRetouch(since){
+ for(const [k,t] of ifTouched){
+  if(t.at<since)continue;if(t.lost){ifDropCard(k);continue;}
+  const {ownerId,tags,stage,stageId}=t.card;ifPatch(k,{ownerId,tags,stage,stageId});
+  if(ownerId!==ME_ID)jnInfo.delete(k);else if(!jnInfo.has(k))jnInfo.set(k,{...t.card,owner:ME_NAME});
+ }
+}
+function ifPatch(k,patch){for(const c of [ifLoose?.c.id===k?ifLoose.c:null,jnInfo.get(k),ifBoards['1']?.cards.get(k),ifBoards['2']?.cards.get(k)])if(c)Object.assign(c,patch);}
+function ifDropCard(k){if(ifLoose?.c.id===k)ifLoose.c={...ifLoose.c,id:''};jnInfo.delete(k);delete jnCards()[k];for(const b of Object.values(ifBoards))b?.cards.delete(k);}
 // Card que a leitura geral ainda não trouxe (página recém-aberta no card): lê só ele.
 async function ifEnsure(k,p){
  if(jnInfo.has(k)&&jnCards()[k])return;
- const b=await plLoad(k,p),o=b.opportunity;if(id(o.owner_id)!==ME_ID)return;
- jnInfo.set(k,{id:k,p,nome:norm(o.title)||ifNames.get(k)||'Card #'+k,sub:'',stage:(DS_STAGES[p]||[]).find(x=>x[0]===id(o.stage_id))?.[1]||'',stageId:id(o.stage_id),owner:ME_NAME,ownerId:ME_ID,valor:'',due:'',tags:ifTagIds(b.tags)});
- jnStore(p,k,await jnTimeline(k,'due'));ifDraw();
+ const b=ifCardBoot(k,p)||await plLoad(k,p);if(id(b.opportunity.owner_id)!==ME_ID)return;
+ const t=await jnTimeline(k,'due');
+ // A leitura geral pode ter chegado enquanto isso: o que ela trouxe fica.
+ if(!jnInfo.has(k))jnInfo.set(k,{...ifCardInfo(k,p,b),owner:ME_NAME});
+ jnStore(p,k,t);ifDraw();
 }
 // O card aberto na tela mostra o que o CRM tinha antes: relê a Central depois de uma gravação por trás, se não houver nada digitado.
 function ifCardStale(k){
@@ -9464,10 +9490,10 @@ async function ifChange(job,step){
 }
 function ifFinish(job,got){
  const k=job.id,p=job.p;
- if(job.how==='perder'){plAfter(p,{id:k,before:got.before,sent:{name:job.reason.name,other:job.reason.other,note:''}},got.card,got.json);jnJobDrop(job.jid);ifDropCard(k);ifOwnMarks.delete(k);jnSaveCards();return;}
- const v=got.view,was=jnInfo.get(k)||ifBoards[p]?.cards.get(k);
+ if(job.how==='perder'){plAfter(p,{id:k,before:got.before,sent:{name:job.reason.name,other:job.reason.other,note:''}},got.card,got.json);jnJobDrop(job.jid);ifDropCard(k);ifTouched.set(k,{at:Date.now(),lost:true});ifOwnMarks.delete(k);jnSaveCards();return;}
+ const v=got.view,was=jnInfo.get(k)||ifBoards[p]?.cards.get(k)||(ifLoose?.c.id===k?{...ifLoose.c}:null);
  ifOwnerNow={k,owner:v.owner,boot:window.crm360CenterState?.bootstrap};
- ifPatch(k,{ownerId:v.owner,tags:v.tags,stage:v.stageName,stageId:v.stage});rbBoardCard(k,got.json);jnJobDrop(job.jid);
+ const now={ownerId:v.owner,tags:v.tags,stage:v.stageName,stageId:v.stage};if(was)ifTouched.set(k,{at:Date.now(),card:{...was,...now}});ifPatch(k,now);rbBoardCard(k,got.json);jnJobDrop(job.jid);
  if(v.owner!==ME_ID){jnInfo.delete(k);delete jnCards()[k];jnSaveCards();}
  else if(!jnInfo.has(k)&&was){jnInfo.set(k,{...was,owner:ME_NAME,ownerId:ME_ID});jnTimeline(k).then(r=>{jnStore(p,k,r);jnSaveCards();ifDraw();}).catch(e=>fault('interface','assumir','historico','operacional',e,{recoverable:true}));}
 }
@@ -9509,7 +9535,7 @@ function ifSnap(p=ifV.p){
  return out;
 }
 function ifFind(k,snap){
- const c=(snap||ifSnap()).get(k);if(c)return c;
+ const c=(snap||ifSnap()).get(k)||ifLooseGet(k);if(c)return c;
  const a=liveMarkMap().get(k);return {id:k,p:ifV.p,nome:ifNames.get(k)||norm(a?.querySelector('a.crm360-card-title')?.textContent)||'Card #'+k,stage:'',ownerId:'',tags:null,day:'',kind:'fora',unread:true};
 }
 const ifTagText=c=>c.tags===null||c.tags===undefined?'':c.tags.length?'tag '+c.tags.map(t=>sanTagCatalog[t]||'nº '+t).join(', '):'sem tag';
@@ -10028,14 +10054,14 @@ function ifCardDraw(){
   el('style',IF_BASE+`.k{font:15px/1.4 Figtree,system-ui,"Segoe UI",Arial,sans-serif;color:#14211f;background:#eef5f3;border-bottom:1px solid #cfe0dc;padding:12px 16px}.top{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center}.top strong{font-size:17px}.push{margin-left:auto;display:flex;gap:8px}.sec{min-height:36px;background:#fff;border:1px solid #b9d3cd}.dots{max-width:460px;margin:8px 0 2px}.al{display:flex;align-items:center;gap:12px;background:#fdf0d3;border-radius:12px;padding:7px 8px 7px 14px;margin-bottom:10px}.al span{flex:1}.lines{display:grid;gap:8px;margin-top:10px}.grp{margin:0;display:flex;gap:10px;align-items:baseline}.gn{flex:0 0 118px;margin:0}.grp .wrap{gap:6px}`,sh);
   for(const t of ['pointerdown','mousedown','click','dblclick','keydown','keyup'])host.addEventListener(t,e=>e.stopPropagation());
   ifCard={id:ctx.r.id,p:ctx.p,host,sh,sig:'',box:el('div',undefined,sh,'k')};ifNames.set(ctx.r.id,ctx.r.name);
-  if(!jnRead.running)ifEnsure(ctx.r.id,ctx.p).catch(e=>{if(ifCard?.id===ctx.r.id){ifCard.error=e.message;ifCardDraw();}});
+  ifEnsure(ctx.r.id,ctx.p).catch(e=>{if(ifCard?.id===ctx.r.id){ifCard.error=e.message;ifCardDraw();}});
  }
- const c=ifFind(ctx.r.id,ifSnap(ctx.p)),bt=window.crm360CenterState?.bootstrap,owner=ifOwnerNow?.k===ctx.r.id&&ifOwnerNow.boot===bt?ifOwnerNow.owner:id(bt?.opportunity?.owner_id),who=owner||c.ownerId,sig=JSON.stringify([c.s,c.kind,c.day,c.tags,who,ifBusyText(c),c.unread,ifCard.error,jnRead.running]);
+ ifLooseSet(ctx.r.id,ctx.p);const c=ifFind(ctx.r.id,ifSnap(ctx.p)),bt=window.crm360CenterState?.bootstrap,owner=ifOwnerNow?.k===ctx.r.id&&ifOwnerNow.boot===bt?ifOwnerNow.owner:id(bt?.opportunity?.owner_id),who=owner||c.ownerId,sig=JSON.stringify([c.s,c.kind,c.day,c.tags,who,ifBusyText(c),c.unread,ifCard.error,jnRead.running]);
  if(ifCard.sig===sig)return;ifCard.sig=sig;const b=ifCard.box;b.replaceChildren();c.p=ctx.p;
  const alert=(t,l,opt)=>{const a=el('div',undefined,b,'al');el('span',t,a);ifB(a,l,()=>ifSend([{...c,nome:ctx.r.name,ownerId:who}],()=>({how:'dados',opt}),l==='Assumir'?'agora é seu'+(ifMyTag()?', com a sua tag':''):'tag '+sanTagCatalog[ifMyTag()]));};
  if(who&&who!==ME_ID&&!c.job&&!c.wait)alert('Este card é de '+ifWho(who)+'.','Assumir',{owner:ME_ID,tag:ifMyTag()?'sync':''});
  else if(c.mine&&ifMyTag()&&c.tags&&!c.tags.includes(ifMyTag())&&!c.job&&!c.wait)alert('Este card está sem a sua tag.','Pôr a tag',{owner:'',tag:'sync'});
- const t=el('div',undefined,b,'top');el('strong',ifBusyText(c)||(c.unread?ifCard.error?'Não consegui ler este card':who&&who!==ME_ID?'Card de outra pessoa':'Lendo a cadência deste card…':ifStep(c)),t);const day=c.s&&!['conv','fora'].includes(c.kind)?c.s.next:c.day;if(!c.unread&&c.kind!=='conv')el('span',ifWhen(day),t,day&&day<followDate(0)?'late':'');
+ const t=el('div',undefined,b,'top');el('strong',ifBusyText(c)||(c.unread?ifCard.error?'Não consegui ler este card':who&&who!==ME_ID?'Card de outra pessoa':'Lendo a cadência deste card…':ifStep(c)),t);const day=c.s&&!['conv','fora'].includes(c.kind)?c.s.next:c.day;if(!c.unread&&!c.noDue&&c.kind!=='conv')el('span',ifWhen(day),t,day&&day<followDate(0)?'late':'');
  const r=el('div',undefined,t,'push');ifB(r,'Conferir ganho',async()=>{const ctx=quickContext();ifOpen({k:'ganho',ids:[ctx.r.id]});const s=ifV.sheet;try{s.pv=await wonPreview(ctx);}catch(e){s.pv={ok:false,text:e.message};}if(ifV.sheet===s)ifSheet();});
  ifB(r,'Preparar venda',()=>{const ctx=quickContext(),h=ctx&&one(quickSelector,ctx.d)?.querySelector('.sphubs-result');if(!h)throw Error('O card ainda está carregando. Tente de novo.');const before=msg.textContent;openSale(ctx,h);if(msg.textContent!==before)ifSay(msg.textContent);});
  if(c.s&&c.P&&['hoje','prox','fim'].includes(c.kind))ifBarDots(b,c);

@@ -36,7 +36,7 @@ function ifSnap(p=ifV.p){
  return out;
 }
 function ifFind(k,snap){
- const c=(snap||ifSnap()).get(k);if(c)return c;
+ const c=(snap||ifSnap()).get(k)||ifLooseGet(k);if(c)return c;
  const a=liveMarkMap().get(k);return {id:k,p:ifV.p,nome:ifNames.get(k)||norm(a?.querySelector('a.crm360-card-title')?.textContent)||'Card #'+k,stage:'',ownerId:'',tags:null,day:'',kind:'fora',unread:true};
 }
 const ifTagText=c=>c.tags===null||c.tags===undefined?'':c.tags.length?'tag '+c.tags.map(t=>sanTagCatalog[t]||'nº '+t).join(', '):'sem tag';

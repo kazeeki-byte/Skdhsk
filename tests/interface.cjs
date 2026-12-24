@@ -60,6 +60,7 @@ async function open(browser,s,{p:funil='1',w=1366,h=860,eu=137}={}){
   if(u.pathname==='/jq.js')return r.fulfill({contentType:'text/javascript',body:jq});
   if(u.pathname.endsWith('/kanban')){const f=!!g('opportunity_id');return r.fulfill({contentType:'text/html',body:'<!doctype html><html><head><meta charset="utf-8"><script src="/jq.js"></script></head><body><script>('+(f?quadro:tela)+')('+(f?'':JSON.stringify([...s.cards.values()].filter(c=>c.p===g('pipeline_id')&&c.status==='open'&&!c.oculto).map(c=>({id:c.id,nome:c.nome}))))+')</script></body></html>'});}
   if(/\/kanban\/(data|stage_cards)$/.test(u.pathname)){
+   s.kan=(s.kan||0)+1;s.kanEm=Date.now();if(s.lento)await new Promise(z=>setTimeout(z,s.lento));
    const quiet=g('no_interaction_days'),old=g('created_days_ago'),l=[...s.cards.values()].filter(c=>c.status==='open'&&c.p===g('pipeline_id')&&(!g('owner_id')||String(c.owner)===g('owner_id'))&&(!quiet||!c.inter.some(i=>i.created_at>day(-quiet)))&&(!old||(c.dias||0)>=+old));
    const J=c=>({id:c.id,title:c.nome,owner_id:String(c.owner),status:'open',lead_display_name:'Contato',amount_display:'R$ 450,00',tags:c.tags.map(id=>({id})),next_due_at:c.owner===137?pend(c)[0]?.due_at||null:pend(c)[0]?.due_at||null}),cut=2;
    const st=Object.entries(STAGES[g('pipeline_id')]).map(([id,name])=>{const x=l.filter(c=>String(c.stage)===id);return {stage:{id,name},count:x.length,cards:x.slice(0,cut).map(J),has_more:x.length>cut,next_offset:cut};});
@@ -86,7 +87,7 @@ async function open(browser,s,{p:funil='1',w=1366,h=860,eu=137}={}){
  p.j=p.locator('#sphubs-interface-v1');p.b=(n,o={})=>p.j.getByRole('button',{name:n,...o});p.t=x=>p.j.getByText(x).first().waitFor({timeout:60000});p.aba=n=>p.j.locator('nav').getByRole('button',{name:n}).click();
  p.linha=n=>p.j.locator('main .row,main .cad',{hasText:n});p.ficha=p.j.locator('.sheet');p.lido=()=>p.j.getByText(/^Lido às/).waitFor({timeout:30000});
  p.gravou=async n=>{for(let i=0;i<900;i++){if(s.posts.length>=n&&await p.evaluate(()=>!(JSON.parse(localStorage.getItem('sphubs-janela-fila-v1')||'{}').jobs||[]).length))return;await p.waitForTimeout(100);}throw Error('não gravou '+n+': '+JSON.stringify(s.posts)+await p.evaluate(()=>localStorage.getItem('sphubs-janela-fila-v1')));};
- await p.lido();return p;
+ if(!s.lento)await p.lido();return p;
 }
 const cad=(p,k,f='1')=>p.evaluate(([k,f])=>JSON.parse(localStorage.getItem('sphubs-cadencia-v085')||'{}')[f]?.[k],[k,f]);
 const dentro=async p=>{const a=await p.j.locator('.tool').boundingBox(),v=p.viewportSize();assert.ok(a.x>=0&&a.y>=0&&a.x+a.width<=v.width&&a.y+a.height<=v.height,'fora da tela: '+JSON.stringify(a));return a;};
@@ -161,6 +162,18 @@ const dentro=async p=>{const a=await p.j.locator('.tool').boundingBox(),v=p.view
   await p.locator('a[data-crm360-open-opportunity="205"]').click();await p.evaluate(()=>{const c=document.querySelector('.crm360-card');c.style.display='none';});await p.waitForTimeout(1200);const k=p.locator('[data-sphubs-card]');
   await k.getByRole('button',{name:'Preparar venda'}).click();await p.locator('dialog.sphubs-sale').waitFor();await p.keyboard.press('Escape');await k.getByRole('button',{name:'Conferir ganho'}).click();await p.ficha.getByText('Conferir ganho').first().waitFor();await p.ficha.getByRole('button',{name:'Voltar'}).first().click();
   await k.getByRole('button',{name:'Assumir'}).click();await p.gravou(2);assert.equal(s.cards.get('205').owner,137);await k.getByRole('button',{name:'Pôr na cadência'}).click();await p.ficha.getByText('Nenhum contato no histórico').waitFor();await p.ficha.getByRole('button',{name:'Pôr 1 cliente na cadência'}).click();await p.gravou(3);assert.match((await cad(p,'205')).c,/novo|proposta/);await k.locator('.dots').waitFor();await print(p,'12-card-pelo-link');
+ });
+ await test('Aba nova com o CRM lento: as ações do card aparecem antes da leitura geral',{s:Object.assign(crm(base()),{lento:2500})},async(p,s)=>{
+  const k=p.locator('[data-sphubs-card]'),abre=async n=>{await p.evaluate(n=>document.querySelector('a[data-crm360-open-opportunity="'+n+'"]').click(),n);await p.locator('[data-sphubs-card="'+n+'"]').waitFor();},antes=[],cedo=()=>antes.push(s.kan||0);
+  await abre(205);for(const n of ['Mensagem pronta','Tag e responsável','Perdido'])await k.getByRole('button',{name:n}).waitFor({timeout:1500});await k.getByText('Este card é de Thiago').waitFor();await k.getByText('Atrasado 9 dias').waitFor();cedo();
+  await k.getByRole('button',{name:'Tag e responsável'}).click();await p.ficha.getByRole('button',{name:'Igual ao responsável'}).waitFor();await p.ficha.getByRole('button',{name:'Voltar'}).first().click();cedo();
+  await abre(201);await k.getByRole('button',{name:'Não respondeu'}).waitFor({timeout:6000});cedo();await abre(205);
+  await k.getByRole('button',{name:'Assumir'}).click();await p.gravou(2);assert.equal(s.cards.get('205').owner,137);await k.getByRole('button',{name:'Pôr na cadência'}).waitFor();
+  while(Date.now()-s.kanEm<5000)await p.waitForTimeout(200);assert.ok(antes.every(n=>n<s.kan),'a leitura geral já tinha acabado: '+antes+' de '+s.kan);await k.getByRole('button',{name:'Pôr na cadência'}).waitFor();assert.equal(s.posts.length,2);
+ });
+ await test('Aba nova: perder o card de outra pessoa antes da leitura geral',{s:Object.assign(crm(base()),{lento:2500})},async(p,s)=>{
+  await p.evaluate(()=>document.querySelector('a[data-crm360-open-opportunity="205"]').click());const k=p.locator('[data-sphubs-card]');await k.getByRole('button',{name:'Perdido'}).click();await p.ficha.getByRole('button',{name:'Preço'}).click();await p.ficha.getByRole('button',{name:/^Marcar 1/}).click();
+  await p.gravou(1);assert.equal(s.cards.get('205').status,'lost');assert.equal(s.posts.length,1);
  });
  await test('Fora da cadência: data e hora antes de gravar, padrão em Ajustes, Voltar não grava',{},async(p,s)=>{
   await p.b('Ajustes').click();await p.b(/^Data e hora do retorno/).click();for(let i=0;i<2;i++)await p.ficha.getByRole('button',{name:'Menos um dia'}).click();await p.ficha.getByLabel('Hora').fill('14:30');await p.ficha.getByRole('button',{name:'Salvar'}).click();await p.t(/daqui a 3 dias, às 14:30/);
