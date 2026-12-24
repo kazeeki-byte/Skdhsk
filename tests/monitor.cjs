@@ -29,7 +29,7 @@ async function main(){
    if(u.pathname==='/admin/invoices/table')return table(D.inv.map(([k,c,v,d,due,st])=>['Não Conciliado','<a href="/admin/invoices/list_invoices/'+k+'">FAT-'+k+'</a>',money(v),'R$0,00','2026',br(day(d)),link(c),'','',br(day(due)),'<span>'+st+'</span>']));
    const ct=/contracts\/table\/(\d+)/.exec(u.pathname);if(ct)return table([['7'+ct[1],'Contrato',link(ct[1]),'Serviço','R$ 100,00',br(day(-5)),br(day(360)),D.assinado[ct[1]]?'Assinado':'Não assinado','']]);
    if(/\/opportunities$/.test(u.pathname)){const ids=D.busca[u.searchParams.get('q').split(' ')[0]]||[];return r.fulfill({contentType:'text/html',body:'<table><tbody>'+ids.map(k=>'<tr><td><a href="https://teste.invalid/admin/crm_kanban360/opportunities/detail/'+k+'">x</a></td></tr>').join('')+'</tbody></table>'});}
-   const l=/opportunity_center\/load\/(\d+)$/.exec(u.pathname);if(l)return r.fulfill({json:{success:true,data:{bootstrap:{opportunity:{id:+l[1],pipeline_id:1,created_at:day(-10)+' 09:00:00',...D.cards[l[1]]},rnv_panel:{}}}}});
+   const l=/opportunity_center\/(?:bootstrap|load)\/(\d+)$/.exec(u.pathname);if(l)return r.fulfill({json:{success:true,data:{bootstrap:{opportunity:{id:+l[1],pipeline_id:1,created_at:day(-10)+' 09:00:00',...D.cards[l[1]]},rnv_panel:{}}}}});
    return r.abort();
   });
   const boot=async()=>{
@@ -44,7 +44,7 @@ async function main(){
    // 0.10.2.0 registrava "Cannot access … before initialization" a cada abertura do Kanban.
    await p.waitForTimeout(300);assert.doesNotMatch(await p.evaluate(()=>JSON.stringify({...localStorage})),/before initialization/);
    // Só as consultas conhecidas; POST apenas nas listagens.
-   for(const x of reads)assert.match(x,/^(POST \/admin\/(payments|invoices)\/table|POST \/admin\/contracts\/table\/\d+|GET \/admin\/crm_kanban360\/(opportunities|opportunity_center\/load\/\d+))$/);
+   for(const x of reads)assert.match(x,/^(POST \/admin\/(payments|invoices)\/table|POST \/admin\/contracts\/table\/\d+|GET \/admin\/crm_kanban360\/(opportunities|opportunity_center\/(bootstrap|load)\/\d+))$/);
    console.log(++count,name);
   }catch(e){console.error(name,errors,reads,await p.evaluate(()=>document.querySelector('#sphubs-carteira-v02')?.shadowRoot.querySelector('[data-monitor]')?.innerText));throw e;}
   finally{await ctx.close();}

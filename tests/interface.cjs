@@ -1,7 +1,7 @@
 // node tests/interface.cjs · Interface nova de ponta a ponta contra um CRM fictício (servidor no Node). Sem acesso ao CRM; nomes inventados.
 // FILTRO=texto roda só os cenários com esse texto; PRINTS=pasta salva as telas; PARTE=1/3 roda um terço deles.
 const {chromium}=require('playwright');
-const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
+const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict'),{campos,historico,gravou}=require('./comum.cjs');
 const jq=fs.readFileSync(process.env.JQUERY_PATH||require.resolve('jquery/dist/jquery.min.js'),'utf8');
 const script=fs.readFileSync(path.join(__dirname,'..','sphubs-gerenciador.user.js'),'utf8');
 const day=n=>{const d=new Date(Date.now()-3*3600e3);d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10);};
@@ -24,8 +24,11 @@ const crm=l=>({cards:new Map(l.map(c=>[String(c.id),c])),posts:[],on:null,perm:t
 const pend=c=>c.acts.filter(a=>a.status==='pending').sort((a,b)=>a.due_at.localeCompare(b.due_at));
 const esc=s=>String(s).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;'),opts=(m,sel)=>Object.entries(m).map(([k,v])=>'<option value="'+k+'"'+(sel.map(String).includes(k)?' selected':'')+'>'+v+'</option>').join('');
 const html=c=>'<form id="crm360-occ-edit-form"><input type="text" name="title" value="'+esc(c.nome)+'"><select name="owner_id">'+(OWNERS[c.owner]?'':'<option value="'+c.owner+'" selected disabled>Fulana Exemplo</option>')+opts(OWNERS,[c.owner])+'</select></form><select id="crm360-occ-tag-select" multiple>'+opts(TAGS,c.tags)+'</select><select class="crm360-occ-stage-select">'+opts(STAGES[c.p],[c.stage])+'</select>';
-const opp=c=>({id:c.id,title:c.nome,pipeline_id:+c.p,stage_id:c.stage,owner_id:c.owner,status:c.status,won_at:null,lost_at:c.lost_at,loss_reason_snapshot:c.reason,lock_version:c.lock,last_interaction_at:c.inter.at(-1)?.created_at||null,next_activity_id:pend(c)[0]?.activity_id||null,next_due_at:pend(c)[0]?.due_at||null});
-const boot=(c,s)=>({current_staff_id:s.eu||137,staff:Object.entries(OWNERS).map(([id,name])=>({id,name})),permissions:{can_change_owner:true,can_move:true,mark_lost:s.perm},loss_reasons:Object.entries(REASONS).map(([id,name])=>({id,name})),timeline:{items:pend(c)},opportunity:opp(c),tags:c.tags.map(id=>({id,name:TAGS[id]})),next_activity:c.owner===(s.eu||137)&&pend(c)[0]?{id:pend(c)[0].activity_id,due_at:pend(c)[0].due_at,owner_id:c.owner}:null});
+const opp=c=>({id:c.id,title:c.nome,pipeline_id:+c.p,stage_id:c.stage,owner_id:c.owner,status:c.status,won_at:null,lost_at:c.lost_at,loss_reason_snapshot:c.reason,lock_version:c.lock,last_interaction_at:c.inter.at(-1)?.created_at||null,next_activity_id:pend(c)[0]?.activity_id||null,next_due_at:pend(c)[0]?.due_at||null,updated_at:c.mudou||day(-3)+' 10:00:00'});
+// Card como o CRM devolve na resposta de uma gravação e na leitura em bloco.
+const inteiro=c=>({...opp(c),stage_name:STAGES[c.p][c.stage],tags:c.tags.map(id=>({id,name:TAGS[id]}))});
+const linha=(c,ate)=>historico(c.id,[...c.inter,...c.acts].reverse().map(x=>x.status==='pending'&&x.due_at<now()?{...x,status:'overdue'}:x),ate,pend(c).length);
+const boot=(c,s)=>({current_staff_id:s.eu||137,staff:Object.entries(OWNERS).map(([id,name])=>({id,name})),permissions:{can_change_owner:true,can_move:true,mark_lost:s.perm},loss_reasons:Object.entries(REASONS).map(([id,name])=>({id,name})),timeline:linha(c,15),stages:Object.entries(STAGES[c.p]).map(([id,name])=>({id:+id,name})),opportunity:opp(c),tags:c.tags.map(id=>({id,name:TAGS[id]})),next_activity:c.owner===(s.eu||137)&&pend(c)[0]?{id:pend(c)[0].activity_id,due_at:pend(c)[0].due_at,owner_id:c.owner}:null});
 // Card aberto no quadro escondido: mesmos botões do CRM.
 function quadro(){
  const $=jQuery,id=new URLSearchParams(location.search).get('opportunity_id'),B='/admin/crm_kanban360/opportunity_center/',st=window.crm360CenterState={oppId:Number(id),bootstrap:null};let eu='137';
@@ -35,7 +38,7 @@ function quadro(){
   $('body').html('<form><input type="hidden" id="crm360-occ-schedule-enabled" value="0"><textarea id="crm360-occ-body"></textarea><select id="crm360-occ-next-owner"><option value="'+eu+'">Eu</option></select><button type="button" id="crm360-occ-next-step-toggle">Programar</button><input id="crm360-occ-next-date" type="date"><input id="crm360-occ-next-time" type="time"><button type="submit" class="crm360-occ-save-btn">Registrar nota</button></form>'+p.map(a=>'<input type="checkbox" class="crm360-occ-complete-activity" data-activity-id="'+a.activity_id+'">').join(''));
   for(const k in N)$('<button class="crm360-occ-channel-btn" id="crm360-channel-tab-'+k+'-'+id+'">').text(N[k]).toggleClass('is-active',k==='note').appendTo('body').on('click',function(){ch=k;$('.crm360-occ-channel-btn').removeClass('is-active');$(this).addClass('is-active');$('.crm360-occ-save-btn').text('Registrar '+N[k]);$('#crm360-occ-schedule-enabled').val('0');});
   $('#crm360-occ-next-step-toggle').on('click',()=>$('#crm360-occ-schedule-enabled').val('1'));
-  $('form').on('submit',e=>{e.preventDefault();$.ajax({url:B+'save_interaction/'+id,type:'POST',data:{channel:ch,body:$('#crm360-occ-body').val(),on:$('#crm360-occ-schedule-enabled').val(),date:$('#crm360-occ-next-date').val(),time:$('#crm360-occ-next-time').val()}}).done(load);});
+  $('form').on('submit',e=>{e.preventDefault();$.ajax({url:B+'save_interaction/'+id,type:'POST',data:{channel:ch,body:$('#crm360-occ-body').val(),schedule_enabled:$('#crm360-occ-schedule-enabled').val(),next_date:$('#crm360-occ-next-date').val(),next_time:$('#crm360-occ-next-time').val(),pelo_quadro:1}}).done(load);});
   $('.crm360-occ-complete-activity').on('click',function(){$.ajax({url:B+'complete_activity/'+id,type:'POST',data:{activity_id:$(this).attr('data-activity-id')}}).done(load);});
  }
  load();
@@ -62,31 +65,37 @@ async function open(browser,s,{p:funil='1',w=1366,h=860,eu=137}={}){
   if(/\/kanban\/(data|stage_cards)$/.test(u.pathname)){
    s.kan=(s.kan||0)+1;s.kanEm=Date.now();if(s.lento)await new Promise(z=>setTimeout(z,s.lento));
    const quiet=g('no_interaction_days'),old=g('created_days_ago'),l=[...s.cards.values()].filter(c=>c.status==='open'&&c.p===g('pipeline_id')&&(!g('owner_id')||String(c.owner)===g('owner_id'))&&(!quiet||!c.inter.some(i=>i.created_at>day(-quiet)))&&(!old||(c.dias||0)>=+old));
-   const J=c=>({id:c.id,title:c.nome,owner_id:String(c.owner),status:'open',lead_display_name:'Contato',amount_display:'R$ 450,00',tags:c.tags.map(id=>({id})),next_due_at:c.owner===137?pend(c)[0]?.due_at||null:pend(c)[0]?.due_at||null}),cut=2;
+   const J=c=>({id:c.id,title:c.nome,owner_id:String(c.owner),status:'open',lead_display_name:'Contato',amount_display:'R$ 450,00',tags:c.tags.map(id=>({id})),next_due_at:pend(c)[0]?.due_at||null,updated_at:opp(c).updated_at,lock_version:c.lock}),cut=2;
    const st=Object.entries(STAGES[g('pipeline_id')]).map(([id,name])=>{const x=l.filter(c=>String(c.stage)===id);return {stage:{id,name},count:x.length,cards:x.slice(0,cut).map(J),has_more:x.length>cut,next_offset:cut};});
    if(u.pathname.endsWith('data'))return r.fulfill({json:{data:{board:{pipeline:{id:g('pipeline_id')},stages:st},filters:{applied:{owner_id:g('owner_id'),no_interaction_days:quiet,created_days_ago:old}}}}});
    const from=+g('offset'),x=l.filter(c=>String(c.stage)===g('stage_id'));return r.fulfill({json:{data:{stage_id:g('stage_id'),cards:x.slice(from,from+100).map(J),has_more:x.length>from+100,next_offset:from+100}}});
   }
-  if(u.pathname.endsWith('/kanban/cards-status')){const ids=new URLSearchParams(q.postData()).getAll('opportunity_ids[]');return r.fulfill({json:{data:{changed:ids.map(k=>s.cards.get(k)).filter(c=>c?.owner===(s.eu||137)).map(c=>({id:c.id,card:opp(c)}))}}});}
+  if(u.pathname.endsWith('/kanban/cards-status')){const ids=new URLSearchParams(q.postData()).getAll('opportunity_ids[]');return r.fulfill({json:{data:{changed:ids.map(k=>s.cards.get(k)).filter(c=>c?.owner===(s.eu||137)).map(c=>({id:c.id,card:inteiro(c)}))}}});}
   const m=u.pathname.match(/\/opportunity_center\/(\w+)\/(\d+)$/);if(!m||!s.cards.has(m[2]))return r.abort().catch(()=>{});
-  const c=s.cards.get(m[2]),f=new URLSearchParams(q.postData()||''),ok=j=>r.fulfill({json:j}).catch(()=>{});
+  const c=s.cards.get(m[2]),f=campos(q),ok=j=>r.fulfill({json:j}).catch(()=>{});
+  if(m[1]==='bootstrap'){s.leves=(s.leves||0)+1;return ok({success:true,data:{bootstrap:boot(c,s)}});}
   if(m[1]==='load')return ok({success:true,card:c,data:{html:html(c),bootstrap:boot(c,s)}});
-  if(m[1]==='timeline')return ok({data:{opportunity_id:c.id,items:[...c.inter,...c.acts].reverse().map(x=>x.status==='pending'&&x.due_at<now()?{...x,status:'overdue'}:x),counts:{activity_pending:pend(c).length}}});
+  if(m[1]==='timeline'){s.historicos=(s.historicos||0)+1;return ok({data:linha(c,50)});}
   s.posts.push({r:m[1],id:m[2],tags:f.getAll('tag_ids[]'),...Object.fromEntries(f)});const act=s.on?.(m[1],m[2],s.posts.length);
   if(typeof act==='number')return r.fulfill({status:act,json:{success:false}}).catch(()=>{});
-  if(m[1]==='save_interaction'){const i=++seq;c.inter.push({kind:'interaction',id:i,activity_id:0,opportunity_id:c.id,created_at:now(),body:f.get('body')});if(f.get('on')==='1')c.acts.push({kind:'activity',activity_id:++seq,interaction_id:i,opportunity_id:c.id,owner_id:s.eu||137,status:'pending',completed_at:null,due_at:f.get('date')+' '+f.get('time')+':00',created_at:now()});}
+  if(m[1]==='save_interaction'){const i=++seq;c.inter.push({kind:'interaction',id:i,activity_id:0,opportunity_id:c.id,created_at:now(),body:f.get('body')});if(f.get('schedule_enabled')==='1')c.acts.push({kind:'activity',activity_id:++seq,interaction_id:i,opportunity_id:c.id,owner_id:s.eu||137,status:'pending',completed_at:null,due_at:f.get('next_date')+' '+f.get('next_time')+':00',created_at:now()});}
   if(m[1]==='complete_activity')Object.assign(c.acts.find(a=>String(a.activity_id)===f.get('activity_id')),{status:'completed',completed_at:now()});
   if(m[1]==='postpone_activity')c.acts.find(a=>String(a.activity_id)===f.get('activity_id')).due_at=f.get('next_date')+' '+f.get('next_time')+':00';
   if(m[1]==='mark_lost')Object.assign(c,{status:'lost',lost_at:now(),reason:REASONS[f.get('loss_reason_id')],acts:[]});
   if(m[1]==='update_opportunity')c.owner=+f.get('owner_id');if(m[1]==='sync_tags')c.tags=f.getAll('tag_ids[]').map(Number);if(m[1]==='move_stage')c.stage=+f.get('stage_id');
-  c.lock++;if(act==='perdida')return r.abort().catch(()=>{});
-  if(m[1]==='save_interaction'&&f.get('on')==='1'&&act!=='seca'){const a=c.acts.at(-1);return ok({success:true,opportunity_id:c.id,interaction_id:c.inter.at(-1).id,activity_id:a.activity_id,activity:{id:a.activity_id,opportunity_id:c.id,owner_id:a.owner_id,due_at:a.due_at}});}
-  return ok({success:true,card:{id:c.id}});
+  c.lock++;c.mudou=now();if(act==='perdida')return r.abort().catch(()=>{});
+  // Respostas conferidas no CRM real em 23/12/2026 (3 cards): registrar e concluir trazem os números, a data e o card inteiro. As outras não foram vistas:
+  // aqui elas vêm só com o número do card, e o Gerenciador precisa conferir relendo. s.cheia = todas trazem o card inteiro. 'seca' = resposta sem nada.
+  const ac=a=>a?{id:a.activity_id,opportunity_id:c.id,owner_id:a.owner_id,due_at:a.due_at}:null,novo=c.acts.at(-1);
+  if(act==='seca')return ok({success:true});
+  if(m[1]==='save_interaction')return ok({success:true,opportunity_id:c.id,interaction_id:c.inter.at(-1).id,activity_id:f.get('schedule_enabled')==='1'?novo.activity_id:null,activity:f.get('schedule_enabled')==='1'?ac(novo):null,next_activity:ac(pend(c)[0]),card:inteiro(c)});
+  if(m[1]==='complete_activity')return ok({success:true,opportunity_id:c.id,activity_id:f.get('activity_id'),next_activity:ac(pend(c)[0]),card:inteiro(c)});
+  return ok({success:true,card:s.cheia?inteiro(c):{id:c.id}});
  });
  await p.goto('https://teste.invalid/admin/crm_kanban360/kanban?pipeline_id='+funil);await p.evaluate(eu=>{window.app={user_id:String(eu)};localStorage.setItem('sphubs-silent-alerts-v058','off');localStorage.setItem('sphubs-monitor-auto-v1','off');},eu);s.eu=eu;await p.addScriptTag({content:script});
  p.j=p.locator('#sphubs-interface-v1');p.b=(n,o={})=>p.j.getByRole('button',{name:n,...o});p.t=x=>p.j.getByText(x).first().waitFor({timeout:60000});p.aba=n=>p.j.locator('nav').getByRole('button',{name:n}).click();
  p.linha=n=>p.j.locator('main .row,main .cad',{hasText:n});p.ficha=p.j.locator('.sheet');p.lido=()=>p.j.getByText(/^Lido às/).waitFor({timeout:30000});
- p.gravou=async n=>{for(let i=0;i<900;i++){if(s.posts.length>=n&&await p.evaluate(()=>!(JSON.parse(localStorage.getItem('sphubs-janela-fila-v1')||'{}').jobs||[]).length))return;await p.waitForTimeout(100);}throw Error('não gravou '+n+': '+JSON.stringify(s.posts)+await p.evaluate(()=>localStorage.getItem('sphubs-janela-fila-v1')));};
+ p.gravou=n=>gravou(p,s,n);
  if(!s.lento)await p.lido();return p;
 }
 const cad=(p,k,f='1')=>p.evaluate(([k,f])=>JSON.parse(localStorage.getItem('sphubs-cadencia-v085')||'{}')[f]?.[k],[k,f]);
@@ -180,8 +189,8 @@ const dentro=async p=>{const a=await p.j.locator('.tool').boundingBox(),v=p.view
   s.on=r=>r==='save_interaction'?'seca':null;await p.aba('Clientes');await p.b(/^Oficina Rota Sul/).click();await p.ficha.getByRole('button',{name:'Em negociação'}).click();await p.ficha.getByRole('button',{name:/às 14:30$/}).waitFor();assert.equal(await p.ficha.getByLabel('Data').inputValue(),util(day(3)));await p.ficha.getByRole('button',{name:'Voltar'}).click();await p.waitForTimeout(7000);assert.equal(s.posts.length,0);
   await p.b(/^Oficina Rota Sul/).click();await p.ficha.getByRole('button',{name:'Em negociação'}).click();await p.ficha.getByLabel('Hora').fill('');assert.equal(await p.ficha.getByRole('button',{name:/^Escolha data e hora/}).isDisabled(),true);await p.ficha.getByLabel('Data').fill(day(12));await p.ficha.getByLabel('Hora').fill('16:10');await p.ficha.getByRole('button',{name:/às 16:10$/}).click();
   await p.gravou(2);
-  assert.deepEqual(s.posts.map(x=>x.r),['save_interaction','complete_activity']);assert.equal(s.posts[0].date+' '+s.posts[0].time,day(12)+' 16:10');assert.equal(pend(s.cards.get('203'))[0].due_at,day(12)+' 16:10:00');
-  await p.b(/^Hotel Beira Rio/).click();await p.ficha.getByRole('button',{name:'Pediu para falar depois'}).click();await p.ficha.getByLabel('Hora').fill('11:45');await p.ficha.getByRole('button',{name:/^Reagendar para .* às 11:45/}).click();await p.gravou(3);assert.equal(s.posts[2].time,'11:45');
+  assert.deepEqual(s.posts.map(x=>x.r),['save_interaction','complete_activity']);assert.equal(s.posts[0].next_date+' '+s.posts[0].next_time,day(12)+' 16:10');assert.equal(pend(s.cards.get('203'))[0].due_at,day(12)+' 16:10:00');
+  await p.b(/^Hotel Beira Rio/).click();await p.ficha.getByRole('button',{name:'Pediu para falar depois'}).click();await p.ficha.getByLabel('Hora').fill('11:45');await p.ficha.getByRole('button',{name:/^Reagendar para .* às 11:45/}).click();await p.gravou(3);assert.equal(s.posts[2].next_time,'11:45');
   await p.b(/^Escola Pingo/).click();await p.ficha.getByRole('button',{name:'Proposta enviada'}).click();await p.ficha.getByLabel('Data').fill(util(day(6)));await p.ficha.getByLabel('Hora').fill('10:20');await p.ficha.getByRole('button',{name:/às 10:20$/}).click();await p.gravou(5);const cp=await cad(p,'207');assert.deepEqual([cp.c,cp.next],['proposta',util(day(6))]);assert.equal(s.posts[3].channel,'proposal');
  });
  await test('Atender um por um passa pelos marcados',{},async(p,s)=>{

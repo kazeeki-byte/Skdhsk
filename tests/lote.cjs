@@ -60,7 +60,7 @@ async function open(browser,s){
    if(s.falhaBloco===true||s.falhaBloco==='lote'&&s.rodando)return r.fulfill({status:500,json:{}});
    return r.fulfill({json:{success:true,data:{changed:ids.map(k=>s.cards.get(k)).filter(c=>c.owner===137).map(c=>({id:c.id,card:{id:c.id,owner_id:String(c.owner),pipeline_id:'1',stage_id:'1',status:'open',won_at:null,lost_at:null,next_activity_id:String(c.act),next_due_at:c.due+':00',last_interaction_at:null}}))}}});
   }
-  const m=u.pathname.match(/\/opportunity_center\/(load|timeline|postpone_activity)\/(\d+)$/);if(!m)return r.abort();
+  const m=u.pathname.match(/\/opportunity_center\/(bootstrap|load|timeline|postpone_activity)\/(\d+)$/);if(!m)return r.abort();
   const c=s.cards.get(m[2]);
   if(m[1]==='postpone_activity'){
    const f=new URLSearchParams(q.postData());s.posts.push(m[2]);
@@ -150,9 +150,9 @@ const jobs=p=>p.evaluate(()=>localStorage.getItem('sphubs-rb-fila-v097'));
  });
  // Depois do primeiro card (leitura completa), cada card custa só o histórico e o envio; o resto vem em bloco.
  await test('Em bloco: 1 leitura completa do card para 20 cards',crm(20),async(p,s)=>{
-  s.tipos={load:0,timeline:0};s.onGet=(id,k,q)=>{for(const t in s.tipos)if(q.url().includes('/'+t+'/'))s.tipos[t]++;return null;};
+  s.tipos={bootstrap:0,load:0,timeline:0};s.onGet=(id,k,q)=>{for(const t in s.tipos)if(q.url().includes('/'+t+'/'))s.tipos[t]++;return null;};
   await abrirLote(p);const antes=(s.blocos||[]).length;await p.painel.getByText('Reagendar 20 cards',{exact:true}).click();await fim(p);
-  assert.equal(s.posts.length,20);conferir(s);assert.deepEqual(s.tipos,{load:1,timeline:20});assert.equal(s.blocos.length-antes,4);
+  assert.equal(s.posts.length,20);conferir(s);assert.deepEqual(s.tipos,{bootstrap:1,load:0,timeline:20});assert.equal(s.blocos.length-antes,4);
  });
  await test('Bloco fora do ar: volta para a leitura card a card e termina',Object.assign(crm(4),{falhaBloco:'lote'}),async(p,s)=>{
   await abrirLote(p);s.rodando=true;await p.painel.getByText('Reagendar 4 cards',{exact:true}).click();await fim(p);assert.equal(s.posts.length,4);conferir(s);
