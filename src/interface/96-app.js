@@ -20,23 +20,28 @@ function ifWhen(day){
  return n<0?'Atrasado '+ifS(-n,'dia','dias'):n===0?'Hoje':n===1?'Amanhã':'Dia '+dm(day);
 }
 // ---------- Dados da tela ----------
-// Um retrato por desenho: cards do funil com o que está gravado, na fila ou esperando o Desfazer.
+// Um card como a tela mostra: o que está gravado, na fila ou esperando o Desfazer. null = está saindo (perdido na fila).
+function ifCardOf(c,mine,{all,queue,held}){
+ const job=queue.get(c.id),pend=held.get(c.id),wait=pend?.job;if(wait?.how==='perder'||job?.how==='perder'&&job.st!=='erro')return null;
+ const r=mine?jnRow(c.id,all,queue,held):null,own=mine?jnCards()[c.id]:null,due=wait?.date||job?.st!=='erro'&&job?.date||(own?own.pend[0]?.due:c.due)||'',day=due.slice(0,10);
+ return {...c,r,mine,job,wait:!!pend,day,late:!!day&&day<followDate(0),s:r?.s||null,P:r?.P||null,kind:r?.kind||'fora'};
+}
+const ifCtx=()=>({all:cadAll(),queue:jnJobs(),held:jnHeld()});
+// Um retrato por desenho, com os cards do funil.
 function ifSnap(p=ifV.p){
- const all=cadAll(),queue=jnQueue(),out=new Map(),leaving=new Set(queue.filter(j=>j.how==='perder'&&j.st!=='erro').map(j=>j.id));
- for(const x of jnPending?.items||[])if(x.job?.how==='perder')leaving.add(x.id);
- const add=(c,mine)=>{
-  if(leaving.has(c.id))return;
-  const r=mine?jnRow(c.id,all,queue):null,job=queue.find(j=>j.id===c.id),wait=jnPending?.items.find(x=>x.id===c.id)?.job;
-  const own=mine?jnCards()[c.id]:null,due=wait?.date||job?.st!=='erro'&&job?.date||(own?own.pend[0]?.due:c.due)||'',day=due.slice(0,10);
-  out.set(c.id,{...c,r,mine,job,wait:!!wait||!!r?.wait,day,late:!!day&&day<followDate(0),s:r?.s||null,P:r?.P||null,kind:r?.kind||'fora'});
- };
+ const x=ifCtx(),out=new Map(),add=(c,mine)=>{const v=ifCardOf(c,mine,x);if(v)out.set(c.id,v);};
  for(const c of jnInfo.values())if(c.p===p)add(c,true);
  const board=ifBoards[p];
  if(board)for(const c of board.cards.values())if(!out.has(c.id)&&(c.ownerId!==ME_ID||!jnRead.complete))add(c,c.ownerId===ME_ID);
  return out;
 }
-function ifFind(k,snap){
- const c=(snap||ifSnap()).get(k)||ifLooseGet(k);if(c)return c;
+// Só um card, sem montar o retrato do funil inteiro (com o card aberto isto roda 2 ou 3 vezes por segundo).
+function ifOne(k,p=ifV.p){
+ const own=jnInfo.get(k),b=ifBoards[p]?.cards.get(k),x=ifCtx();
+ return own?.p===p&&ifCardOf(own,true,x)||b&&(b.ownerId!==ME_ID||!jnRead.complete)&&ifCardOf(b,b.ownerId===ME_ID,x)||null;
+}
+function ifFind(k,snap,p){
+ const c=(snap?snap.get(k):ifOne(k,p))||ifLooseGet(k);if(c)return c;
  const a=liveMarkMap().get(k);return {id:k,p:ifV.p,nome:ifNames.get(k)||norm(a?.querySelector('a.crm360-card-title')?.textContent)||'Card #'+k,stage:'',ownerId:'',tags:null,day:'',kind:'fora',unread:true};
 }
 const ifTagText=c=>c.tags===null||c.tags===undefined?'':c.tags.length?'tag '+c.tags.map(t=>sanTagCatalog[t]||'nº '+t).join(', '):'sem tag';
@@ -265,6 +270,7 @@ function ifResultados(m){
  }
  if(shown>8)ifB(ifWrap(m),ifV.morePay?'Mostrar menos':'Ver todos os '+shown,()=>{ifV.morePay=!ifV.morePay;ifDrawNow();});
  if(!shown)el('p',monState.err?'Não conferido: '+monState.err:monState.pays?'Nenhum pagamento novo nem atrasado.':monState.busy?'Lendo os pagamentos no CRM…':'Ainda não conferido.',m,'mut');
+ if(monState.bad)el('p',monBad().trim()+' Confira em Pagamentos e Faturas.',m,'note');
  const w=ifWrap(m);w.style.marginTop='24px';for(const [k,t] of [['mes','Este mês'],['30','30 dias'],['90','90 dias']])ifChip(w,t,ifV.per===k,()=>{ifV.per=k;ifDrawNow();});
  const key=[ifV.p,ifV.per].join();if(ifRes.key!==key||Date.now()-ifRes.at>60000)ifResRead(key);
  if(ifRes.key!==key||!ifRes.v){el('p',ifRes.error||'Somando…',m,'mut');return;}

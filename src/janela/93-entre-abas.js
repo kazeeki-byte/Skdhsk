@@ -1,0 +1,30 @@
+// 0.12.0.0: o que uma aba leu ou gravou serve para as outras. Vai de aba para aba pela memória do navegador (BroadcastChannel): nome e valor de cliente não são
+// salvos em disco. Aba nova pergunta antes de pedir a carteira ao CRM; card gravado numa aba aparece mudado nas outras sem nenhum pedido.
+const JN_FRESH=9e5; // a carteira serve por 15 min
+const jnBus=(()=>{try{return new BroadcastChannel('sphubs-abas-'+ME_ID);}catch{return null;}})();
+let jnHeard=null;
+function jnTell(t,data={}){try{jnBus?.postMessage({v:VERSION,t,...data});}catch{}}
+function jnTellList(){jnTell('lista',{at:jnRead.at,info:[...jnInfo]});}
+function jnTellBoard(p){const b=ifBoards[p];if(b)jnTell('quadro',{p,at:b.at,stages:b.stages,cards:[...b.cards]});}
+async function jnAsk(){if(!jnBus)return;jnTell('oi');await Promise.race([wait(250),new Promise(r=>{jnHeard=r;})]);jnHeard=null;}
+if(jnBus)jnBus.onmessage=({data:m})=>{
+ if(m?.v!==VERSION)return;
+ try{
+  if(m.t==='oi'){
+   if(jnRead.complete&&!jnRead.running&&Date.now()-jnRead.at<JN_FRESH)jnTellList();
+   for(const p of Object.keys(ifBoards))if(ifBoards[p]&&Date.now()-ifBoards[p].at<JN_FRESH)jnTellBoard(p);
+   if(monState.pays&&Date.now()<monState.next)monShare(true);
+  }else if(m.t==='lista'){
+   if(jnRead.running||!(m.at>jnRead.at))return;
+   jnInfo.clear();for(const [k,x] of m.info)jnInfo.set(k,x);ifRetouch(m.at);jnRead.complete=true;jnRead.at=m.at;jnHeard?.();jnDraw();
+  }else if(m.t==='quadro'){
+   if(!DEFAULTS[m.p]||!(m.at>(ifBoards[m.p]?.at||0)))return;
+   ifBoards[m.p]={at:m.at,stages:m.stages,cards:new Map(m.cards)};for(const [k,c] of m.cards)ifNames.set(k,c.nome);ifRetouch(m.at);jnDraw();
+  }else if(m.t==='pagamentos')monHear(m);
+  else if(m.t==='card'){
+   if(m.lost)ifGone(m.k);else if(m.now)ifMoved(m.k,m.was,m.now);
+   if(m.card)rbBoardCard(m.k,{card:m.card});ifCardStale(m.k);jnDraw();
+  }
+ }catch(e){fault('janela','abas',String(m.t),'operacional',e,{recoverable:true});}
+};
+window.addEventListener('storage',e=>{const k=storageKey(e);if((k===null||k===JN_CARDS_KEY)&&jnCache){jnMerge();jnDraw();}});

@@ -8,19 +8,21 @@ const jnUtil=day=>{while(rbOff(day))day=rbAddDays(day,1);return day;};
 const jnDays=(c,i)=>{const P=cadCfg()[c];return i<P.passos.length?P.passos[i][0]:P.perdido;};
 function jnSay(t){jnView.msg=t;jnDrawFoot();}
 // Situação de um card na tela: o que está na espera do desfazer ou na fila vale mais que o gravado.
-function jnRow(k,all,queue){
+// queue e held: pedidos da fila e do Desfazer por número do card, montados uma vez por desenho.
+const jnJobs=()=>new Map(jnQueue().map(j=>[j.id,j])),jnHeld=()=>new Map((jnPending?.items||[]).map(x=>[x.id,x]));
+function jnRow(k,all,queue,held){
  const info=jnInfo.get(k),p=info?.p||Object.keys(all).find(x=>all[x][k]);if(!p)return null;
- const wait=jnPending?.items.find(x=>x.id===k),job=queue.find(j=>j.id===k),s=wait?wait.next:job&&job.st!=='erro'&&job.next||all[p]?.[k]||null;
+ const wait=held.get(k),job=queue.get(k),s=wait?wait.next:job&&job.st!=='erro'&&job.next||all[p]?.[k]||null;
  const c=jnCards()[k],today=followDate(0),P=s&&cadCfg()[s.c];
  const kind=!s&&!c?'lendo':!s||s.st==='removida'||s.st==='perdido'?'fora':s.st==='respondeu'?'conv':s.n>=P.passos.length?'fim':s.next<=today?'hoje':'prox';
  return {id:k,p,info,s,P,c,job,wait:!!wait,kind,late:kind==='hoje'&&s.next<today,nome:jnName(k)};
 }
 function jnRows(){
- const all=cadAll(),queue=jnQueue(),ids=new Set(jnInfo.keys());
+ const all=cadAll(),queue=jnJobs(),held=jnHeld(),ids=new Set(jnInfo.keys());
  // Antes de a lista chegar, mostra a cadência que este navegador já conhece. Depois, só o que segue aberto no CRM.
  if(!jnRead.complete)for(const m of Object.values(all))for(const [k,s] of Object.entries(m))if(s.st==='ativa')ids.add(k);
- for(const j of queue)ids.add(j.id);
- return [...ids].map(k=>jnRow(k,all,queue)).filter(Boolean);
+ for(const k of queue.keys())ids.add(k);
+ return [...ids].map(k=>jnRow(k,all,queue,held)).filter(Boolean);
 }
 const jnIn=(r,f)=>f==='todos'?!['fora','lendo'].includes(r.kind):r.kind===f;
 function jnShown(rows){
@@ -168,7 +170,7 @@ function jnCommit(){
  const w=jnPending;if(!w)return;clearTimeout(w.timer);
  try{
   const jobs=w.items.filter(x=>x.job).map(x=>x.job);
-  if(jobs.length)jnQueueSave([...jnQueue(),...jobs]);
+  if(jobs.length)jnQueueAdd(jobs);
   jnPending=null;
   for(const x of w.items)if(x.run)x.run();
  }catch(e){jnPending=null;fault('janela','acao','guardar','critica',e);jnSay('Não consegui guardar a ação: '+e.message);}

@@ -22,6 +22,15 @@ function sanFieldChanged(a,b,keep){
  const same=(x,y)=>{x=String(x??'').replace(/\r\n/g,'\n').trim();y=String(y??'').replace(/\r\n/g,'\n').trim();return x===y||x!==''&&y!==''&&Number.isFinite(+x)&&+x===+y;};
  return keep.find(f=>!same(a?.[f],b?.[f]))||'';
 }
+// 0.12.0.0: o card que vem na resposta de uma gravação, no formato da leitura. null = faltou campo ou não é o que foi pedido: quem chamou relê o servidor.
+function sanFromReply(live,step,c,keep=SAN_KEEP){
+ const num=v=>/^[1-9]\d*$/.test(String(v??'')),a=step.after;
+ if(!c||String(c.id)!==String(live.opp.id??live.opp.opportunity_id)||c.status!=='open'||!num(c.owner_id)||!num(c.stage_id)||!Array.isArray(c.tags)||c.lock_version==null||!Number.isFinite(Number(c.lock_version)))return null;
+ const view={...live.view,owner:String(c.owner_id),stage:String(c.stage_id),stageName:a.stageName,tags:sanIds(c.tags)};
+ if(view.owner!==a.owner||view.stage!==a.stage||JSON.stringify(view.tags)!==JSON.stringify([...a.tags].sort()))return null;
+ if(step.kind==='owner'&&(keep.some(f=>!(f in c))||sanFieldChanged(live.opp,c,keep)))return null;
+ return {...live,view,opp:{...live.opp,...c},lock:Number(c.lock_version)};
+}
 // </pure:sanDireto>
 const sanAgendaMoved=(a,b)=>!!a.slot&&(a.agendaKey!==b.agendaKey||a.slot!==b.slot);
 // Estado do card no servidor: dados da Central conferidos com o formulário que o CRM monta para ela.
@@ -34,7 +43,8 @@ async function sanReadServer(k,p){
  // De outro dono: o nome vem do próprio CRM e o card só entra com a confirmação separada (sanOutside).
  const outside=!SAN_OWNERS[owner],ownerName=outside?norm(os.selectedOptions[0]?.textContent):SAN_OWNERS[owner];
  if(!owner||owner==='0'||os.value!==owner||!ownerName||!outside&&!sanOption(os,owner,ownerName))throw Error('Responsável não confirmado entre os dados e o formulário.');
- if(!stage||ss.value!==stage||!stageName||p==='1'&&fold(stageName)!==fold(SAN_STAGES[stage]))throw Error('Etapa não confirmada entre os dados e a lista.');
+ // 0.12.0.0: o nome vem do CRM. A comparação com a lista de etapas escrita no script recusava todo card de uma etapa criada ou renomeada depois.
+ if(!stage||ss.value!==stage||!stageName)throw Error('Etapa não confirmada entre os dados e a lista.');
  if(!ts.multiple||new Set(tags).size!==tags.length||savedTagsMatch(b,tags)!==true)throw Error('Tags atuais ambíguas.');
  if(!Number.isFinite(lock))throw Error('Versão do card não informada pelo CRM.');
  return {view:{owner,ownerName,stage,stageName,tags,pendingEvidence:[],...sanDue(b.next_activity)},opp:o,lock,form,os,ts,ss,can:b.permissions||{}};

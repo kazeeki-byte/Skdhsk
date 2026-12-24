@@ -2,6 +2,8 @@
 // a busca de Oportunidades, o GET /load do card e os contratos do cliente. Nada é gravado no CRM.
 // No navegador ficam só os números dos pagamentos já vistos (sphubs-monitor-pagamentos-v1); nomes e valores ficam na memória da aba.
 // Pagamento novo é reconhecido pelo NÚMERO: a data não tem hora e o número não segue a ordem das datas.
+// 0.12.0.0: uma aba confere e passa o resultado às outras (antes, cada aba à vista baixava as duas listagens inteiras a cada 15 min). Linha fora do padrão é
+// pulada e avisada; antes, uma só derrubava o monitor inteiro e fazia baixar tudo de novo a cada 5 min.
 // <pure:monitor>
 const MON_FIRST_DAYS=7,MON_OPEN=['vencido','nao pago','parcialmente pago'];
 function monDays(a,b){return Math.round((Date.parse(a+'T12:00:00Z')-Date.parse(b+'T12:00:00Z'))/864e5);}
@@ -19,13 +21,14 @@ function monGroups(pays,invoices,done){
  }
  return [...map.values()].sort((a,b)=>b.late-a.late||b.day.localeCompare(a.day)||a.name.localeCompare(b.name));
 }
-// Quem ainda não pagou: faturas vencidas e as que vencem até hoje, por cliente, da mais antiga para a mais nova.
-function monLate(invoices,today){
- const map=new Map();
+// Quem ainda não pagou: faturas vencidas e as que vencem até hoje, por cliente, da mais antiga para a mais nova. Fatura paga em parte entra pelo que falta.
+function monLate(invoices,today,pays=[]){
+ const map=new Map(),paid=new Map();for(const x of pays)if(x.inv)paid.set(x.inv,(paid.get(x.inv)||0)+x.amount);
  for(const x of invoices){
   if(!MON_OPEN.includes(x.status)||x.status!=='vencido'&&x.due>today)continue;
   const g=map.get(x.client)||{client:x.client,name:x.name,n:0,total:0,due:x.due,partial:false};
-  g.n++;g.total=Math.round((g.total+x.amount)*100)/100;if(x.due<g.due)g.due=x.due;if(x.status==='parcialmente pago')g.partial=true;
+  const part=x.status==='parcialmente pago',left=part?x.amount-(paid.get(x.key)||0):x.amount;
+  g.n++;g.total=Math.round((g.total+(left>0?left:x.amount))*100)/100;if(x.due<g.due)g.due=x.due;if(part)g.partial=true;
   map.set(x.client,g);
  }
  return [...map.values()].sort((a,b)=>a.due.localeCompare(b.due)||a.name.localeCompare(b.name));
@@ -53,7 +56,7 @@ function monVerdict(g,found,contract){
 }
 // </pure:monitor>
 const MON_KEY='sphubs-monitor-pagamentos-v1',MON_AUTO='sphubs-monitor-auto-v1',MON_EVERY=15*60000,MON_RETRY=5*60000,MON_MAX_CARDS=4;
-const monState={busy:false,note:'',err:'',at:'',pays:null,inv:null,groups:[],late:[],auto:[],undo:null,next:0};
+const monState={busy:false,note:'',err:'',at:'',pays:null,inv:null,groups:[],late:[],auto:[],undo:null,next:0,round:0,bad:0,rev:0};
 const monFound=new Map(),monVerdicts=new Map();// só na memória da aba
 let monDoneMemory=null;
 // Lista guardada estragada ou ausente vale como primeira vez: volta a mostrar os últimos 7 dias, nunca esconde.
@@ -72,27 +75,37 @@ function monName(html){
  const t=document.createElement('template');t.innerHTML=String(html??'');
  return norm([...t.content.querySelectorAll('a[href]')].find(a=>/clients\/client\/\d+/.test(a.getAttribute('href')))?.textContent);
 }
-async function monPayments(){
- return (await payTable('payments/table',7,'pagamentos','batch')).map(({html,cells})=>{
+async function monPayments(bad){
+ return payEach(await payTable('payments/table',7,'pagamentos','batch'),({html,cells})=>{
   const key=(html.match(/\/payments\/payment\/(\d+)/)||[])[1],inv=(html.match(/\/invoices\/(?:list_invoices|invoice|view)\/(\d+)/)||[])[1]||'';
   const amount=payNum(cells[5]),day=payDates(cells[6])[0];
   if(!key||!day||!Number.isFinite(amount))throw Error('Pagamento sem número, valor ou data. Confira a listagem no CRM.');
   const client=requireClient(html);
   return {id:key,inv,client,name:monName(html)||'Cliente '+client,amount,day};
- });
+ },bad);
 }
 function monCompute(){
  const done=monDone();if(!done||!monState.pays)return;
- monState.groups=monGroups(monState.pays,monState.inv,done);monState.late=monLate(monState.inv,followDate(0));
+ monState.groups=monGroups(monState.pays,monState.inv,done);monState.late=monLate(monState.inv,followDate(0),monState.pays);
 }
+// O que esta aba conferiu serve para as outras. Vai pela memória do navegador; nada além do número do pagamento é salvo.
+function monShare(full=false){const {round,at,next,bad,auto,pays,inv}=monState;jnTell('pagamentos',{round,at,next,bad,auto,verdicts:[...monVerdicts],found:[...monFound],...(full?{pays,inv}:{})});}
+function monHear(m){
+ if(!(m.round>=monState.round)||!m.pays&&m.round!==monState.round)return;
+ const {round,at,next,bad,auto}=m;Object.assign(monState,{round,at,next,bad,auto,err:'',...(m.pays?{pays:m.pays,inv:m.inv}:{})});
+ for(const [k,v] of m.verdicts)monVerdicts.set(k,v);for(const [k,v] of m.found)monFound.set(k,v);
+ monCompute();monRender();
+}
+window.addEventListener('storage',e=>{const k=storageKey(e);if((k===null||k===MON_KEY)&&monState.pays){monCompute();monRender();}});
+const monLock=(opt,fn)=>navigator.locks.request('sphubs-monitor',opt,fn);
 // Card do cliente: a busca é pelo nome, mas só vale o card cujo código de cliente no CRM é o mesmo do pagamento.
 async function monSearch(name){
  const url='/admin/crm_kanban360/opportunities?q='+encodeURIComponent(name);
- const html=await traffic.read(async()=>{const r=await fetch(url,{credentials:'same-origin',redirect:'error'});if(!r.ok){traffic.failure(r.status,r.headers.get('Retry-After')||'','batch',url);throw Error('Busca de cards: código '+r.status+'.');}return r.text();},'batch');
+ const html=await readPage(url);
  return lossListIds(html).ids;
 }
 async function monLoad(k){
- const j=await readFinancialJSON('/admin/crm_kanban360/opportunity_center/load/'+k,{},'batch'),o=j?.data?.bootstrap?.opportunity;
+ const j=await crmCardJSON(k,{},'batch',['rnv_panel']),o=j?.data?.bootstrap?.opportunity;
  if(!o||[o.id,o.opportunity_id].some(v=>v!=null&&String(v)!==k))throw Error('Identificação do card divergente na leitura do CRM.');
  const day=v=>/^\d{4}-\d{2}-\d{2}/.test(v||'')?v.slice(0,10):'',nc=id(j.data.bootstrap.rnv_panel?.new_contract_id),rc=id(o.renewal_contract_id);
  return {id:k,client:id(o.client_id),p:id(o.pipeline_id),status:String(o.status||''),won:day(o.won_at),created:day(o.created_at),rc:rc!=='0'&&rc!==nc?rc:''};
@@ -128,28 +141,35 @@ async function monResolve(){
   }catch(e){v={auto:false,kind:'warn',text:'Card não conferido: '+e.message};if(traffic.paused('batch')){monVerdicts.set(g.key,{...v,round:monState.round});throw e;}}
   v.round=monState.round;monVerdicts.set(g.key,v);
   if(v.auto){monMark(g.ids);monState.auto.unshift({...g,card:v.card});monCompute();}
-  monRender();await wait(1500);
+  monRender();monShare();await wait(1500);
  }
  return true;
 }
-async function monCheck(){
- if(monState.busy)return;
+// auto = conferência de 15 em 15 min: se outra aba já está conferindo, ou acabou de conferir, o resultado dela serve.
+async function monCheck(auto=false){
+ if(monState.busy)return;const asked=Date.now();
  monState.busy=true;monState.err='';monState.note='Lendo pagamentos e faturas…';monRender();
  try{
-  const pays=await monPayments(),inv=(await payInvoices('','batch'));
-  if(!monDone())monSave(new Set(monBaseline(pays,followDate(0))));
-  Object.assign(monState,{pays,inv,round:Date.now(),at:new Date().toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}),next:Date.now()+MON_EVERY});
-  monCompute();monRender();await monResolve();
+  if(auto&&!monState.pays)await jnAsk();
+  await monLock(auto?{ifAvailable:true}:{},async lock=>{
+   if(!lock){monState.next=Date.now()+30000;return;}
+   if(monState.round>=asked||auto&&Date.now()<monState.next)return;
+   const bad=[],pays=await monPayments(bad),inv=await payInvoices('','batch',bad);
+   if(!monDone())monSave(new Set(monBaseline(pays,followDate(0))));
+   Object.assign(monState,{pays,inv,bad:bad.length,round:Date.now(),at:new Date().toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}),next:Date.now()+MON_EVERY});
+   if(bad.length)fault('monitor','pagamentos','linha','operacional',Error(bad[0]),{recoverable:true});
+   monCompute();monRender();monShare(true);await monResolve();
+  });
  }catch(e){monState.err=e.message;monState.next=Date.now()+MON_RETRY;}
  finally{monState.busy=false;monState.note='';monRender();}
 }
 function monTick(){
  if(monState.busy||!monAuto()||monBlocked()||traffic.paused('batch'))return;
- if(Date.now()>=monState.next){monCheck();return;}
+ if(Date.now()>=monState.next){monCheck(true);return;}
  // Cards que ficaram por conferir porque havia um card aberto ou um lote andando.
  if(monState.pays&&!monState.err&&monState.groups.some(g=>monVerdicts.get(g.key)?.round!==monState.round)){
   monState.busy=true;
-  monResolve().catch(e=>{monState.err=e.message;monState.next=Date.now()+MON_RETRY;}).finally(()=>{monState.busy=false;monState.note='';monRender();});
+  monLock({ifAvailable:true},lock=>lock&&monResolve()).catch(e=>{monState.err=e.message;monState.next=Date.now()+MON_RETRY;}).finally(()=>{monState.busy=false;monState.note='';monRender();});
  }
 }
 const monUrl=c=>'/admin/crm_kanban360/kanban?pipeline_id='+c.p+'&opportunity_id='+c.id;
@@ -160,7 +180,7 @@ function monOpen(c){
 const monUI={};
 {
  const s=el('div',undefined,null,'section');s.dataset.monitor='';monUI.box=s;el('h4','Monitor de pagamentos',s);
- const row=el('div',undefined,s,'row');monUI.btn=btn(row,'Conferir agora',monCheck);monUI.status=el('span','',row,'muted');
+ const row=el('div',undefined,s,'row');monUI.btn=btn(row,'Conferir agora',()=>monCheck());monUI.status=el('span','',row,'muted');
  monUI.newHead=el('h4','',s);monUI.news=el('div',undefined,s,'sanList');
  monUI.undo=btn(s,'',()=>{if(!monState.undo)return;monMark(monState.undo.ids,false);monState.undo=null;monCompute();monRender();});
  monUI.auto=el('p','',s,'muted');
@@ -169,10 +189,11 @@ const monUI={};
  cb.onchange=()=>{try{localStorage.setItem(MON_AUTO,cb.checked?'on':'off');}catch{say('Não foi possível guardar esta preferência.');}};
  dayView.insertBefore(s,dayView.children[1]||null); // acima de Pagamentos e contratos
 }
+const monBad=()=>!monState.bad?'':monState.bad===1?' Uma linha das listas do CRM não pôde ser lida e ficou de fora.':' '+monState.bad+' linhas das listas do CRM não puderam ser lidas e ficaram de fora.';
 function monRender(day=true){
- const st=monState,today=followDate(0),ago=d=>{const n=monDays(today,d);return n===0?'hoje':n===1?'ontem':'em '+dm(d);},s=n=>n===1?'':'s';
+ const st=monState,today=followDate(0);st.rev++;const ago=d=>{const n=monDays(today,d);return n===0?'hoje':n===1?'ontem':'em '+dm(d);},s=n=>n===1?'':'s';
  monUI.btn.disabled=st.busy;
- monUI.status.textContent=st.busy?st.note:st.err?'Não conferido. '+st.err:st.at?'Conferido às '+st.at+'.':monAuto()?'A primeira conferência começa em alguns segundos.':'Ainda não conferido.';
+ monUI.status.textContent=st.busy?st.note:st.err?'Não conferido. '+st.err:st.at?'Conferido às '+st.at+'.'+monBad():monAuto()?'A primeira conferência começa em alguns segundos.':'Ainda não conferido.';
  monUI.status.className=st.err&&!st.busy?'warn':'muted';
  const ready=!!st.pays;for(const k of ['newHead','news','lateHead','late'])monUI[k].hidden=!ready;
  monUI.undo.hidden=!st.undo;if(st.undo)monUI.undo.textContent='Desfazer Visto de '+st.undo.name;

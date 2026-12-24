@@ -105,6 +105,8 @@ function writeReply(w,status,j){
  if(j.success!==true)return out('unknown','no_success');
  const opps=[j.opportunity_id,j.opportunity?.id,j.activity?.opportunity_id,j.interaction?.opportunity_id,j.card?.opportunity_id,next?.opportunity_id].filter(v=>v!=null&&v!=='');
  if(opps.some(v=>String(v)!==w.opp))return out('unknown','other_card');
+ // Registro sem próximo contato (ligação avulsa): não nasce compromisso. A prova é o número do registro novo.
+ if(w.kind==='save_interaction'&&!w.planned)return replyId(j.interaction_id)?out('confirmed','confirmed'):out('unknown','no_interaction_id');
  if(!key)return out('unknown','no_activity_id');
  const wrongOwner=a=>[a?.owner_id,a?.assigned_to].some(v=>v!=null&&v!==''&&String(v)!==w.me);
  if(w.kind==='complete_activity'){

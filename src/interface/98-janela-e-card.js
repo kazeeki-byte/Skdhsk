@@ -32,12 +32,16 @@ const IF_ICON={hoje:'M4 6h16v14H4zM4 10h16M8 3v4M16 3v4',clientes:'M4 6h16M4 12h
 function ifIcon(parent,k,size=22){const N='http://www.w3.org/2000/svg',s=document.createElementNS(N,'svg'),d=document.createElementNS(N,'path');for(const [a,v] of Object.entries({width:size,height:size,viewBox:'0 0 24 24',fill:'none',stroke:'currentColor','stroke-width':2,'stroke-linecap':'round','stroke-linejoin':'round','aria-hidden':'true'}))s.setAttribute(a,v);d.setAttribute('d',IF_ICON[k]);s.append(d);parent.prepend(s);return s;}
 function ifTab(k){ifV.tab=k;ifV.limit=IF_LIST;ifCloseSheet();ifUI.main.scrollTop=0;ifDrawNow();ifFeed();}
 function ifFunil(p){if(ifV.p===p)return;ifV.p=p;ifOwnMarks.clear();ifV.f={...ifV.f,etapa:'',tempo:null};ifV.limit=IF_LIST;ifV.more=false;if(ifUI){ifCloseSheet();ifDrawNow();ifFeed();}}
-// Lê o que falta: a cadência dos seus cards e, depois, os cards de todos do funil escolhido.
+// Lê o que falta: a cadência dos seus cards e, depois, os cards de todos do funil escolhido. Uma aba lê por vez; quem espera recebe pronto o que a outra leu.
 async function ifFeed(force=false){
  if(!ifOn()||ifV.min&&!force||!DEFAULTS[ifV.p]||ifV.feeding)return;ifV.feeding=true;
+ const old=x=>!x||Date.now()-x>JN_FRESH,gap=()=>[...jnInfo.keys()].some(k=>!jnCards()[k]);
  try{
-  jnRead.stop=false;if(force||!jnRead.at||Date.now()-jnRead.at>9e5)await jnReadAll(force);
-  const b=ifBoards[ifV.p];if(!jnRead.stop&&(force||!b||Date.now()-b.at>9e5)&&!traffic.paused('batch'))await ifReadBoard(ifV.p);
+  jnRead.stop=false;if(!force&&!jnRead.at)await jnAsk();
+  if(force||old(jnRead.at)||old(ifBoards[ifV.p]?.at)||gap())await navigator.locks.request('sphubs-janela-leitura',async()=>{
+   if(force||old(jnRead.at)||gap())await jnReadAll(force);
+   if(!jnRead.stop&&(force||old(ifBoards[ifV.p]?.at))&&!traffic.paused('batch'))await ifReadBoard(ifV.p);
+  });
  }catch(e){fault('interface','leitura','geral','operacional',e,{recoverable:true});}finally{ifV.feeding=false;ifDraw();}
 }
 function ifBar(){
@@ -104,7 +108,7 @@ function ifCardDraw(){
   ifCard={id:ctx.r.id,p:ctx.p,host,sh,sig:'',box:el('div',undefined,sh,'k')};ifNames.set(ctx.r.id,ctx.r.name);
   ifEnsure(ctx.r.id,ctx.p).catch(e=>{if(ifCard?.id===ctx.r.id){ifCard.error=e.message;ifCardDraw();}});
  }
- ifLooseSet(ctx.r.id,ctx.p);const c=ifFind(ctx.r.id,ifSnap(ctx.p)),bt=window.crm360CenterState?.bootstrap,owner=ifOwnerNow?.k===ctx.r.id&&ifOwnerNow.boot===bt?ifOwnerNow.owner:id(bt?.opportunity?.owner_id),who=owner||c.ownerId,sig=JSON.stringify([c.s,c.kind,c.day,c.tags,who,ifBusyText(c),c.unread,ifCard.error,jnRead.running]);
+ ifLooseSet(ctx.r.id,ctx.p);const c=ifFind(ctx.r.id,null,ctx.p),bt=window.crm360CenterState?.bootstrap,owner=ifOwnerNow?.k===ctx.r.id&&ifOwnerNow.boot===bt?ifOwnerNow.owner:id(bt?.opportunity?.owner_id),who=owner||c.ownerId,sig=JSON.stringify([c.s,c.kind,c.day,c.tags,who,ifBusyText(c),c.unread,ifCard.error,jnRead.running]);
  if(ifCard.sig===sig)return;ifCard.sig=sig;const b=ifCard.box;b.replaceChildren();c.p=ctx.p;
  const alert=(t,l,opt)=>{const a=el('div',undefined,b,'al');el('span',t,a);ifB(a,l,()=>ifSend([{...c,nome:ctx.r.name,ownerId:who}],()=>({how:'dados',opt}),l==='Assumir'?'agora é seu'+(ifMyTag()?', com a sua tag':''):'tag '+sanTagCatalog[ifMyTag()]));};
  if(who&&who!==ME_ID&&!c.job&&!c.wait)alert('Este card é de '+ifWho(who)+'.','Assumir',{owner:ME_ID,tag:ifMyTag()?'sync':''});
@@ -138,7 +142,8 @@ function ifTickNow(){
  }else if(d)ifCardDraw();else if(ifCard)ifCardDraw();
  const sig=[ifMarks().size,[...ifMarks()].at(-1),boardMode].join();if(sig!==ifV.sig){ifV.sig=sig;ifDrawNow();}
  if(ifV.listen>Date.now()&&driveBusy!==ifV.driving){ifV.driving=driveBusy;ifDraw();}else if(driveBusy&&ifV.tab==='hoje')ifDraw();
- if(ifV.tab==='resultados'&&ifV.monAt!==monState.at+monState.note){ifV.monAt=monState.at+monState.note;ifDraw();}
+ // Pagamento novo aparece em Hoje e em Resultados assim que o monitor termina.
+ if(['hoje','resultados'].includes(ifV.tab)&&ifV.monRev!==monState.rev){ifV.monRev=monState.rev;ifDraw();}
  ifFoot();
  if(!ifV.min&&!d&&!jnRead.running&&jnRead.at&&Date.now()-jnRead.at>9e5&&!jnPending&&!ifV.sheet)ifFeed();
 }

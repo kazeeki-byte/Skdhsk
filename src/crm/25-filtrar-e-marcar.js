@@ -57,7 +57,7 @@ function ffOptions(){
  return o;
 }
 async function ffGet(path,q){
- return (await readFinancialJSON('/admin/crm_kanban360/kanban/'+path+'?'+new URLSearchParams(q),{cache:'no-store',timeoutMs:25000,slowMs:BLOCK_SLOW_MS},'batch'))?.data;
+ return (await readFinancialJSON('/admin/crm_kanban360/kanban/'+path+'?'+new URLSearchParams(q),{cache:'no-store',timeoutMs:25000},'batch'))?.data;
 }
 // Todos os cards do funil que passam nos filtros q, por etapa: [{name,id,cards}]. O total de cada etapa tem de fechar com o do CRM.
 async function boardStages(p,q,check,each){

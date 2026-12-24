@@ -1,26 +1,133 @@
-// 0.10.0.0: Gravação por trás. Cada pedido entra numa fila e é feito pelo próprio CRM, num quadro escondido com o card aberto: os mesmos
-// campos e botões de sempre, sem ocupar a tela. Antes de gravar, confere o card no servidor; depois, relê e só então dá como gravado.
-// Se a resposta se perder, relê o histórico: o que já entrou não é repetido e o que ficou em dúvida para e espera uma decisão.
-const JN_QUEUE_KEY='sphubs-janela-fila-v1';
-const jnRun={running:false,job:'',pause:'',step:'',leaving:false};
+// 0.10.0.0: Gravação por trás. Cada pedido entra numa fila e é gravado sem ocupar a tela. Antes de gravar, confere o card no servidor; só dá como gravado
+// com a confirmação do CRM. Se a resposta se perder, relê o histórico: o que já entrou não é repetido e o que ficou em dúvida para e espera uma decisão.
+// 0.12.0.0: o atendimento vai direto ao CRM, com os mesmos campos do botão Registrar, e a resposta do CRM é a prova. São três pedidos (ler o card, registrar,
+// concluir o compromisso anterior) no lugar de dez. O quadro escondido, com a página inteira do CRM, ficou só de reserva para o caso de recusa.
+// Cada pedido tem o próprio registro no navegador: na lista única, duas abas gravando ao mesmo tempo podiam apagar o pedido uma da outra (medido: 10 de 200).
+const JN_QUEUE_KEY='sphubs-janela-fila-v1',JN_JOB_KEY='sphubs-janela-pedido-',JN_DIRECT_KEY='sphubs-janela-direta-v1';
+const JN_WAITS=[2000,5000,10000,20000,40000]; // repetições depois de queda de rede ou CRM fora do ar, sempre conferindo antes
+const JN_PRE_MIN=6,JN_PRE_MS=120000; // lote: a partir de quantos pedidos vale a leitura em bloco, e por quanto tempo ela serve
+const jnRun={running:false,mine:false,job:'',pause:'',step:'',leaving:false};
+const jnJobOk=j=>!!j&&typeof j.jid==='string'&&!!id(j.id)&&!!DEFAULTS[j.p]&&['registrar','adiar','perder','dados'].includes(j.how)&&['fila','gravando','erro'].includes(j.st)&&typeof j.note==='string'&&(!j.date||validDay(j.date)&&/^\d{2}:\d{2}$/.test(j.time));
+const jnOldQueue=()=>{const v=localStorage.getItem(JN_QUEUE_KEY)===null?{}:read(localStorage,JN_QUEUE_KEY);return Array.isArray(v.jobs)?v.jobs.filter(jnJobOk):[];};
 function jnQueue(){
- const v=read(localStorage,JN_QUEUE_KEY),ok=j=>j&&typeof j.jid==='string'&&id(j.id)&&DEFAULTS[j.p]&&['registrar','adiar','perder','dados'].includes(j.how)&&['fila','gravando','erro'].includes(j.st)&&typeof j.note==='string'&&(!j.date||validDay(j.date)&&/^\d{2}:\d{2}$/.test(j.time));
- return Array.isArray(v.jobs)?v.jobs.filter(ok):[];
+ const out=[];
+ for(const key of localStorage.keys())if(key.startsWith(JN_JOB_KEY)){const j=read(localStorage,key);if(jnJobOk(j)&&key===JN_JOB_KEY+j.jid)out.push(j);}
+ const has=new Set(out.map(j=>j.jid));for(const j of jnOldQueue())if(!has.has(j.jid))out.push(j);
+ const at=j=>j.at||parseInt(j.jid,36)||0;
+ return out.sort((a,b)=>at(a)-at(b)||(a.n||0)-(b.n||0));
 }
-function jnQueueSave(jobs){persistChecked(localStorage,JN_QUEUE_KEY,{jobs});}
-function jnJobSet(job,patch){Object.assign(job,patch);const q=jnQueue(),i=q.findIndex(x=>x.jid===job.jid);if(i<0)throw Error('Pedido saiu da fila em outra aba.');q[i]=job;jnQueueSave(q);jnDraw();}
-function jnJobDrop(jid){jnQueueSave(jnQueue().filter(x=>x.jid!==jid));}
+const jnJobPut=job=>persistChecked(localStorage,JN_JOB_KEY+job.jid,job);
+function jnQueueAdd(jobs){const at=Date.now();jobs.forEach((j,n)=>jnJobPut(Object.assign(j,{at,n})));}
+function jnJobSet(job,patch){
+ if(localStorage.getItem(JN_JOB_KEY+job.jid)===null&&!jnOldQueue().some(x=>x.jid===job.jid))throw Error('Pedido saiu da fila em outra aba.');
+ Object.assign(job,patch);jnJobPut(job);jnDraw();
+}
+function jnJobDrop(jid){
+ localStorage.removeItem(JN_JOB_KEY+jid);
+ const old=jnOldQueue();if(old.some(x=>x.jid===jid))persistChecked(localStorage,JN_QUEUE_KEY,{jobs:old.filter(x=>x.jid!==jid)});
+}
+// Lista das versões até a 0.11.1.1: passa para um registro por pedido. Só com a trava da fila na mão, quando nenhuma aba antiga está gravando.
+function jnQueueMove(){if(localStorage.getItem(JN_QUEUE_KEY)===null)return;for(const j of jnOldQueue())if(localStorage.getItem(JN_JOB_KEY+j.jid)===null)jnJobPut(j);localStorage.removeItem(JN_QUEUE_KEY);}
 function jnBusyCard(k){return jnQueue().some(j=>j.id===k)||jnPending?.items.some(x=>x.id===k)||false;}
 async function jnWaitWriter(){while(jnRun.job&&!jnRead.stop)await wait(300);}
 const jnStop=(text,extra={})=>Object.assign(Error(text),extra);
+// ---------- Conferência ----------
+// Card como está no servidor. Dados e histórico vêm no mesmo pedido; card com mais registros do que cabem ali (15) pede também a lista maior.
 async function jnSnap(job){
- const b=(await readFinancialJSON('/admin/crm_kanban360/opportunity_center/load/'+job.id,{cache:'no-store',timeoutMs:25000},'proof'))?.data?.bootstrap,o=b?.opportunity;
- if(!o||id(o.id??o.opportunity_id)!==job.id||id(b.current_staff_id)!==ME_ID)throw jnStop('O CRM não confirmou o usuário ou o card.');
+ const b=await crmCard(job.id),o=b.opportunity;
  if(id(o.owner_id)!==ME_ID)throw jnStop('O card não está mais no seu nome.');
  if(id(o.pipeline_id)!==job.p)throw jnStop('O card mudou de funil.');
  if(o.won_at||o.lost_at||!['open','aberto'].includes(fold(o.status)))throw jnStop('O card já foi encerrado no CRM.');
- return jnTimeline(job.id,'proof');
+ return jnFromBoot(job.id,b)||jnTimeline(job.id,'proof');
 }
+// Lote: uma leitura em bloco diz de uma vez quais cards continuam como a janela mostra. Esses não são relidos um a um antes de gravar.
+const jnPre=new Map(); // card → {c,at}
+async function jnPreload(){
+ const jobs=jnQueue().filter(j=>j.st==='fila'&&!j.sent&&(j.how==='registrar'||j.how==='adiar'||j.how==='perder'&&j.owner===ME_ID)),now=Date.now();
+ if(jobs.length<JN_PRE_MIN||now-(jnPre.get(jobs[0].id)?.at||0)<JN_PRE_MS)return;
+ jnRun.step='conferindo o lote';jnDrawFoot();jnPre.clear();const ids=jobs.slice(0,BLOCK_MAX).map(j=>j.id);
+ let got=new Map();try{got=await crmBlock('1',ids,'proof');}catch(e){if(traffic.snapshot().reload)throw e;fault('janela','gravar','bloco','operacional',e,{recoverable:true});}
+ for(const k of ids)jnPre.set(k,{c:got.get(k)||null,at:Date.now()});
+}
+function jnPreCard(job){
+ const x=jnPre.get(job.id);if(!x)return null;
+ // Serve uma vez só. O registro fica, vazio, para o bloco não ser repetido por causa dele.
+ jnPre.set(job.id,{c:null,at:x.at});const c=x.c;
+ return !job.sent&&c&&Date.now()-x.at<JN_PRE_MS&&String(c.id)===job.id&&String(c.pipeline_id)===job.p&&String(c.owner_id)===ME_ID&&c.status==='open'&&!c.won_at&&!c.lost_at?c:null;
+}
+function jnBefore(job){
+ const c=jnPreCard(job),old=c&&jnCards()[job.id];
+ return old&&!old.lite&&old.sig&&old.sig===blockSign(c)?{...old,inter:[]}:jnSnap(job);
+}
+async function jnSettle(job,want){
+ let snap;for(const ms of [0,700,1500,2000,3000,4000]){if(ms)await wait(ms);snap=await jnSnap(job);if(want.includes(jnJobState(job,snap)))return snap;}
+ throw jnStop('A gravação foi enviada, mas o CRM ainda não a mostra.',{lost:true});
+}
+// ---------- Envio direto ----------
+const jnWhy=j=>{const t=norm(String(j?.message||j?.error||'')).slice(0,140).replace(/\.$/,'');return t?': '+t:'';};
+const jnDirectOn=()=>read(localStorage,JN_DIRECT_KEY).off!==VERSION;
+// Recusa que vale para a conta toda (sessão, permissão, excesso de pedidos): para a fila. Nada foi gravado.
+function jnRefused(job,status){
+ jnJobSet(job,{sent:0});
+ if(status===429)throw jnStop('O CRM pediu para esperar.',{held:true});
+ // Primeira recusa por permissão pode ser a sessão. Depois de recarregar, é o card: ele fica de lado e o resto da fila segue.
+ if(status===403){if(job.denied)throw jnStop('O CRM não deixa a sua conta gravar neste card.');jnJobSet(job,{denied:1});}
+ throw jnStop([401,419].includes(status)?'A sessão do CRM expirou.':'O CRM recusou a gravação'+(status?' (HTTP '+status+')':'')+'.',{pause:true,reload:true});
+}
+// Os campos são os do formulário do CRM (conferidos no código da página em 24/12/2026), inclusive o anexo vazio. A chave do pedido não muda se ele for repetido.
+function jnForm(job){
+ const f=new FormData();
+ for(const [k,v] of Object.entries({channel:job.ch,body:job.note,idempotency_key:job.idem,schedule_enabled:job.date?'1':'0',next_owner_id:ME_ID,next_date:job.date||'',next_time:job.date?job.time:''}))f.append(k,v);
+ f.append('attachment',new File([],'',{type:'application/octet-stream'}),'');return f;
+}
+const jnDue=job=>job.date?job.date+' '+job.time:'';
+const jnNow=()=>dateKey(new Date())+' '+new Date().toTimeString().slice(0,8);
+const jnCardOf=j=>j?.card||j?.data?.card||null;
+// Depois da resposta do CRM: o histórico lido antes mais o que acabou de entrar, sem reler.
+function jnNext(job,snap,w){return {...jnAdvance(snap,{note:job.note,at:jnNow(),due:jnDue(job),...w},cadCfg(),ME_ID,{text:payText,dayOf:cadHistDay}),card:w.card};}
+async function jnRegister(job,snap,step){
+ const w={kind:'save_interaction',opp:job.id,planned:jnDue(job),me:ME_ID,oldKey:job.key,known:snap.pend.map(x=>x.key)};
+ if(!job.idem)jnJobSet(job,{idem:'occ_'+job.id+'_'+Date.now()+'_'+Math.random().toString(36).slice(2,10)});
+ let res=null,refused='';
+ if(jnDirectOn()){
+  step('gravando');res=await crmPost(CRM_CENTER+'save_interaction/'+job.id,jnForm(job),()=>jnJobSet(job,{sent:Date.now()}));
+  if([401,403,419,429].includes(res.status))jnRefused(job,res.status);
+  // Recusa clara (campos ou regra do CRM): nada entrou. Tenta uma vez pelo formulário do próprio CRM antes de incomodar.
+  if(writeReply(w,res.status,res.json).verdict==='refused'){refused='HTTP '+res.status+jnWhy(res.json);jnJobSet(job,{sent:0});}
+ }
+ if(!res||refused)res=await jnByFrame(job,job.key?[job.key]:[],fr=>jnFrameSave(fr,job),step);
+ const out=writeReply(w,res.status,res.json);
+ if(out.verdict==='refused'){jnJobSet(job,{sent:0});throw jnStop('O CRM não aceitou a gravação'+jnWhy(res.json)+'.');}
+ // Passou pelo formulário e não direto: o CRM mudou o que espera. Nesta versão, grava só pelo formulário.
+ if(refused){persistChecked(localStorage,JN_DIRECT_KEY,{off:VERSION});fault('janela','gravar','envio_direto','operacional',Error(refused),{recoverable:true});}
+ rbBoardCard(job.id,res.json);
+ if(out.verdict==='confirmed')return jnNext(job,snap,{inter:replyId(res.json.interaction_id),newKey:out.key,card:jnCardOf(res.json)});
+ step('conferindo');return jnSettle(job,['concluir','feito']);
+}
+async function jnComplete(job,snap,step){
+ step('concluindo o anterior');
+ const next=snap.pend.find(x=>x.key!==job.key&&x.due===jnDue(job)),w={kind:'complete_activity',opp:job.id,planned:jnDue(job),me:ME_ID,oldKey:job.key,newKey:next?.key||'',known:[]};
+ let res=await crmPost(CRM_CENTER+'complete_activity/'+job.id,{activity_id:job.key,result:''});
+ if([401,403,419,429].includes(res.status))jnRefused(job,res.status);
+ if(writeReply(w,res.status,res.json).verdict==='refused')res=await jnByFrame(job,[job.key],fr=>jnFrameComplete(fr,job),step);
+ const out=writeReply(w,res.status,res.json);
+ if(out.verdict==='refused')throw jnStop('O atendimento entrou, mas o CRM não aceitou concluir o compromisso anterior'+jnWhy(res.json)+'.');
+ rbBoardCard(job.id,res.json);
+ if(out.verdict==='confirmed')return jnNext(job,snap,{oldKey:job.key,card:jnCardOf(res.json)});
+ step('conferindo');return jnSettle(job,['feito']);
+}
+// Adiar usa o mesmo envio direto do lote. O pedido é marcado como enviado antes de sair.
+async function jnPostpone(job,snap,step){
+ step('gravando');const res=await rbPost(job.id,{key:job.key,date:job.date,time:job.time,note:job.note},null,()=>jnJobSet(job,{sent:Date.now()}));
+ if(res.reply==='reload'||res.status===429)jnRefused(job,res.status);
+ if(res.reply==='refused'){jnJobSet(job,{sent:0});throw jnStop('O CRM não aceitou a nova data'+jnWhy(res.json)+'.');}
+ if(res.reply==='ok'){
+  const card=jnCardOf(res.json);rbBoardCard(job.id,res.json);
+  if(blockSaved(card,{opp:job.id,key:job.key,desired:jnDue(job),me:ME_ID}))return jnNext(job,snap,{oldKey:job.key,newKey:job.key,card});
+ }
+ step('conferindo');return jnSettle(job,['feito']);
+}
+// ---------- Reserva: o formulário do próprio CRM, num quadro escondido ----------
 // 0.11.1.0: no quadro escondido só interessa o card. Os outros pedidos da página (quadro, avisos, textos rápidos, WhatsApp) ficavam na frente
 // da gravação, porque o CRM atende um por vez. Medido em 24/12/2026, só leitura: card pronto em 3,4 s com eles e 1,7 s sem.
 const JN_SKIP=/zpro_attendance\/bootstrap|\/crm_kanban360\/(?:opportunity_center\/templates|kanban\/(?:data|cards-status|new_opportunities)|task_alerts\/|referrals\/)|\/agenda360\/alertas\//;
@@ -40,22 +147,27 @@ async function jnFrame(job){
  return {f,close,get w(){return f.contentWindow;},get d(){return f.contentDocument;}};
 }
 async function jnUntil(fn,label,ms){const end=Date.now()+ms;while(Date.now()<end){let v=null;try{v=fn();}catch(e){if(e.final)throw e;}if(v)return v;await wait(100);}throw jnStop('O CRM demorou: '+label+'.');}
-const jnSeen=e=>!!e&&e.getClientRects().length>0;
+async function jnByFrame(job,keys,fn,step){
+ step('abrindo o card');const fr=await jnFrame(job);
+ try{await jnReady(fr,job,keys);step('gravando');return await fn(fr);}finally{fr.close();}
+}
 // Clica e espera a resposta da rota pedida, deste card. Marca o envio antes do clique: daqui em diante nada é repetido sem conferir.
 async function jnSend(fr,job,route,click){
  const w=fr.w,jq=w.jQuery;if(typeof jq!=='function')throw jnStop('O CRM não carregou por completo.');
- let res=null;const re=new RegExp('/opportunity_center/'+route+'/'+job.id+'(?:[/?]|$)'),on=(_e,x,o)=>{if(re.test(String(o?.url||'')))res=x;};
- jq(fr.d).on('ajaxComplete.sphubsJanela',on);
+ let res=null,left=false;const re=new RegExp('/opportunity_center/'+route+'/'+job.id+'(?:[/?]|$)'),mine=o=>re.test(String(o?.url||'')),doc=jq(fr.d);
+ doc.on('ajaxSend.sphubsJanela',(_e,_x,o)=>{if(mine(o))left=true;}).on('ajaxComplete.sphubsJanela',(_e,x,o)=>{if(mine(o))res=x;});
  try{
   jnJobSet(job,{sent:Date.now()});click();
-  const end=Date.now()+90000;while(!res&&Date.now()<end)await wait(100);
+  const began=Date.now();while(!res&&Date.now()-began<90000){
+   // O CRM confere os campos antes de enviar. Se nada saiu em 5 s, nada foi gravado: não há o que esperar.
+   if(!left&&Date.now()-began>5000){jnJobSet(job,{sent:0});throw jnStop('O CRM não enviou a gravação. Abra o card e confira.');}
+   await wait(100);
+  }
   if(!res)throw jnStop('O CRM não respondeu ao salvar.',{lost:true});
-  let j=res.responseJSON;if(!j)try{j=JSON.parse(res.responseText);}catch{}
-  if([401,403,419,429].includes(res.status)){traffic.failure(res.status,'','native',route,'POST');jnJobSet(job,{sent:0});throw jnStop([401,419].includes(res.status)?'A sessão do CRM expirou.':'O CRM recusou a gravação (HTTP '+res.status+').',{pause:true,reload:true});}
-  if(res.status<200||res.status>299)throw jnStop('O CRM respondeu com erro '+(res.status||'de rede')+' ao salvar.',{lost:true});
-  if(j?.success===false){jnJobSet(job,{sent:0});throw jnStop('O CRM não aceitou a gravação.');}
-  return {status:res.status,j};
- }finally{try{jq(fr.d).off('ajaxComplete.sphubsJanela',on);}catch{}}
+  let json=res.responseJSON;if(!json)try{json=JSON.parse(res.responseText);}catch{}
+  if([401,403,419,429].includes(res.status)){traffic.failure(res.status,'','native',route,'POST');jnRefused(job,res.status);}
+  return {status:res.status,json};
+ }finally{try{doc.off('.sphubsJanela');}catch{}}
 }
 function jnSet(w,e,v){e.value=v;w.jQuery(e).trigger('input').trigger('change');if(e.value!==v)throw jnStop('O CRM não aceitou o preenchimento.');}
 async function jnReady(fr,job,keys){
@@ -63,16 +175,7 @@ async function jnReady(fr,job,keys){
  await jnUntil(()=>{const s=fr.w.crm360CenterState;return String(s?.oppId)===job.id&&s.bootstrap&&q('.crm360-occ-save-btn')&&q('#crm360-occ-body')&&keys.every(k=>q('.crm360-occ-complete-activity[data-activity-id="'+k+'"]'));},'abrir o card',45000);
  await wait(400);
 }
-// 0.10.3.0: adiar usa o mesmo envio direto do lote, sem abrir o card. O pedido é marcado como enviado antes de sair.
-async function jnPostpone(job){
- const res=await rbPost(job.id,{key:job.key,date:job.date,time:job.time,note:job.note},null,()=>jnJobSet(job,{sent:Date.now()}));
- if(res.reply==='ok')return;
- if(res.reply==='lost')throw jnStop('O CRM não respondeu ao salvar.',{lost:true});
- jnJobSet(job,{sent:0});
- if(res.reply==='reload')throw jnStop([401,419].includes(res.status)?'A sessão do CRM expirou.':'O CRM recusou a gravação (HTTP '+res.status+').',{pause:true,reload:true});
- throw jnStop('O CRM não aceitou a gravação.');
-}
-async function jnRegister(fr,job){
+async function jnFrameSave(fr,job){
  const {d,w}=fr,q=s=>d.querySelector(s),on=()=>q('#crm360-occ-schedule-enabled')?.value==='1';
  if(norm(q('#crm360-occ-body').value))throw jnStop('Há um rascunho neste card no CRM.');
  const tab=q('#crm360-channel-tab-'+job.ch+'-'+job.id);if(!tab)throw jnStop('Canal não encontrado no CRM.');
@@ -88,23 +191,22 @@ async function jnRegister(fr,job){
  if(!save||save.disabled||!QUICK_CHANNELS[job.ch].save.includes(fold(save.textContent))||q('#crm360-occ-body').value!==job.note||on()!==!!job.date||job.date&&(q('#crm360-occ-next-date').value!==job.date||q('#crm360-occ-next-time').value!==job.time))throw jnStop('O CRM mudou os campos antes de salvar.');
  return jnSend(fr,job,'save_interaction',()=>save.click());
 }
-async function jnComplete(fr,job){
+async function jnFrameComplete(fr,job){
  const box=()=>{const e=fr.d.querySelector('.crm360-occ-complete-activity[data-activity-id="'+job.key+'"]');return e&&!e.checked&&!e.disabled?e:null;};
  const e=await jnUntil(box,'achar o compromisso anterior',15000);await wait(500);
- await jnSend(fr,job,'complete_activity',()=>(box()||e).click());
+ return jnSend(fr,job,'complete_activity',()=>(box()||e).click());
 }
+// ---------- Fila ----------
 async function jnExec(job){
  const step=t=>{jnRun.step=t;jnDrawFoot();};
  if(job.how==='perder')return ifLose(job,step);
  if(job.how==='dados')return ifChange(job,step);
- step('conferindo');let snap=await jnSnap(job);
+ step('conferindo');let snap=await jnBefore(job);
+ const pending=()=>{const mine=snap.pend.filter(x=>x.mine);if(snap.others)throw jnStop('Há um compromisso de outra pessoa neste card. Resolva no CRM.');if(mine.length>1)throw jnStop('O card tem '+mine.length+' compromissos abertos. Resolva no CRM.');return mine[0];};
  // Card que a janela conhecia só pela lista do Kanban: o número do compromisso vem desta leitura, e só se a data for a mesma da tela.
  if(job.lite){
-  const mine=snap.pend.filter(x=>x.mine);
-  if(snap.others)throw jnStop('Há um compromisso de outra pessoa neste card. Resolva no CRM.');
-  if(mine.length>1)throw jnStop('O card tem '+mine.length+' compromissos abertos. Resolva no CRM.');
-  if((mine[0]?.due||'')!==job.due)throw jnStop('O compromisso do card mudou no CRM. Descarte e refaça.');
-  jnJobSet(job,{lite:false,key:mine[0]?.key||''});
+  const own=pending();if((own?.due||'')!==job.due)throw jnStop('O compromisso do card mudou no CRM. Descarte e refaça.');
+  jnJobSet(job,{lite:false,key:own?.key||''});
  }
  let state=jnJobState(job,snap);
  // Envio anterior sem resposta: dá até 90 s para o CRM terminar antes de concluir qualquer coisa.
@@ -112,38 +214,20 @@ async function jnExec(job){
  if(job.sent&&state==='novo')throw jnStop('O CRM não mostra esta gravação. Confira o card e tente de novo.',{retry:true});
  if(state==='mudou')throw jnStop('O compromisso do card mudou no CRM. Descarte e refaça.');
  if(state==='novo'){
-  const mine=snap.pend.filter(x=>x.mine);
-  if(snap.others)throw jnStop('Há um compromisso de outra pessoa neste card. Resolva no CRM.');
-  if(mine.length>1)throw jnStop('O card tem '+mine.length+' compromissos abertos. Resolva no CRM.');
-  if((mine[0]?.key||'')!==(job.key||''))throw jnStop('O compromisso do card mudou no CRM. Descarte e refaça.');
+  if((pending()?.key||'')!==(job.key||''))throw jnStop('O compromisso do card mudou no CRM. Descarte e refaça.');
   if(job.date&&!future(job.date,job.time))throw jnStop('A data escolhida já passou. Escolha outra.');
   if(job.base==null)jnJobSet(job,{base:snap.base});
+  if(job.how==='adiar')return jnPostpone(job,snap,step);
+  snap=await jnRegister(job,snap,step);state=jnJobState(job,snap);
  }
- if(state==='novo'&&job.how==='adiar'){step('gravando');await jnPostpone(job);step('conferindo');return jnSettle(job,['feito']);}
- if(state!=='feito'){
-  step('abrindo o card');const fr=await jnFrame(job);
-  try{
-   await jnReady(fr,job,job.key?[job.key]:[]);step('gravando');
-   if(state==='novo'){
-    const known=snap.pend.map(x=>x.key),boot=fr.w.crm360CenterState?.bootstrap,rep=await jnRegister(fr,job);
-    if(job.key&&job.date){
-     step('concluindo o anterior');
-     // A resposta do CRM já prova o registro novo (mesma regra do card, 0.10.12.0). Na dúvida, relê o histórico antes de concluir.
-     if(writeReply({kind:'save_interaction',opp:job.id,planned:job.date+' '+job.time,me:ME_ID,oldKey:job.key,known},rep.status,rep.j).verdict==='confirmed'){
-      await jnUntil(()=>{const s=fr.w.crm360CenterState;return s.bootstrap!==boot&&!s.processing&&!s.saving;},'atualizar o card',4000).catch(()=>{});await jnComplete(fr,job);
-     }else{snap=await jnSettle(job,['concluir','feito']);if(jnJobState(job,snap)==='concluir')await jnComplete(fr,job);}
-    }
-   }else await jnComplete(fr,job);
-  }finally{fr.close();}
-  step('conferindo');snap=await jnSettle(job,['feito']);
+ // O atendimento entrou sem o próximo passo. Com compromisso aberto, ele é levado para a data pedida; a nota não é gravada de novo.
+ if(state==='semdata'){
+  if(!snap.pend.some(x=>x.key===job.key))throw jnStop('O atendimento entrou no CRM, mas sem o próximo contato. Abra o card e marque a data.');
+  jnJobSet(job,{how:'adiar',note:'',sent:0});return jnPostpone(job,snap,step);
  }
- return snap;
+ return state==='concluir'?jnComplete(job,snap,step):snap;
 }
-async function jnSettle(job,want){
- let snap;for(let i=0;i<6;i++){if(i)await wait(1500);snap=await jnSnap(job);if(want.includes(jnJobState(job,snap)))return snap;}
- throw jnStop('A gravação foi enviada, mas o CRM ainda não a mostra.',{lost:true});
-}
-// Depois de conferido no servidor: cadência deste navegador, resultado do dia e ocupação da agenda.
+// Depois de confirmado no CRM: cadência deste navegador, resultado do dia e ocupação da agenda.
 function jnFinish(job,snap){
  ifCardStale(job.id);
  if(job.how==='perder'||job.how==='dados')return ifFinish(job,snap);
@@ -152,31 +236,58 @@ function jnFinish(job,snap){
  if(job.next){if(old?.st==='ativa'&&old.c!==job.next.c)cadEnd(job.p,job.id,'respondeu',{auto:true});cadPut(job.p,job.id,job.next);}
  else if(job.outcome)cadAutoAnswer(job.p,job.id,job.outcome);
  if(job.date)try{rbLedgerPut(job.p,job.id,job.date);}catch{}
- jnJobDrop(job.jid);jnStore(job.p,job.id,snap);jnSaveCards();
+ jnJobDrop(job.jid);jnStore(job.p,job.id,snap,{sig:blockSign(snap.card),u:snap.exact===false?'':jnListSign(snap.card)});jnSaveCards();
+ jnTell('card',{k:job.id,card:snap.card||null});
+}
+// O próximo que pode ir agora. Quem espera uma nova tentativa não segura os outros. Devolve também quanto falta para o primeiro da espera.
+function jnNextJob(){
+ const list=jnQueue().filter(j=>j.st!=='erro'),now=Date.now(),job=list.find(j=>!(j.after>now));
+ return {job,left:job||!list.length?0:Math.min(...list.map(j=>j.after))-now};
+}
+// Espera que termina antes se a internet voltar. Só a aba que está gravando mexe nos pedidos.
+let jnWake=()=>{};
+const jnRest=ms=>Promise.race([wait(ms),new Promise(r=>{jnWake=r;})]);
+window.addEventListener('online',()=>{if(!jnRun.mine)return;for(const j of jnQueue())if(j.after)jnJobSet(j,{after:0});jnWake();});
+async function jnRunOne(job){
+ let began=false,got=null;
+ try{
+  await executionLock(async()=>{began=true;jnRun.job=job.jid;jnJobSet(job,{st:'gravando',after:0});got={snap:await traffic.first(()=>jnExec(job))};},60000);
+ }catch(e){
+  if(!began){jnRun.step='esperando outra operação terminar';jnDrawFoot();await wait(2000);return;}
+  if(!got){
+   fault('janela','gravar',job.how,'operacional',e,{recoverable:true});const tries=job.tries||0;
+   if(!jnQueue().some(x=>x.jid===job.jid))return;
+   if(e.pause||traffic.snapshot().reload){jnJobSet(job,{st:'fila'});jnRun.pause=e.message;jnRun.reload=!!e.reload||!!traffic.snapshot().reload;}
+   // Pausa pedida pelo CRM ou internet fora do ar: não conta como tentativa. O resto volta para a fila com espera crescente; cada volta começa conferindo.
+   else if(e.held||navigator.onLine===false)jnJobSet(job,{st:'fila',after:Date.now()+5000});
+   else if((e.lost||e.transient)&&tries<JN_WAITS.length)jnJobSet(job,{st:'fila',tries:tries+1,after:Date.now()+JN_WAITS[tries]});
+   else{jnJobSet(job,{st:'erro',err:e.message});jnSay(jnName(job.id)+': não gravou. '+e.message);}
+   return;
+  }
+ }finally{jnRun.job='';jnRun.step='';}
+ // Daqui em diante o CRM já confirmou. Um problema neste navegador não pode aparecer como "não gravou".
+ const nome=jnName(job.id);
+ try{jnFinish(job,got.snap);jnSay(nome+': gravado e conferido no CRM.');}
+ catch(e){fault('janela','gravar','guardar','critica',e,{recoverable:true});jnJobDrop(job.jid);jnSay(nome+': gravado no CRM, mas não consegui guardar neste navegador. '+e.message);}
 }
 async function jnWork(){
  if(jnRun.running||!navigator.locks?.request)return;
  jnRun.running=true;jnRun.pause='';jnRun.reload=false;
- try{await navigator.locks.request('sphubs-janela-fila',{ifAvailable:true},async lock=>{
-  if(!lock){jnRun.pause='Outra aba está gravando a fila.';return;}
-  for(let job;!jnRun.pause&&(job=jnQueue().find(j=>j.st!=='erro'));){
-   if(traffic.paused('proof')||traffic.paused('native')){if(traffic.snapshot().reload){jnRun.pause='A sessão do CRM expirou.';jnRun.reload=true;break;}jnRun.step='esperando o CRM voltar';jnDrawFoot();await wait(5000);continue;}
-   let began=false;
-   try{
-    await executionLock(async()=>{began=true;jnRun.job=job.jid;jnJobSet(job,{st:'gravando'});jnFinish(job,await jnExec(job));jnSay(jnName(job.id)+': gravado e conferido no CRM.');},60000);
-   }catch(e){
-    if(!began){jnRun.step='esperando outra operação terminar';jnDrawFoot();await wait(4000);continue;}
-    fault('janela','gravar',job.how,'operacional',e,{recoverable:true});
-    if(!jnQueue().some(x=>x.jid===job.jid))jnSay('Gravado no CRM, mas não neste navegador: '+e.message);
-    else if(e.pause||traffic.snapshot().reload){jnJobSet(job,{st:'fila'});jnRun.pause=e.message;jnRun.reload=!!e.reload||!!traffic.snapshot().reload;}
-    // Resposta perdida: volta para a fila uma vez; a próxima passada começa conferindo no servidor, nunca regravando.
-    else if((e.lost||e.transient)&&(job.tries||0)<2)jnJobSet(job,{st:'fila',tries:(job.tries||0)+1});
-    else{jnJobSet(job,{st:'erro',err:e.message});jnSay(jnName(job.id)+': não gravou. '+e.message);}
-   }finally{jnRun.job='';jnRun.step='';}
-   jnDraw();
+ // Uma aba grava por vez. As outras ficam na espera da trava: se a que grava for fechada, a próxima continua sozinha.
+ const free=await navigator.locks.request('sphubs-janela-fila',{ifAvailable:true},lock=>!!lock);
+ if(!free&&jnQueue().some(j=>j.st!=='erro')){jnRun.step='outra aba está gravando';jnDrawFoot();}
+ try{await navigator.locks.request('sphubs-janela-fila',async()=>{
+  jnRun.mine=true;jnRun.step='';jnQueueMove();
+  while(!jnRun.pause){
+   const {job,left}=jnNextJob();if(!job&&!left)break;
+   if(traffic.snapshot().reload){jnRun.pause='A sessão do CRM expirou.';jnRun.reload=true;break;}
+   if(!job||traffic.paused('proof')){jnRun.step=job?'esperando o CRM voltar':navigator.onLine===false?'sem internet, esperando voltar':'esperando para tentar de novo';jnDrawFoot();await jnRest(job?2000:Math.min(left,5000));continue;}
+   await jnPreload();await jnRunOne(job);jnDraw();
   }
  });}catch(e){jnRun.pause=e.message;fault('janela','fila','rodar','critica',e,{recoverable:true});}
- finally{jnRun.running=false;jnRun.job='';jnDraw();}
+ finally{jnRun.running=jnRun.mine=false;jnRun.job='';jnRun.step='';jnDraw();}
 }
-function jnRetry(jid){const j=jnQueue().find(x=>x.jid===jid);if(!j)return;jnJobSet(j,{st:'fila',err:'',sent:0,tries:0});jnWork();}
+function jnRetry(jid){const j=jnQueue().find(x=>x.jid===jid);if(!j)return;jnJobSet(j,{st:'fila',err:'',sent:0,tries:0,after:0});jnWork();}
 window.addEventListener('beforeunload',e=>{if(!jnRun.leaving&&(jnRun.job||jnPending)){e.preventDefault();e.returnValue='';}});
+// Pedido novo em outra aba: esta entra na espera da trava, para continuar se a outra for fechada. Também atualiza o que aparece como "gravando".
+window.addEventListener('storage',e=>{const k=storageKey(e);if(k===null||k.startsWith(JN_JOB_KEY)){if(e.oldValue===null&&e.newValue!==null)jnWork();jnDraw();}});

@@ -1,30 +1,15 @@
 // 0.10.3.0: leitura em bloco. É a consulta que o próprio Kanban faz para se atualizar (POST kanban/cards-status, até 100 cards, não grava).
 // Devolve o card inteiro: responsável, etapa, próxima atividade, prazo e última interação. Card que você não pode ver não vem na resposta.
-const BLOCK_MAX=100,BLOCK_SLOW_MS=15000;
+const BLOCK_MAX=100;
 async function crmBlock(p,ids,scope='batch'){
  const out=new Map();
  for(let n=0;n<ids.length;n+=BLOCK_MAX){
   const c=window.csrfData;if(!c?.token_name||!c.hash)throw Error('Token do CRM não encontrado. Recarregue a página.');
   const body=new URLSearchParams({pipeline_id:p});for(const k of ids.slice(n,n+BLOCK_MAX))body.append('opportunity_ids[]',k);body.set(c.token_name,c.hash);
-  const j=await readFinancialJSON('/admin/crm_kanban360/kanban/cards-status',{method:'POST',body,cache:'no-store',timeoutMs:25000,slowMs:BLOCK_SLOW_MS},scope);
+  const j=await readFinancialJSON('/admin/crm_kanban360/kanban/cards-status',{method:'POST',body,cache:'no-store',timeoutMs:25000},scope);
   for(const [k,card] of blockCards(ids,j.data?.changed))out.set(k,card);
  }
  return out;
-}
-// Gravação direta: o mesmo pedido que o botão do CRM envia. onSend roda imediatamente antes de sair. Nunca repete.
-async function crmPost(url,fields,onSend){
- const c=window.csrfData;if(!c?.token_name||!c.hash)throw Error('Token do CRM não encontrado. Recarregue a página.');
- return traffic.read(async()=>{
-  const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),RB_SLOW_MS),body=new URLSearchParams(fields);body.set(c.token_name,c.hash);
-  onSend();
-  try{
-   const r=await fetch(url,{method:'POST',body,credentials:'same-origin',redirect:'error',signal:abort.signal,headers:{'X-Requested-With':'XMLHttpRequest',Accept:'application/json'}});
-   if(!r.ok)traffic.failure(r.status,r.headers.get('Retry-After')||'','proof',url,'POST');
-   let j=null;try{j=await r.json();}catch{}
-   return {reply:rbReply(r.status,j),status:r.status,json:j};
-  }catch{return {reply:'lost',status:0,json:null};}
-  finally{clearTimeout(timer);}
- },'proof');
 }
 // <pure:bloco>
 function blockCards(ids,changed){

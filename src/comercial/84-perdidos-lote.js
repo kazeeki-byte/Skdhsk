@@ -47,9 +47,7 @@ function plLot(){const u=plUI;return {reason:u.reason.value,other:u.other.value,
 function plCurrent(){const live=plPlan?liveMarkMap():null;return !!plPlan&&plPlan.p===activePipeline()&&boardPid===plPlan.p&&plPlan.ids.length===boardSelection.size&&plPlan.ids.every(k=>boardSelection.has(k)&&live.has(k));}
 const plChosen=()=>(plPlan?.items||[]).filter(x=>x.ok&&x.include);
 async function plLoad(k,p){
- const b=(await readFinancialJSON('/admin/crm_kanban360/opportunity_center/load/'+k,{cache:'no-store',timeoutMs:25000},'proof'))?.data?.bootstrap,o=b?.opportunity;
- if(!o||id(o.id??o.opportunity_id)!==k||id(o.pipeline_id)!==p||id(b.current_staff_id)!==ME_ID)throw Error('Confirme o usuário, o card e o funil no CRM.');
- return b;
+ return crmCard(k,p);
 }
 async function plBlock(p,ids){
  let last;
@@ -68,9 +66,9 @@ async function plRead(p,ids,note){
  for(let n=0;n<rest.length;n+=PL_READS){
   await sanCalm();if(stopScan)throw rbPauseError('Parado por você.','user');
   note?.(n,rest.length);const ks=rest.slice(n,n+PL_READS);
-  const got=await traffic.read(()=>Promise.allSettled(ks.map(k=>performRead('/admin/crm_kanban360/opportunity_center/load/'+k,{cache:'no-store',timeoutMs:25000},'batch'))),'proof',JN_GROUP_SLOW_MS);
+  const got=await traffic.read(()=>Promise.allSettled(ks.map(k=>performRead(CRM_CENTER+crmCardRoute+'/'+k,{cache:'no-store',timeoutMs:25000},'batch'))),'proof');
   got.forEach((g,i)=>{
-   const b=g.value?.data?.bootstrap,o=b?.opportunity;
+   const b=crmBootOf(g.value),o=b?.opportunity;
    if(o&&id(o.id??o.opportunity_id)===ks[i]&&id(b.current_staff_id)===ME_ID)out.set(ks[i],plFromLoad(b));
   });
   if(rbSessionLost())throw rbPauseError(rbReloadText(),'reload');

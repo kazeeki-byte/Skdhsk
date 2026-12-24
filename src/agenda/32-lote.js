@@ -174,7 +174,7 @@ async function rbLoadJSON(r,p,confirmation=false){
   checkOperationAccess();
   if(currentExecution?.proofFailure)throw currentExecution.proofFailure;
  }
- const read=()=>readFinancialJSON('/admin/crm_kanban360/opportunity_center/load/'+r.id,confirmation?{cache:'no-store'}:{},confirmation?'proof':'due');
+ const read=()=>crmCardJSON(r.id,confirmation?{cache:'no-store'}:{},confirmation?'proof':'due');
  let j;
  try{j=await read();}catch(e){
   // Uma segunda consulta GET somente após falha de transporte. Nunca repete o clique.
@@ -264,7 +264,6 @@ async function rbReadServer(r,p){
 }
 // 0.9.8.0: grava sem abrir o card. É o mesmo pedido do botão Reagendar do CRM (atividade, data, hora, observação vazia), então não espera
 // a tela do card nem o painel de WhatsApp. O registro é salvo ANTES do envio e nada é reenviado sem reler o servidor.
-const RB_SLOW_MS=60000;
 function rbPost(k,x,step,onSend){
  return crmPost('/admin/crm_kanban360/opportunity_center/postpone_activity/'+k,{activity_id:x.key,next_date:x.date,next_time:x.time,notes:x.note||''},onSend);
 }
@@ -354,7 +353,7 @@ async function rbSettle(r,p,item,waits=[0,3000,6000,10000]){
   if(ms){rbNote='relendo o card no servidor';await wait(ms);}
   if(stopScan||rbSessionLost()||traffic.paused('proof'))break;
   try{
-   const j=await readFinancialJSON('/admin/crm_kanban360/opportunity_center/load/'+r.id,{cache:'no-store',timeoutMs:25000},'proof'),b=j.data?.bootstrap,o=b?.opportunity;
+   const j=await crmCardJSON(r.id,{cache:'no-store',timeoutMs:25000},'proof'),b=j.data?.bootstrap,o=b?.opportunity;
    if(!o||id(o.id??o.opportunity_id)!==r.id||id(o.pipeline_id)!==p||id(b.current_staff_id)!==ME_ID)break;
    state=rbServerState(b,{opp:r.id,key,old,desired,owner:ME_ID});
    if(state==='done'||state==='old'&&step.httpStatus)break;
