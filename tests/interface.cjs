@@ -78,7 +78,9 @@ async function open(browser,s,{p:funil='1',w=1366,h=860,eu=137}={}){
   if(m[1]==='postpone_activity')c.acts.find(a=>String(a.activity_id)===f.get('activity_id')).due_at=f.get('next_date')+' '+f.get('next_time')+':00';
   if(m[1]==='mark_lost')Object.assign(c,{status:'lost',lost_at:now(),reason:REASONS[f.get('loss_reason_id')],acts:[]});
   if(m[1]==='update_opportunity')c.owner=+f.get('owner_id');if(m[1]==='sync_tags')c.tags=f.getAll('tag_ids[]').map(Number);if(m[1]==='move_stage')c.stage=+f.get('stage_id');
-  c.lock++;if(act==='perdida')return r.abort().catch(()=>{});return ok({success:true,card:{id:c.id}});
+  c.lock++;if(act==='perdida')return r.abort().catch(()=>{});
+  if(m[1]==='save_interaction'&&f.get('on')==='1'&&act!=='seca'){const a=c.acts.at(-1);return ok({success:true,opportunity_id:c.id,interaction_id:c.inter.at(-1).id,activity_id:a.activity_id,activity:{id:a.activity_id,opportunity_id:c.id,owner_id:a.owner_id,due_at:a.due_at}});}
+  return ok({success:true,card:{id:c.id}});
  });
  await p.goto('https://teste.invalid/admin/crm_kanban360/kanban?pipeline_id='+funil);await p.evaluate(eu=>{window.app={user_id:String(eu)};localStorage.setItem('sphubs-silent-alerts-v058','off');localStorage.setItem('sphubs-monitor-auto-v1','off');},eu);s.eu=eu;await p.addScriptTag({content:script});
  p.j=p.locator('#sphubs-interface-v1');p.b=(n,o={})=>p.j.getByRole('button',{name:n,...o});p.t=x=>p.j.getByText(x).first().waitFor({timeout:60000});p.aba=n=>p.j.locator('nav').getByRole('button',{name:n}).click();
@@ -100,14 +102,15 @@ const dentro=async p=>{const a=await p.j.locator('.tool').boundingBox(),v=p.view
   const a=await dentro(p);assert.ok(a.x+a.width>1340&&a.y+a.height>830);await p.t('Clínica Vale Verde');assert.equal(await p.locator('#sphubs-carteira-v02').isVisible(),false);
   for(const t of ['compromisso atrasado','cliente sem compromisso','cliente sem a sua tag','cards de quem saiu'])await p.t(t);await print(p,'1-hoje');assert.equal(s.posts.length,0);
  });
- await test('Não respondeu e Desfazer; depois grava por trás',{},async(p,s)=>{
-  await p.b('Não respondeu').first().click();await p.b('Desfazer').click();await p.t('Desfeito');await p.b('Não respondeu').first().click();await p.gravou(2);
+ await test('Não respondeu em um cliente grava na hora, sem Desfazer',{},async(p,s)=>{
+  const t0=Date.now();await p.b('Não respondeu').first().click();await p.waitForTimeout(150);assert.equal(await p.b('Desfazer').isVisible(),false);await p.gravou(1);assert.ok(Date.now()-t0<5500,'esperou '+(Date.now()-t0));await p.gravou(2);
   assert.deepEqual(s.posts.map(x=>[x.r,x.id]),[['save_interaction','201'],['complete_activity','201']]);assert.equal((await cad(p,'201')).n,2);await p.t('Padaria Dois Irmãos');
  });
  await test('Marcar no Kanban e na lista dá no mesmo; reagendar só os seus, com quem fica de fora',{},async(p,s)=>{
   await p.getByLabel('Marcar oportunidade 203 no SPHubs').check();await p.t('1 cliente marcado');await p.aba('Clientes');await p.b('Caio',{exact:true}).click();await p.ficha.getByRole('button',{name:/^Todos/}).click();await p.ficha.getByRole('button',{name:/^Ver/}).click();
   await p.b('Marcar Mercado Boa Praça').click();await p.b('Marcar Hotel Beira Rio').click();assert.equal(await p.getByLabel('Marcar oportunidade 205 no SPHubs').isChecked(),true);await p.t('3 clientes marcados');await p.t('2 de 3 podem');await print(p,'2-marcados');
   await p.b(/^Reagendar/).click();await p.ficha.getByText(/Mercado Boa Praça é de Thiago/).waitFor();await p.ficha.getByLabel('Outra data').fill(day(9));await print(p,'3-reagendar');await p.ficha.getByRole('button',{name:/^Reagendar 2 para/}).click();await p.t(/2 clientes: próximo contato em/);
+  await p.b('Desfazer').click();await p.t('Desfeito');await p.waitForTimeout(6500);assert.equal(s.posts.length,0);await p.b(/^Reagendar/).click();await p.ficha.getByLabel('Outra data').fill(day(9));await p.ficha.getByRole('button',{name:/^Reagendar 2 para/}).click();await p.t(/2 clientes: próximo contato em/);
   assert.equal(await p.getByLabel('Marcar oportunidade 203 no SPHubs').isChecked(),false);await p.gravou(2);assert.deepEqual(s.posts.map(x=>[x.r,x.id]).sort(),[['postpone_activity','203'],['save_interaction','204']]);assert.equal(pend(s.cards.get('203'))[0].due_at.slice(0,10),util(day(9)));assert.equal(pend(s.cards.get('204'))[0].due_at.slice(0,10),util(day(9)));
   assert.equal(await cad(p,'203'),undefined);
  });
@@ -136,7 +139,7 @@ const dentro=async p=>{const a=await p.j.locator('.tool').boundingBox(),v=p.view
  });
  await test('Card aberto: botões dentro dele gravam, a janela recolhe e volta',{},async(p,s)=>{
   await p.locator('a[data-crm360-open-opportunity="207"]').click();const k=p.locator('[data-sphubs-card]');await k.getByText('Fora da cadência').waitFor();await p.waitForTimeout(600);assert.equal(await p.b('Abrir',{exact:true}).count(),1);await dentro(p);await print(p,'7-card');
-  await k.getByRole('button',{name:'Cobrei assinatura'}).click();await p.t(/cobrei assinatura registrado/);await p.gravou(2);assert.equal(s.posts[0].channel,'whatsapp');assert.match(s.posts[0].body,/assinatura do contrato/);
+  await k.getByRole('button',{name:'Cobrei assinatura'}).click();await p.ficha.getByText('Confira o próximo contato').waitFor();await p.waitForTimeout(700);assert.equal(s.posts.length,0);assert.equal(await p.ficha.getByLabel('Hora').inputValue(),'09:00');await print(p,'13-retorno');await p.ficha.getByRole('button',{name:/^Gravar para .* às 09:00/}).click();await p.t(/cobrei assinatura registrado/);await p.gravou(2);assert.equal(s.posts[0].channel,'whatsapp');assert.match(s.posts[0].body,/assinatura do contrato/);
   await k.getByRole('button',{name:'Mensagem pronta'}).click();await p.ficha.getByRole('button',{name:'Copiar mensagem'}).click();assert.match((await p.evaluate(()=>copias))[0],/assinatura/);
   await k.getByRole('button',{name:'Preparar venda'}).click();await p.locator('dialog.sphubs-sale').waitFor();await p.keyboard.press('Escape');
   await p.locator('.crm360-occ-close').click();await p.b('Recolher').waitFor();await p.locator('a[data-crm360-open-opportunity="205"]').click();await k.getByText('Este card é de Thiago').waitFor();await k.getByRole('button',{name:'Assumir'}).click();await p.gravou(4);assert.equal(s.cards.get('205').owner,137);
@@ -158,6 +161,15 @@ const dentro=async p=>{const a=await p.j.locator('.tool').boundingBox(),v=p.view
   await p.locator('a[data-crm360-open-opportunity="205"]').click();await p.evaluate(()=>{const c=document.querySelector('.crm360-card');c.style.display='none';});await p.waitForTimeout(1200);const k=p.locator('[data-sphubs-card]');
   await k.getByRole('button',{name:'Preparar venda'}).click();await p.locator('dialog.sphubs-sale').waitFor();await p.keyboard.press('Escape');await k.getByRole('button',{name:'Conferir ganho'}).click();await p.ficha.getByText('Conferir ganho').first().waitFor();await p.ficha.getByRole('button',{name:'Voltar'}).first().click();
   await k.getByRole('button',{name:'Assumir'}).click();await p.gravou(2);assert.equal(s.cards.get('205').owner,137);await k.getByRole('button',{name:'Pôr na cadência'}).click();await p.ficha.getByText('Nenhum contato no histórico').waitFor();await p.ficha.getByRole('button',{name:'Pôr 1 cliente na cadência'}).click();await p.gravou(3);assert.match((await cad(p,'205')).c,/novo|proposta/);await k.locator('.dots').waitFor();await print(p,'12-card-pelo-link');
+ });
+ await test('Fora da cadência: data e hora antes de gravar, padrão em Ajustes, Voltar não grava',{},async(p,s)=>{
+  await p.b('Ajustes').click();await p.b(/^Data e hora do retorno/).click();for(let i=0;i<2;i++)await p.ficha.getByRole('button',{name:'Menos um dia'}).click();await p.ficha.getByLabel('Hora').fill('14:30');await p.ficha.getByRole('button',{name:'Salvar'}).click();await p.t(/daqui a 3 dias, às 14:30/);
+  s.on=r=>r==='save_interaction'?'seca':null;await p.aba('Clientes');await p.b(/^Oficina Rota Sul/).click();await p.ficha.getByRole('button',{name:'Em negociação'}).click();await p.ficha.getByRole('button',{name:/às 14:30$/}).waitFor();assert.equal(await p.ficha.getByLabel('Data').inputValue(),util(day(3)));await p.ficha.getByRole('button',{name:'Voltar'}).click();await p.waitForTimeout(7000);assert.equal(s.posts.length,0);
+  await p.b(/^Oficina Rota Sul/).click();await p.ficha.getByRole('button',{name:'Em negociação'}).click();await p.ficha.getByLabel('Hora').fill('');assert.equal(await p.ficha.getByRole('button',{name:/^Escolha data e hora/}).isDisabled(),true);await p.ficha.getByLabel('Data').fill(day(12));await p.ficha.getByLabel('Hora').fill('16:10');await p.ficha.getByRole('button',{name:/às 16:10$/}).click();
+  await p.gravou(2);
+  assert.deepEqual(s.posts.map(x=>x.r),['save_interaction','complete_activity']);assert.equal(s.posts[0].date+' '+s.posts[0].time,day(12)+' 16:10');assert.equal(pend(s.cards.get('203'))[0].due_at,day(12)+' 16:10:00');
+  await p.b(/^Hotel Beira Rio/).click();await p.ficha.getByRole('button',{name:'Pediu para falar depois'}).click();await p.ficha.getByLabel('Hora').fill('11:45');await p.ficha.getByRole('button',{name:/^Reagendar para .* às 11:45/}).click();await p.gravou(3);assert.equal(s.posts[2].time,'11:45');
+  await p.b(/^Escola Pingo/).click();await p.ficha.getByRole('button',{name:'Proposta enviada'}).click();await p.ficha.getByLabel('Data').fill(util(day(6)));await p.ficha.getByLabel('Hora').fill('10:20');await p.ficha.getByRole('button',{name:/às 10:20$/}).click();await p.gravou(5);const cp=await cad(p,'207');assert.deepEqual([cp.c,cp.next],['proposta',util(day(6))]);assert.equal(s.posts[3].channel,'proposal');
  });
  await test('Atender um por um passa pelos marcados',{},async(p,s)=>{
   for(const k of ['201','203'])await p.getByLabel('Marcar oportunidade '+k+' no SPHubs').check();await p.b(/^Atender um por um/).click();await p.t('Atendendo 1 de 2: Clínica Vale Verde');await p.locator('[data-sphubs-card="201"]').waitFor();await p.b('Próximo card').click();await p.locator('[data-sphubs-card="203"]').waitFor();await p.t('Atendendo 2 de 2');await p.b('Terminar').click();await p.t('Você passou por todos');

@@ -68,7 +68,7 @@ function ifCardStale(k){
 }
 // ---------- Pedidos novos na fila ----------
 const ifRule=()=>({me:ME_ID,ownerTag:SAN_OWNER_TAG});
-// list = cards {id,p,nome}; make devolve o pedido de cada um. Mesma regra das outras ações: 6 s para desfazer e só então entra na fila.
+// list = cards {id,p,nome}; make devolve o pedido de cada um. Mesma regra das outras ações: um cliente grava na hora; em lote, 6 s para desfazer.
 function ifPut(list,make,text){
  jnCommit();
  const issue=compatibilityProblem();if(issue&&!/^Aguardando/.test(issue))throw Error(issue);
@@ -82,9 +82,9 @@ function ifPut(list,make,text){
   }catch(e){bad.push(c.nome+' '+e.message);}
  }
  if(!items.length)throw Error(bad[0]?bad[0]+'.':'Nada para fazer.');
- jnPending={items,timer:setTimeout(jnCommit,JN_UNDO_MS)};
+ jnHold(items);
  jnView.msg=(items.length===1?items[0].id&&jnName(items[0].id):items.length+' clientes')+': '+text+'.'+(bad.length?' Ficou de fora: '+bad.slice(0,2).join('; ')+(bad.length>2?' e mais '+(bad.length-2):'')+'.':'');
- jnDraw();
+ if(items.length===1)jnCommit();else jnDraw();
 }
 const ifReload=status=>jnStop([401,419].includes(status)?'A sessão do CRM expirou.':'O CRM recusou a gravação'+(status?' (HTTP '+status+')':'')+'.',{pause:true,reload:true});
 const ifWhy=j=>j?.message?': '+norm(String(j.message)).slice(0,120).replace(/\.$/,''):'';

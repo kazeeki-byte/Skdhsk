@@ -1,5 +1,5 @@
 // node tests/janela.cjs · Janela nova, aba Cadência, de ponta a ponta contra um CRM fictício (servidor no Node; o quadro escondido é uma
-// página de verdade com jQuery e os botões nativos). Sem acesso ao CRM. FILTRO=texto roda só um cenário. PRINTS=pasta salva as telas.
+// página de verdade com jQuery e os botões nativos). Sem acesso ao CRM. FILTRO=texto roda só um cenário. PARTE=1/3 roda um terço deles. PRINTS=pasta salva as telas.
 const {chromium}=require('playwright');
 const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
 const jq=fs.readFileSync(process.env.JQUERY_PATH||require.resolve('jquery/dist/jquery.min.js'),'utf8');
@@ -91,8 +91,8 @@ async function open(browser,s){
 const incluir=async(p,n)=>{await p.linha(n).getByRole('button',{name:'Pôr na cadência'}).click();await p.j.locator('aside').getByRole('button',{name:'Incluir',exact:true}).click();};
 const pend=c=>c.acts.filter(a=>a.status==='pending'),cad=(p,k,f='2')=>p.evaluate(([k,f])=>JSON.parse(localStorage.getItem('sphubs-cadencia-v085')||'{}')[f]?.[k],[k,f]);
 (async()=>{
- const browser=await chromium.launch();let n=0;
- async function test(name,s,fn){if(process.env.FILTRO&&!new RegExp(process.env.FILTRO,'i').test(name))return;const p=await open(browser,s),t=Date.now();
+ const browser=await chromium.launch(),[parte,partes]=(process.env.PARTE||'1/1').split('/').map(Number);let n=0,i=0;
+ async function test(name,s,fn){if(process.env.FILTRO&&!new RegExp(process.env.FILTRO,'i').test(name)||i++%partes!==parte-1)return;const p=await open(browser,s),t=Date.now();
   try{await fn(p,s);assert.deepEqual(p.erros,[]);assert.equal(s.zpro,0,'o painel de WhatsApp não pode carregar no quadro escondido');console.log(++n,name,'('+Math.round((Date.now()-t)/1000)+' s)');}
   catch(e){console.error('FALHOU',name,p.erros,'\n',await p.evaluate(()=>document.querySelector('#sphubs-janela-v1')?.shadowRoot.querySelector('.w')?.innerText.slice(0,2500)).catch(()=>''),'\n',s.posts,await p.evaluate(()=>localStorage.getItem('sphubs-janela-fila-v1')).catch(()=>''));throw e;}
   finally{await p.context().close();}}
@@ -157,8 +157,8 @@ const pend=c=>c.acts.filter(a=>a.status==='pending'),cad=(p,k,f='2')=>p.evaluate
   s.on=()=>'perdida';await p.linha('Padaria').getByLabel(/Próximo contato/).fill(util(day(8)));await p.rodape(/data mudada/);await p.rodape('Tudo gravado');
   assert.equal(s.posts.length,1);assert.equal((await cad(p,'202')).next,util(day(8)));
  });
- await test('Desfazer em 6 s: nada chega ao CRM',base3(),async(p,s)=>{
-  await p.linha('Padaria').getByRole('button',{name:'Não respondeu'}).click();await p.j.getByRole('button',{name:'Desfazer'}).click();await p.waitForTimeout(7000);
+ await test('Desfazer em 6 s, no lote: nada chega ao CRM',base3(),async(p,s)=>{
+  await p.j.getByLabel('Marcar todos').check();await p.j.locator('aside').getByText('2 clientes marcados').waitFor();await p.j.locator('aside').getByRole('button',{name:'Não respondeu'}).click();await p.j.getByRole('button',{name:'Desfazer'}).click();await p.waitForTimeout(7000);
   assert.equal(s.posts.length,0);assert.equal((await cad(p,'202')).n,2);await p.linha('Padaria').waitFor();
  });
  await test('Mudar a data, atrasadas para outro dia e respondeu',base3(),async(p,s)=>{

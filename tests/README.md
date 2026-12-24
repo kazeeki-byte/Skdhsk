@@ -1,3 +1,13 @@
+# SPHubs 0.11.1.0 · Data e hora antes de gravar, um cliente grava na hora
+
+Pedidos do Caio em 24/12/2026.
+
+- Fora da cadência, o botão do atendimento abre a data e a hora do próximo contato, sugeridas e editáveis. Voltar não grava. A sugestão fica em Ajustes → Data e hora do retorno.
+- Os 6 s de Desfazer valem só para o lote. Um cliente só vai direto para a gravação.
+- O quadro escondido da gravação barra os pedidos da página que não são do card (`JN_SKIP`). Medido no CRM real, só leitura: card pronto em 3,4 s antes e 1,7 s depois. A resposta do CRM ao salvar (`writeReply`) dispensa uma releitura; na dúvida, o histórico é relido.
+
+**Não testado:** uma gravação real com este caminho.
+
 # SPHubs 0.11.0 · Interface nova
 
 `interface.cjs` abre a janela nova contra um CRM fictício e confere: próximo cliente e o que resolver, Não respondeu com Desfazer, marcar no Kanban e na lista, Reagendar (45 no mesmo dia), tag, responsável e etapa, Perdido com resposta perdida e recusada, renovações, cadência com a última tentativa, botões dentro do card, Atender um por um, Mover/Abrir/Recolher sem sair da tela, filtros com tempo no funil, Ajustes e volta ao painel antigo.
