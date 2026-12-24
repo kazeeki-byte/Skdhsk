@@ -41,6 +41,12 @@ Como ler: **medido no CRM** = visto no CRM real, só com leitura. **Simulado** =
 | P31 | (da própria 0.12) aba escondida ganhava a vez de gravar | média | corrigido |
 | P32 | "Conferir de novo" dos perdidos não funcionava logo depois do F5 | baixa | corrigido |
 | P33 | Atendimento sem próximo contato esperava 11 segundos à toa | baixa | corrigido |
+| P34 | Leitura que falhava só voltava com um clique | alta | corrigido |
+| P35 | Os lotes da interface nova reliam card por card | alta | corrigido |
+| P36 | Um cliente só esperava o lote inteiro terminar | média | corrigido |
+| P37 | Mudar etapa ou tag fazia o histórico do card ser baixado de novo | baixa | corrigido |
+| P38 | Card que entrava no meio da contagem derrubava a leitura | média | corrigido |
+| P39 | O aviso "Gravado no CRM: N clientes" contava a menos com nomes iguais | baixa | corrigido |
 
 ## Detalhes
 
@@ -198,3 +204,30 @@ Como ler: **medido no CRM** = visto no CRM real, só com leitura. **Simulado** =
 
 ### P33. Espera à toa quando o próximo contato não entra
 - **Componente:** fila de gravação. **O que acontecia:** se o CRM gravasse a nota sem o próximo contato, o Gerenciador esperava 11 segundos por algo que não viria. **Solução:** segue na hora para marcar a data. **Validação:** `tests/interface.cjs` (de 16 para 2 segundos).
+
+### P34. Leitura que falhava só voltava com um clique
+- **Componente:** leitura da carteira na interface nova (`src/interface/98`, `src/janela/90`).
+- **O que acontecia:** se a lista de cards falhasse na abertura (erro 500, demora, queda de internet), a tela ficava em "Leitura parou" até você tocar em Atualizar ou trocar de aba. Além disso, a primeira falha fazia o Gerenciador pedir a lista antiga do CRM, bem mais pesada, justo com o CRM em dificuldade; a segunda falha seguida ligava a pausa de 60 segundos.
+- **Impacto:** aba que você deixou carregando enquanto fazia outra coisa continuava vazia quando você voltava.
+- **Solução:** nova tentativa sozinha em 30 segundos, 1 minuto, 2 minutos e depois de 5 em 5, com a hora na tela. A lista antiga só entra se o Kanban mudar de formato ou falhar três vezes seguidas.
+- **Validação:** `tests/interface.cjs`, "Leitura que falha na abertura volta sozinha".
+
+### P35. Os lotes da interface nova reliam card por card
+- **Componente:** fila de gravação (`src/janela/91`, `src/interface/95`).
+- **Como achei:** a medição das duas versões mostrou que o lote não tinha melhorado: 20 reagendamentos em 47,5 segundos na 0.11.1.1 e 49,2 na primeira forma da 0.12.0.0, com 15 leituras em bloco para 20 cards.
+- **Causa raiz:** duas. O painel antigo confere o lote inteiro de uma vez; a interface nova conferia um por um. E cada conferência jogava fora a leitura em bloco feita para o lote, porque a mesma rotina servia para "o CRM respondeu, falta ver" e para "a resposta se perdeu".
+- **Solução:** uma leitura em bloco antes, os envios em sequência e uma leitura em bloco no fim. Quem não aparecer confirmado nela é relido sozinho, como antes, e nada é dado como gravado sem prova. Os 6 segundos do Desfazer passaram a adiantar a leitura dos cards que a janela ainda não conhece.
+- **Resultado simulado (100 cards, já com os 6 segundos do Desfazer):** reagendar 20 de 47,5 para 23,3 segundos; etapa de 20 de 35,3 para 19,8; perder 10 de 21,8 para 14,5. Pedidos: 100, 60 e 30 para 42, 23 e 13.
+- **Validação:** `tests/lote-janela.cjs` (8 cenários, entre eles fechar a página no meio da conferência e o CRM responder que salvou sem ter salvo).
+
+### P36. Um cliente só esperava o lote
+- **Componente:** fila de gravação. **O que acontecia:** a fila seguia a ordem de chegada. Um "Não respondeu" dado durante um lote de 45 só era gravado depois dos 45. **Solução:** ação de um cliente só passa na frente do que falta do lote. **Validação:** `tests/lote-janela.cjs`.
+
+### P37. Histórico baixado de novo depois de mudar etapa ou tag
+- **Componente:** leitura da carteira. **O que acontecia:** a mudança feita aqui mexe na hora da última alteração do card, e a atualização seguinte tratava o card como alterado por fora. **Solução:** a hora nova entra no que já foi lido, desde que o contato e o compromisso sejam os mesmos. **Validação:** `tests/interface.cjs`.
+
+### P38. Card novo no meio da contagem
+- **Componente:** leitura do Kanban. **O que acontecia:** a leitura confere se o total de cada etapa fecha. Se um card entrasse ou saísse entre uma página e outra, ela parava com "A carteira mudou durante a contagem". **Solução:** conta de novo uma vez antes de avisar. **Validação:** pelo código.
+
+### P39. Aviso contando a menos
+- **Componente:** aviso do fim do lote. **O que acontecia:** o aviso contava textos diferentes; dois clientes com o mesmo nome valiam um. **Solução:** conta as gravações. **Validação:** `tests/lote-janela.cjs`.
