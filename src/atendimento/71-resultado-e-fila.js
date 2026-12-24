@@ -12,12 +12,12 @@ const CARD_RESULTS={
  pagamento:{label:'Cobrei pagamento',channel:'whatsapp',note:'Solicitado retorno pelo WhatsApp sobre o pagamento.'}
 };
 const CARD_TEMPLATES={
- contato:['Primeiro contato','Olá! Aqui é o Caio, da SP Segmed. É com você que posso falar sobre o PGR, o PCMSO e os exames ocupacionais da empresa?'],
- ligacao:['Após ligação sem resposta','Olá! Aqui é o Caio, da SP Segmed. Tentei ligar para conversarmos sobre saúde e segurança do trabalho. Prefere falar por aqui ou combinar um horário para a ligação?'],
- proposta:['Retorno de proposta','Olá! Aqui é o Caio, da SP Segmed. Conseguiu avaliar a proposta? Se quiser, posso detalhar o que está incluído e como funciona o atendimento da sua equipe.'],
- assinatura:['Assinatura','Olá! Aqui é o Caio, da SP Segmed. Conseguiu acessar o contrato para assinatura? Se precisar, posso ajudar com o acesso.'],
- pagamento:['Pagamento','Olá! Aqui é o Caio, da SP Segmed. Você conseguiu acessar a cobrança? Se já realizou o pagamento, pode me avisar para eu conferir por aqui?'],
- renovacao:['Renovação','Olá! Aqui é o Caio, da SP Segmed. Podemos revisar a renovação dos serviços de saúde e segurança do trabalho? Houve alguma mudança no quadro de funcionários ou nas atividades da empresa?']
+ contato:['Primeiro contato','Olá! '+ME_HELLO+' É com você que posso falar sobre o PGR, o PCMSO e os exames ocupacionais da empresa?'],
+ ligacao:['Após ligação sem resposta','Olá! '+ME_HELLO+' Tentei ligar para conversarmos sobre saúde e segurança do trabalho. Prefere falar por aqui ou combinar um horário para a ligação?'],
+ proposta:['Retorno de proposta','Olá! '+ME_HELLO+' Conseguiu avaliar a proposta? Se quiser, posso detalhar o que está incluído e como funciona o atendimento da sua equipe.'],
+ assinatura:['Assinatura','Olá! '+ME_HELLO+' Conseguiu acessar o contrato para assinatura? Se precisar, posso ajudar com o acesso.'],
+ pagamento:['Pagamento','Olá! '+ME_HELLO+' Você conseguiu acessar a cobrança? Se já realizou o pagamento, pode me avisar para eu conferir por aqui?'],
+ renovacao:['Renovação','Olá! '+ME_HELLO+' Podemos revisar a renovação dos serviços de saúde e segurança do trabalho? Houve alguma mudança no quadro de funcionários ou nas atividades da empresa?']
 };
 function suggestedTemplate(ctx,rec){
  const key={sem_resposta:'ligacao',proposta:'proposta',assinatura:'assinatura',pagamento:'pagamento'}[rec?.result];
@@ -127,7 +127,7 @@ function receiptBadge(ctx,h){
  if(b.hidden!==!label)b.hidden=!label;
 }
 window.addEventListener('storage',e=>{
- if(!e.key||e.key.startsWith('sphubs-baixas-v1:'))quickSync();
+ const k=storageKey(e);if(!k||k.startsWith('sphubs-baixas-v1:'))quickSync();
 });
 function openSale(ctx,h,initial=0){
  const {p,r,d}=ctx;
@@ -372,7 +372,7 @@ function openSale(ctx,h,initial=0){
  close.onclick=dismiss;modal.oncancel=e=>{e.preventDefault();dismiss();};
  const guard=setInterval(()=>{if(!document.hidden&&!safe())modal.close();},350);
  const refresh=e=>{
-  if(!e.key||e.key===receiptKey(ctx)){
+  const k=storageKey(e);if(!k||k===receiptKey(ctx)){
    if(!safe()){modal.close();return;}
    if(nav.children[5].getAttribute('aria-pressed')==='true')show(5);
   }
@@ -422,9 +422,9 @@ function messageControls(h,mk,initial){
   const name=norm(contact.value),subject=norm(service.value),when=date.value;
   if(!name&&!subject&&!when){hint.textContent='Informe pelo menos um dado para personalizar.';return;}
   if(box.dataset.edited==='yes'&&!confirm('Aplicar os dados ao modelo e substituir a edição?'))return;
-  const greeting='Olá'+(name?', '+name:'')+'! Aqui é o Caio, da SP Segmed.';
+  const greeting='Olá'+(name?', '+name:'')+'! '+ME_HELLO;
   const reference=[subject,when?when.split('-').reverse().join('/'):''].filter(Boolean).join(' · ');
-  area.value=CARD_TEMPLATES[selected][1].replace('Olá! Aqui é o Caio, da SP Segmed.',()=>greeting+(reference?'\n'+reference+'\n':''));
+  area.value=CARD_TEMPLATES[selected][1].replace('Olá! '+ME_HELLO,()=>greeting+(reference?'\n'+reference+'\n':''));
   details.hidden=true;custom.setAttribute('aria-expanded','false');refresh();
  };
  function pick(key){selected=menu.value=key;area.value=CARD_TEMPLATES[key][1];copied='';refresh();}

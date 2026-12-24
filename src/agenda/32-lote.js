@@ -86,8 +86,8 @@ function dueOwner(p,k,card){
  const hint=hintOwner(p,k);if(hint&&hint!=='unknown')return {owner:hint,src:'consulta'};
  const raw=norm(card?.getAttribute?.('data-owner-id'));
  if(/^\d{1,9}$/.test(raw))return {owner:raw===ME_ID?'mine':raw==='0'?'unassigned':'other',src:'kanban'};
- // A tag Caio (id 11) acompanha o responsável 137 no fluxo do gerenciador. Serve só para pré-selecionar.
- if(card&&all('.crm360-card-tag',card).some(t=>t.getAttribute('data-tag-id')==='11'||fold(t.getAttribute('title')||t.textContent)==='caio'))return {owner:'mine',src:'tag'};
+ // A tag da pessoa (ME_TAG) acompanha o responsável no fluxo do gerenciador. Serve só para pré-selecionar.
+ if(ME_TAG&&card&&all('.crm360-card-tag',card).some(t=>t.getAttribute('data-tag-id')===ME_TAG||fold(t.getAttribute('title')||t.textContent)===fold(ME_SHORT)))return {owner:'mine',src:'tag'};
  return {owner:'',src:''};
 }
 // 0.9.5.1: card com cadência ativa no Gerenciador. Reagendar pelo lote tiraria o card do ritmo da cadência.
@@ -135,7 +135,7 @@ function dueRender(){
   cb.checked=q.picked.has(x.id);cb.disabled=!dueSelectable(x);cb.setAttribute('aria-label','Selecionar vencido '+x.id);
   cb.onchange=()=>{if(cb.checked)q.picked.add(x.id);else q.picked.delete(x.id);rbRefresh();};
   l.append(document.createTextNode(' '+x.name+' #'+x.id));
-  el('p',(x.late!=null?'Vencido há '+x.late+(x.late===1?' dia':' dias'):'Vencido')+(x.day?' ('+dm(x.day)+')':'')+' · '+(x.blocked?'pendência de execução':label[x.owner]||label[''])+(x.src==='kanban'?' (pelo card)':x.src==='tag'?' (pela tag Caio)':x.src==='crm'?' (conferido no CRM)':'')+(x.cad?' · em cadência: reagendar aqui tira o card do ritmo':''),card,x.blocked||x.cad||x.owner&&x.owner!=='mine'?'warn':'muted');
+  el('p',(x.late!=null?'Vencido há '+x.late+(x.late===1?' dia':' dias'):'Vencido')+(x.day?' ('+dm(x.day)+')':'')+' · '+(x.blocked?'pendência de execução':label[x.owner]||label[''])+(x.src==='kanban'?' (pelo card)':x.src==='tag'?' (pela tag '+ME_SHORT+')':x.src==='crm'?' (conferido no CRM)':'')+(x.cad?' · em cadência: reagendar aqui tira o card do ritmo':''),card,x.blocked||x.cad||x.owner&&x.owner!=='mine'?'warn':'muted');
  }
  if(!shown.length)el('p','Nenhum vencido neste filtro.',u.dueList,'muted');
 }

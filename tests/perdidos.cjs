@@ -26,7 +26,7 @@ async function open(browser,s){
   return r.fulfill({json:{success:true,card:card(c)}});
  });
  await p.goto(url);await p.addScriptTag({content:jq});
- await p.evaluate(cs=>{localStorage.setItem('sphubs-silent-alerts-v058','off');localStorage.setItem('sphubs-monitor-auto-v1','off');window.csrfData={token_name:'csrf_token_name',hash:'ficticio'};window.CRM360_JS_BUILD='occ-kanban-no-dom-autopen-fix-20260828';
+ await p.evaluate(cs=>{localStorage.setItem('sphubs-silent-alerts-v058','off');localStorage.setItem('sphubs-monitor-auto-v1','off');window.app={user_id:'137'};window.csrfData={token_name:'csrf_token_name',hash:'ficticio'};window.CRM360_JS_BUILD='occ-kanban-no-dom-autopen-fix-20260828';
   window.crm360KanbanUpdateCard=(c,o)=>{document.querySelector('[data-opportunity-id="'+o.opportunityId+'"]')?.remove();};
   const b=jQuery('<div id="crm360-kanban-board"><div id="crm360-stage-1"></div></div>').appendTo('body').children();
   for(const c of cs)b.append('<div class="crm360-card crm360-kanban-card" data-opportunity-id="'+c.id+'"><a class="crm360-card-title crm360-kanban-card-title" data-crm360-open-opportunity="'+c.id+'">Empresa '+c.id+'</a><span class="crm360-card-task-signal"></span></div>');

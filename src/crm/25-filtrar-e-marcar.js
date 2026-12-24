@@ -2,8 +2,8 @@
 // carrega todos e marca só os que vieram na contagem. Nada é gravado: as ações em lote continuam com as próprias conferências.
 // 0.10.14.0: escolha de atendente e de qualquer tag. O CRM devolve 0 quando o filtro pede outro dono (24/12/2026), então para os outros
 // o pedido vai sem dono e cada card é separado aqui pelo responsável que o CRM informa.
-const FF_OWNERS=[[ME_ID,'Eu (Caio)'],['25','Amanda'],['136','Juliana'],['24','Thiago'],['31','Delmar'],['1','Paulo'],['','Todos']];
-const ffOwnerName=k=>k===ME_ID?'Caio':(FF_OWNERS.find(x=>x[0]===k)||[])[1]||(k?'Responsável nº '+k:'Sem responsável');
+const FF_OWNERS=[[ME_ID,'Eu ('+ME_SHORT+')'],...Object.entries({...USERS,'25':{short:'Amanda'},'136':{short:'Juliana'},'24':{short:'Thiago'},'31':{short:'Delmar'}}).filter(([k])=>k!==ME_ID).map(([k,u])=>[k,u.short]),['','Todos']];
+const ffOwnerName=k=>k===ME_ID?ME_SHORT:(FF_OWNERS.find(x=>x[0]===k)||[])[1]||(k?'Responsável nº '+k:'Sem responsável');
 const FF_LIMIT=100,FF_PAGES=30,FF_DAYS_MAX=3650;
 let ffUI=null,ffPlan=null,ffPrev=null,ffBusy=false;
 // <pure:filtrar>
@@ -161,9 +161,9 @@ function ffRefresh(){
 }
 {
  const box=el('div',undefined,wallet,'section'),u={};wallet.insertBefore(box,boardBox);
- el('h4','Filtrar e marcar',box);el('p','Só cards abertos deste funil. Todos inclui os seus e os do Paulo. Marcar troca o filtro do Kanban e substitui as marcações atuais.',box,'muted');
+ el('h4','Filtrar e marcar',box);el('p','Só cards abertos deste funil. Todos inclui os seus e os dos outros atendentes. Marcar troca o filtro do Kanban e substitui as marcações atuais.',box,'muted');
  u.owner=field(box,'Atendente','select',FF_OWNERS);
- u.tag=field(box,'Tag','select',[['','Com ou sem tag'],['com','Com a minha tag'],['sem','Sem a minha tag'],['nenhuma','Sem nenhuma tag'],...Object.entries(sanTagCatalog).filter(([k])=>k!==ffTag()).map(([k,n])=>['t'+k,'Com a tag '+n]).sort((a,b)=>a[1].localeCompare(b[1],'pt-BR',{sensitivity:'base'}))]);
+ u.tag=field(box,'Tag','select',[['','Com ou sem tag'],...(ffTag()?[['com','Com a minha tag'],['sem','Sem a minha tag']]:[]),['nenhuma','Sem nenhuma tag'],...Object.entries(sanTagCatalog).filter(([k])=>k!==ffTag()).map(([k,n])=>['t'+k,'Com a tag '+n]).sort((a,b)=>a[1].localeCompare(b[1],'pt-BR',{sensitivity:'base'}))]);
  u.time=field(box,'Tempo','select',[['','Qualquer tempo'],['funil','No funil há'],['etapa','Parado na etapa há']]);
  u.days=field(box,'De (dias)','number');u.max=field(box,'Até (dias) · vazio = sem limite','number');for(const e of [u.days,u.max]){e.min='0';e.max=String(FF_DAYS_MAX);e.step='1';}u.days.value='30';
  u.stage=field(box,'Etapa','select',[['','Todas as etapas']]);
