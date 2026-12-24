@@ -1,5 +1,6 @@
 (() => {
 'use strict';
+// 0.10.13.0: Perdidos em lote aceita cards de outros responsáveis, sem assumir o card e sem trocar o responsável. A conferência mostra de quem é cada um. Se o CRM recusar, os de outros são pulados e os seus seguem.
 // 0.10.12.0: registrar no card usa a resposta do próprio CRM ("salvo com sucesso") como prova, conferindo número do card, do compromisso e data. Recusa para na hora; resposta perdida ou incompleta volta à conferência pelo histórico. O card é relido por trás depois de liberado.
 // 0.10.11.0: o painel de WhatsApp do card, recolhido, não faz mais o CRM consultar o Z-PRO (12 a 18 s por vez, com todo o resto esperando). A consulta sai quando você abre o painel, e espera se o Gerenciador estiver gravando.
 // 0.10.10.0: abrir, atualizar e gravar num card ficam mais rápidos. O CRM pedia os Textos rápidos do card 3 ou 4 vezes iguais e respondia um por vez (até 18 s de fila); agora sai um pedido só e a resposta é reaproveitada por 5 min.

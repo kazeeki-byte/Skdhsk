@@ -1,3 +1,15 @@
+# SPHubs 0.10.13.0 · Perdidos de outros responsáveis
+
+Pedido do Caio em 24/12/2026: 117 marcados do Comercial saíram todos bloqueados por serem de outros responsáveis. O lote de Perdidos agora aceita esses cards, sem assumir.
+
+- `kanban/cards-status` só devolve os cards da própria conta. Os que faltam são lidos por `GET opportunity_center/load/ID`, 3 por vez, na conferência, antes de gravar e depois.
+- O responsável do card não muda. O responsável pelo fechamento é o que a janela Perdido do CRM já traz: o dono do card, ou vazio se ele não está mais na lista.
+- A conferência mostra o responsável de cada card e a confirmação diz quantos são de outros.
+- Se o CRM responder 403 num card de outro e ele continuar aberto, os demais de outros são pulados e os do Caio seguem.
+- Perda de card de outro não entra em Perdas nem em Desempenho do Caio.
+
+**Não testado no CRM real:** a gravação em card de outro responsável. O CRM informa `mark_lost: true`, mas em 23/12 ele também informava `schedule: true` e recusou o reagendamento com 403.
+
 # SPHubs 0.10.12.0 · A resposta do CRM libera o card
 
 O registro dentro do card levava 10 s, 8,3 s só esperando o histórico mostrar o que o CRM já tinha respondido. Agora a resposta do próprio POST é a prova, se o card, o número do compromisso e a data baterem (`writeReply`, puro). Medido no CRM real em 3 cards escolhidos pelo Caio: registro 0,5 a 0,7 s, conclusão do anterior 0,6 a 1,1 s, 3/3 iguais na releitura.
