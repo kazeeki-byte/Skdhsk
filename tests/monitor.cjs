@@ -34,7 +34,7 @@ async function main(){
   });
   const boot=async()=>{
    await p.goto(url);
-   await p.evaluate(a=>{String.prototype.matchAll=function(){return null;};window.app={user_id:'137'};window.csrfData={token_name:'t',hash:'h'};localStorage.setItem('sphubs-silent-alerts-v058','off');if(!a)localStorage.setItem('sphubs-monitor-auto-v1','off');},auto);
+   await p.evaluate(a=>{String.prototype.matchAll=function(){return null;};window.app={user_id:'137'};window.csrfData={token_name:'t',hash:'h'};localStorage.setItem('sphubs-silent-alerts-v058','off');localStorage.setItem('sphubs-interface-v1','{"mode":"antiga"}');if(!a)localStorage.setItem('sphubs-monitor-auto-v1','off');},auto);
    await p.addScriptTag({content:jq});await p.addScriptTag({content:script});
    const root=p.locator('#sphubs-carteira-v02');await root.getByText('Abrir',{exact:true}).click();await root.getByRole('button',{name:'Meu dia',exact:true}).click();return root.locator('[data-monitor]');
   };

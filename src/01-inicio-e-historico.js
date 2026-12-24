@@ -1,5 +1,7 @@
 (() => {
 'use strict';
+// 0.11.0.1: junta a 0.10.15.0: a interface nova também usa o nome, os cards e a tag de quem está logado.
+// 0.11.0.0: Interface nova. Uma janela com 4 abas (Hoje, Clientes, Cadência, Resultados) e Ajustes no ícone, no lugar do painel e da janela Cadência. Marcar clientes, na lista ou no Kanban, mostra as 6 ações: Reagendar, Pôr na cadência, Tag e responsável, Mudar etapa, Atender um por um e Perdido. Um botão grava, com 6 segundos para desfazer, e a gravação segue por trás. Os mesmos botões ficam dentro do card. Mover, Abrir e Recolher nunca deixam a janela sair da tela. O painel antigo volta em Ajustes.
 // 0.10.15.0: o Gerenciador reconhece quem está logado no CRM. Filtros, Assumir card, tag e mensagens prontas passam a ser de quem está usando, e cada usuário tem os próprios dados salvos. Liberados: Caio e Paulo.
 // 0.10.14.1: Filtrar e marcar também marca com Todos os atendentes, mostrando quantos são de cada um. O limite de marcados passa de 300 para 600.
 // 0.10.14.0: Filtrar e marcar ganha a escolha de atendente (Amanda, Juliana, Thiago, Delmar, Paulo ou você) e de qualquer tag, para levar os cards de quem saiu direto para Perdidos. O tempo vira intervalo digitado (De e Até, em dias), no funil ou parado na etapa. Todos só conta, com o total de cada atendente.

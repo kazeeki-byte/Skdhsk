@@ -4,7 +4,7 @@
 const JN_QUEUE_KEY='sphubs-janela-fila-v1';
 const jnRun={running:false,job:'',pause:'',step:'',leaving:false};
 function jnQueue(){
- const v=read(localStorage,JN_QUEUE_KEY),ok=j=>j&&typeof j.jid==='string'&&id(j.id)&&DEFAULTS[j.p]&&['registrar','adiar'].includes(j.how)&&['fila','gravando','erro'].includes(j.st)&&typeof j.note==='string'&&(!j.date||validDay(j.date)&&/^\d{2}:\d{2}$/.test(j.time));
+ const v=read(localStorage,JN_QUEUE_KEY),ok=j=>j&&typeof j.jid==='string'&&id(j.id)&&DEFAULTS[j.p]&&['registrar','adiar','perder','dados'].includes(j.how)&&['fila','gravando','erro'].includes(j.st)&&typeof j.note==='string'&&(!j.date||validDay(j.date)&&/^\d{2}:\d{2}$/.test(j.time));
  return Array.isArray(v.jobs)?v.jobs.filter(ok):[];
 }
 function jnQueueSave(jobs){persistChecked(localStorage,JN_QUEUE_KEY,{jobs});}
@@ -91,6 +91,8 @@ async function jnComplete(fr,job){
 }
 async function jnExec(job){
  const step=t=>{jnRun.step=t;jnDrawFoot();};
+ if(job.how==='perder')return ifLose(job,step);
+ if(job.how==='dados')return ifChange(job,step);
  step('conferindo');let snap=await jnSnap(job);
  // Card que a janela conhecia só pela lista do Kanban: o número do compromisso vem desta leitura, e só se a data for a mesma da tela.
  if(job.lite){
@@ -132,9 +134,12 @@ async function jnSettle(job,want){
 }
 // Depois de conferido no servidor: cadência deste navegador, resultado do dia e ocupação da agenda.
 function jnFinish(job,snap){
+ ifCardStale(job.id);
+ if(job.how==='perder'||job.how==='dados')return ifFinish(job,snap);
  const old=cadGet(job.p,job.id);
  if(job.outcome)resultTouch(job.p,job.id,{kind:job.outcome,date:job.date||'',time:job.time||''});
  if(job.next){if(old?.st==='ativa'&&old.c!==job.next.c)cadEnd(job.p,job.id,'respondeu',{auto:true});cadPut(job.p,job.id,job.next);}
+ else if(job.outcome)cadAutoAnswer(job.p,job.id,job.outcome);
  if(job.date)try{rbLedgerPut(job.p,job.id,job.date);}catch{}
  jnJobDrop(job.jid);jnStore(job.p,job.id,snap);jnSaveCards();
 }

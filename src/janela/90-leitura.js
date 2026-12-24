@@ -82,7 +82,7 @@ async function jnBoard(){
  const mine=c=>id(c?.id)&&String(c.owner_id)===ME_ID&&c.status==='open';
  const owner=a=>{if(String(a?.owner_id)!==ME_ID)throw Error('O CRM não filtrou os seus cards.');};
  for(const p of Object.keys(DEFAULTS))for(const s of await boardStages(p,{pipeline_id:p,owner_id:ME_ID},owner,each))for(const c of s.cards)if(mine(c))
-  seen.set(String(c.id),{id:String(c.id),p,nome:norm(c.title),sub:norm(c.lead_display_name||c.company_display_name),stage:s.name,owner:ME_NAME,valor:norm(c.amount_display),due:blockSlot(c.next_due_at)});
+  seen.set(String(c.id),{id:String(c.id),p,nome:norm(c.title),sub:norm(c.lead_display_name||c.company_display_name),stage:s.name,owner:ME_NAME,valor:norm(c.amount_display),due:blockSlot(c.next_due_at),ownerId:ME_ID,stageId:id(s.id),tags:ifTagIds(c.tags)});
  // Sem esta separação a leitura continua certa, só mais longa: todos os históricos são abertos.
  try{
   for(const p of Object.keys(DEFAULTS))for(const s of await boardStages(p,{pipeline_id:p,owner_id:ME_ID,no_interaction_days:days},a=>{owner(a);if(String(a.no_interaction_days)!==days)throw Error('O CRM não separou os cards sem contato.');},each))for(const c of s.cards)if(mine(c))quiet.add(String(c.id));

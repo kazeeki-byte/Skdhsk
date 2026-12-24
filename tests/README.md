@@ -1,3 +1,9 @@
+# SPHubs 0.11.0 · Interface nova
+
+`interface.cjs` abre a janela nova contra um CRM fictício e confere: próximo cliente e o que resolver, Não respondeu com Desfazer, marcar no Kanban e na lista, Reagendar (45 no mesmo dia), tag, responsável e etapa, Perdido com resposta perdida e recusada, renovações, cadência com a última tentativa, botões dentro do card, Atender um por um, Mover/Abrir/Recolher sem sair da tela, filtros com tempo no funil, Ajustes e volta ao painel antigo.
+
+- `NODE_PATH=$(npm root -g) JQUERY_PATH=.../jquery.min.js node tests/interface.cjs`. `FILTRO=texto`, `PRINTS=pasta` e `PARTE=1/3` (um terço dos cenários, para rodar em paralelo).
+- Os testes anteriores usam o painel antigo: gravam `sphubs-interface-v1` com `mode: antiga` antes de abrir.
 # SPHubs 0.10.15.0 · Vários usuários
 
 Pedido do Caio em 24/12/2026: o Gerenciador reconhece quem está logado e deixa de assumir que é sempre ele.
