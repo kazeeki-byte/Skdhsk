@@ -54,7 +54,7 @@ function evCheck(e){
  return '';
 }
 // </pure:eventos>
-const EV_DB='sphubs-eventos',EV_STORE='eventos',EV_META_KEY='sphubs-eventos-meta-v1';
+const EV_DB=ME_ID==='137'?'sphubs-eventos':'sphubs-eventos-u'+ME_ID,EV_STORE='eventos',EV_META_KEY='sphubs-eventos-meta-v1';
 const evState={db:null,opening:null,seen:new Set(),saved:0,dup:0,fail:0,warned:false};
 // 0.9.3.1: a versão do banco é independente da versão do esquema do evento. Se o banco já existir sem a store (criado vazio
 // por outra ferramenta ou aberto por fora sem versão), reabre numa versão acima para criá-la, em vez de falhar para sempre.

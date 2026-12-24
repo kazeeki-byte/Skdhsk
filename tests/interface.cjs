@@ -25,7 +25,7 @@ const pend=c=>c.acts.filter(a=>a.status==='pending').sort((a,b)=>a.due_at.locale
 const esc=s=>String(s).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;'),opts=(m,sel)=>Object.entries(m).map(([k,v])=>'<option value="'+k+'"'+(sel.map(String).includes(k)?' selected':'')+'>'+v+'</option>').join('');
 const html=c=>'<form id="crm360-occ-edit-form"><input type="text" name="title" value="'+esc(c.nome)+'"><select name="owner_id">'+(OWNERS[c.owner]?'':'<option value="'+c.owner+'" selected disabled>Fulana Exemplo</option>')+opts(OWNERS,[c.owner])+'</select></form><select id="crm360-occ-tag-select" multiple>'+opts(TAGS,c.tags)+'</select><select class="crm360-occ-stage-select">'+opts(STAGES[c.p],[c.stage])+'</select>';
 const opp=c=>({id:c.id,title:c.nome,pipeline_id:+c.p,stage_id:c.stage,owner_id:c.owner,status:c.status,won_at:null,lost_at:c.lost_at,loss_reason_snapshot:c.reason,lock_version:c.lock,last_interaction_at:c.inter.at(-1)?.created_at||null,next_activity_id:pend(c)[0]?.activity_id||null,next_due_at:pend(c)[0]?.due_at||null});
-const boot=(c,s)=>({current_staff_id:137,staff:Object.entries(OWNERS).map(([id,name])=>({id,name})),permissions:{can_change_owner:true,can_move:true,mark_lost:s.perm},loss_reasons:Object.entries(REASONS).map(([id,name])=>({id,name})),timeline:{items:pend(c)},opportunity:opp(c),tags:c.tags.map(id=>({id,name:TAGS[id]})),next_activity:c.owner===137&&pend(c)[0]?{id:pend(c)[0].activity_id,due_at:pend(c)[0].due_at,owner_id:137}:null});
+const boot=(c,s)=>({current_staff_id:s.eu||137,staff:Object.entries(OWNERS).map(([id,name])=>({id,name})),permissions:{can_change_owner:true,can_move:true,mark_lost:s.perm},loss_reasons:Object.entries(REASONS).map(([id,name])=>({id,name})),timeline:{items:pend(c)},opportunity:opp(c),tags:c.tags.map(id=>({id,name:TAGS[id]})),next_activity:c.owner===137&&pend(c)[0]?{id:pend(c)[0].activity_id,due_at:pend(c)[0].due_at,owner_id:137}:null});
 // Card aberto no quadro escondido: mesmos botões do CRM.
 function quadro(){
  const $=jQuery,id=new URLSearchParams(location.search).get('opportunity_id'),B='/admin/crm_kanban360/opportunity_center/',st=window.crm360CenterState={oppId:Number(id),bootstrap:null};
@@ -53,7 +53,7 @@ function tela(cs){
   o.show().find('#crm360-opp-center-content').html('<div class="crm360-opportunity-center"><header class="crm360-center-header"><strong>'+j.card.nome+'</strong><button class="crm360-center-status-btn is-active" data-status="open">Em andamento</button><button class="crm360-occ-mark-lost" data-id="'+id+'">Perdido</button><button class="crm360-occ-mark-won" data-id="'+id+'">Ganho</button><button class="crm360-occ-close" data-crm360-close-opportunity-center>X</button></header><div id="crm360-stage-pipeline"><div class="crm360-stage-node is-current" data-stage-name="Etapa">Etapa</div></div><form id="crm360-occ-interaction-form"><textarea id="crm360-occ-body"></textarea></form><p>Card normal do CRM</p></div>');});});
  $(document).on('click','.crm360-occ-close',()=>{o.hide().find('#crm360-opp-center-content').empty();st.open=false;st.oppId='';});
 }
-async function open(browser,s,{p:funil='1',w=1366,h=860}={}){
+async function open(browser,s,{p:funil='1',w=1366,h=860,eu=137}={}){
  const cx=await browser.newContext({timezoneId:'America/Sao_Paulo',viewport:{width:w,height:h},deviceScaleFactor:process.env.PRINTS?2:1}),p=await cx.newPage();p.setDefaultTimeout(12000);p.erros=[];p.on('pageerror',e=>p.erros.push(e.stack.slice(0,400)));p.dialogos=0;p.on('dialog',d=>{p.dialogos++;d.accept();});
  await cx.route('**/*',async r=>{
   const q=r.request(),u=new URL(q.url()),g=k=>u.searchParams.get(k);
@@ -66,7 +66,7 @@ async function open(browser,s,{p:funil='1',w=1366,h=860}={}){
    if(u.pathname.endsWith('data'))return r.fulfill({json:{data:{board:{pipeline:{id:g('pipeline_id')},stages:st},filters:{applied:{owner_id:g('owner_id'),no_interaction_days:quiet,created_days_ago:old}}}}});
    const from=+g('offset'),x=l.filter(c=>String(c.stage)===g('stage_id'));return r.fulfill({json:{data:{stage_id:g('stage_id'),cards:x.slice(from,from+100).map(J),has_more:x.length>from+100,next_offset:from+100}}});
   }
-  if(u.pathname.endsWith('/kanban/cards-status')){const ids=new URLSearchParams(q.postData()).getAll('opportunity_ids[]');return r.fulfill({json:{data:{changed:ids.map(k=>s.cards.get(k)).filter(c=>c?.owner===137).map(c=>({id:c.id,card:opp(c)}))}}});}
+  if(u.pathname.endsWith('/kanban/cards-status')){const ids=new URLSearchParams(q.postData()).getAll('opportunity_ids[]');return r.fulfill({json:{data:{changed:ids.map(k=>s.cards.get(k)).filter(c=>c?.owner===(s.eu||137)).map(c=>({id:c.id,card:opp(c)}))}}});}
   const m=u.pathname.match(/\/opportunity_center\/(\w+)\/(\d+)$/);if(!m||!s.cards.has(m[2]))return r.abort().catch(()=>{});
   const c=s.cards.get(m[2]),f=new URLSearchParams(q.postData()||''),ok=j=>r.fulfill({json:j}).catch(()=>{});
   if(m[1]==='load')return ok({success:true,card:c,data:{html:html(c),bootstrap:boot(c,s)}});
@@ -80,7 +80,7 @@ async function open(browser,s,{p:funil='1',w=1366,h=860}={}){
   if(m[1]==='update_opportunity')c.owner=+f.get('owner_id');if(m[1]==='sync_tags')c.tags=f.getAll('tag_ids[]').map(Number);if(m[1]==='move_stage')c.stage=+f.get('stage_id');
   c.lock++;if(act==='perdida')return r.abort().catch(()=>{});return ok({success:true,card:{id:c.id}});
  });
- await p.goto('https://teste.invalid/admin/crm_kanban360/kanban?pipeline_id='+funil);await p.evaluate(()=>{localStorage.setItem('sphubs-silent-alerts-v058','off');localStorage.setItem('sphubs-monitor-auto-v1','off');});await p.addScriptTag({content:script});
+ await p.goto('https://teste.invalid/admin/crm_kanban360/kanban?pipeline_id='+funil);await p.evaluate(eu=>{window.app={user_id:String(eu)};localStorage.setItem('sphubs-silent-alerts-v058','off');localStorage.setItem('sphubs-monitor-auto-v1','off');},eu);s.eu=eu;await p.addScriptTag({content:script});
  p.j=p.locator('#sphubs-interface-v1');p.b=(n,o={})=>p.j.getByRole('button',{name:n,...o});p.t=x=>p.j.getByText(x).first().waitFor({timeout:60000});p.aba=n=>p.j.locator('nav').getByRole('button',{name:n}).click();
  p.linha=n=>p.j.locator('main .row,main .cad',{hasText:n});p.ficha=p.j.locator('.sheet');p.lido=()=>p.j.getByText(/^Lido às/).waitFor({timeout:30000});
  p.gravou=async n=>{for(let i=0;i<900;i++){if(s.posts.length>=n&&await p.evaluate(()=>!(JSON.parse(localStorage.getItem('sphubs-janela-fila-v1')||'{}').jobs||[]).length))return;await p.waitForTimeout(100);}throw Error('não gravou '+n+': '+JSON.stringify(s.posts)+await p.evaluate(()=>localStorage.getItem('sphubs-janela-fila-v1')));};
@@ -141,6 +141,9 @@ const dentro=async p=>{const a=await p.j.locator('.tool').boundingBox(),v=p.view
   await k.getByRole('button',{name:'Preparar venda'}).click();await p.locator('dialog.sphubs-sale').waitFor();await p.keyboard.press('Escape');
   await p.locator('.crm360-occ-close').click();await p.b('Recolher').waitFor();await p.locator('a[data-crm360-open-opportunity="205"]').click();await k.getByText('Este card é de Thiago').waitFor();await k.getByRole('button',{name:'Assumir'}).click();await p.gravou(4);assert.equal(s.cards.get('205').owner,137);
   await k.getByRole('button',{name:'Reagendar'}).waitFor();for(let i=0;i<6;i++){assert.equal(await k.getByText('Este card é de').count(),0,'aviso antigo voltou');await p.waitForTimeout(250);}assert.ok(await p.evaluate(()=>recargas)>=1,'o card aberto é relido');assert.equal(await p.locator('.sr-won:visible,.sr-sale:visible').count(),0);await print(p,'7b-card');
+ });
+ await test('Login do Paulo: nome, cards e tag são os dele',{eu:1,s:crm([card(221,'Ótica Central','1',0,day(-1),{owner:1,tags:[]}),card(222,'Clínica Vale Verde','1',1,day(-2))])},async(p,s)=>{
+  await p.b(/sem a sua tag/).click();await p.ficha.getByRole('button',{name:'Mudar 1 cliente'}).click();await p.gravou(1);assert.deepEqual(s.posts[0].tags,['2']);await p.aba('Clientes');await p.b('Paulo',{exact:true}).waitFor();await p.linha('Ótica Central').waitFor();assert.equal(await p.linha('Clínica Vale Verde').count(),0);assert.equal(await p.evaluate(()=>localStorage.getItem('sphubs-interface-v1')),null);
  });
  await test('Atender um por um passa pelos marcados',{},async(p,s)=>{
   for(const k of ['201','203'])await p.getByLabel('Marcar oportunidade '+k+' no SPHubs').check();await p.b(/^Atender um por um/).click();await p.t('Atendendo 1 de 2: Clínica Vale Verde');await p.locator('[data-sphubs-card="201"]').waitFor();await p.b('Próximo card').click();await p.locator('[data-sphubs-card="203"]').waitFor();await p.t('Atendendo 2 de 2');await p.b('Terminar').click();await p.t('Você passou por todos');

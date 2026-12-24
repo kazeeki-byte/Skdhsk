@@ -61,7 +61,10 @@ async function plBlock(p,ids){
 }
 // Cards de qualquer responsável: o bloco traz os seus; os que faltarem são abertos um a um. Quem falhar fica de fora do resultado.
 async function plRead(p,ids,note){
- const out=await plBlock(p,ids),rest=ids.filter(k=>!out.has(k));
+ const out=await plBlock(p,ids);
+ // Quem é administrador recebe no bloco também os cards dos outros, sem o responsável pelo fechamento: esses são abertos um a um.
+ for(const [k,c] of out)if(String(c.owner_id)!==ME_ID)out.delete(k);
+ const rest=ids.filter(k=>!out.has(k));
  for(let n=0;n<rest.length;n+=PL_READS){
   await sanCalm();if(stopScan)throw rbPauseError('Parado por você.','user');
   note?.(n,rest.length);const ks=rest.slice(n,n+PL_READS);

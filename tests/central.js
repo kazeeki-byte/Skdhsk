@@ -2,8 +2,9 @@
 // 0.9.6.1: como no CRM real, String.prototype.matchAll é trocado por uma versão que não devolve iterável.
 String.prototype.matchAll=function(){return null;};
 function montarCentral(){
+ window.app??={user_id:'137'};// login do CRM
  const $=jQuery;
- localStorage.setItem('sphubs-silent-alerts-v058','off');localStorage.setItem('sphubs-interface-v1','{"mode":"antiga"}');
+ localStorage.setItem('sphubs-silent-alerts-v058','off');{const u=window.app?.user_id;localStorage.setItem((u&&u!=='137'?'sphubs-u'+u+'|':'')+'sphubs-interface-v1','{"mode":"antiga"}');}
  localStorage.setItem('sphubs-monitor-auto-v1','off');// a conferência automática do monitor tem testes próprios (tests/monitor.cjs)
  window.CRM360_JS_BUILD='occ-kanban-no-dom-autopen-fix-20260828';
  window.abertos=[];window.gravados=[];window.copias=[];

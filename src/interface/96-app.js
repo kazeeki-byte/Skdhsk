@@ -12,7 +12,7 @@ function ifSave(){try{localStorage.setItem(IF_KEY,JSON.stringify({mode:ifV.mode,
 const ifMarks=()=>ifV.p===activePipeline()&&boardPid===ifV.p?boardSelection:ifOwnMarks;
 const ifS=(n,a,b)=>n+' '+(n===1?a:b);
 const IF_LEFT=['25','136','24','31']; // Amanda, Juliana, Thiago e Delmar não atendem mais (Caio, 24/12/2026)
-const ifWho=k=>k===ME_ID?'Caio':k?ffOwnerName(k):'Sem responsável';
+const ifWho=k=>k===ME_ID?ME_SHORT:k?ffOwnerName(k):'Sem responsável';
 const ifWeek=d=>['dom','seg','ter','qua','qui','sex','sáb'][new Date(d+'T12:00:00').getDay()];
 const ifGap=(a,b)=>Math.round((new Date(a+'T12:00:00')-new Date(b+'T12:00:00'))/864e5);
 function ifWhen(day){
@@ -188,7 +188,7 @@ function ifHoje(m){
   if(driveBusy)el('p',renewProgress.textContent||renewNote.textContent,m,'mut');
  }
  el('h2','Para resolver',m);
- const fora=c=>!c.s||c.s.st!=='ativa',late=mine.filter(c=>fora(c)&&c.late&&free(c)),none=mine.filter(c=>fora(c)&&c.kind!=='lendo'&&!c.day&&free(c)&&!ifFresh(c)),noTag=mine.filter(c=>c.tags!=null&&!c.tags.includes(ifMyTag())&&free(c)&&!ifFresh(c)),end=mine.filter(ifHopeless),gone=all.filter(c=>IF_LEFT.includes(c.ownerId)&&free(c)),check=ifChecks();
+ const fora=c=>!c.s||c.s.st!=='ativa',late=mine.filter(c=>fora(c)&&c.late&&free(c)),none=mine.filter(c=>fora(c)&&c.kind!=='lendo'&&!c.day&&free(c)&&!ifFresh(c)),noTag=mine.filter(c=>ifMyTag()&&c.tags!=null&&!c.tags.includes(ifMyTag())&&free(c)&&!ifFresh(c)),end=mine.filter(ifHopeless),gone=all.filter(c=>IF_LEFT.includes(c.ownerId)&&free(c)),check=ifChecks();
  let n=0;const task=(q,a,b,does,go,cls='')=>{if(!q)return;n++;const r=ifB(m,'',go,'row');el('strong',String(q),r,'num '+cls);const t=el('span',undefined,r,'nm');el('strong',q===1?a:b,t);el('small',does,t);el('span','›',r,'go1');};
  const ids=l=>l.map(c=>c.id),mark=(l,open)=>()=>{ifClear();ifMark(ids(l),true);open();};
  task(late.length,'compromisso atrasado','compromissos atrasados','Escolher a nova data de todos',mark(late,()=>ifOpen({k:'reagendar',ids:ids(late)})),'late');

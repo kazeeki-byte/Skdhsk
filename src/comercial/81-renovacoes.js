@@ -17,7 +17,7 @@ let renewJob=null,renewDay='';
 // 0.9.0.0: a sincronização com o Google Drive saiu. A análise das renovações continua local, nesta aba.
 const drivePrefix='sphubs-drive-v1:';
 // Apaga o que a sincronização deixava no navegador (endereço, registro e fila de envio). "Deixar para depois" (pref:) continua valendo.
-try{for(const k of Object.keys(localStorage))if(k.startsWith(drivePrefix)&&!k.startsWith(drivePrefix+'pref:'))localStorage.removeItem(k);}catch{}
+try{for(const k of localStorage.keys())if(k.startsWith(drivePrefix)&&!k.startsWith(drivePrefix+'pref:'))localStorage.removeItem(k);}catch{}
 const driveRules=[7,1,2];let driveBusy=false;
 const driveTime=(d=new Date())=>Math.floor(Date.UTC(d.getFullYear(),d.getMonth(),d.getDate(),d.getHours(),d.getMinutes(),d.getSeconds())/1000)/86400+25569;
 const driveDay=s=>validDay(s)?Math.round(Date.parse(s+'T00:00:00Z')/86400000)+25569:'';

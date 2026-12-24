@@ -13,6 +13,7 @@
 (() => {
 'use strict';
 // 0.11.0.0 (teste): Interface nova. Uma janela com 4 abas (Hoje, Clientes, Cadência, Resultados) e Ajustes no ícone, no lugar do painel e da janela Cadência. Marcar clientes, na lista ou no Kanban, mostra as 6 ações: Reagendar, Pôr na cadência, Tag e responsável, Mudar etapa, Atender um por um e Perdido. Um botão grava, com 6 segundos para desfazer, e a gravação segue por trás. Os mesmos botões ficam dentro do card. Mover, Abrir e Recolher nunca deixam a janela sair da tela. O painel antigo volta em Ajustes.
+// 0.10.15.0: o Gerenciador reconhece quem está logado no CRM. Filtros, Assumir card, tag e mensagens prontas passam a ser de quem está usando, e cada usuário tem os próprios dados salvos. Liberados: Caio e Paulo.
 // 0.10.14.1: Filtrar e marcar também marca com Todos os atendentes, mostrando quantos são de cada um. O limite de marcados passa de 300 para 600.
 // 0.10.14.0: Filtrar e marcar ganha a escolha de atendente (Amanda, Juliana, Thiago, Delmar, Paulo ou você) e de qualquer tag, para levar os cards de quem saiu direto para Perdidos. O tempo vira intervalo digitado (De e Até, em dias), no funil ou parado na etapa. Todos só conta, com o total de cada atendente.
 // 0.10.13.0: Perdidos em lote aceita cards de outros responsáveis, sem assumir o card e sem trocar o responsável. A conferência mostra de quem é cada um. Se o CRM recusar, os de outros são pulados e os seus seguem.
@@ -133,9 +134,56 @@
 // 0.6.8.1: bloqueio de áudio do Agenda360 vinculado ao modo Silêncio.
 // 0.6.8: leitura de agenda tolerante a transições do Kanban; observador de avisos só durante execuções;
 // rastreio nativo completo (rede, histórico após reabertura, atributos do card). Gravações e provas inalteradas.
-// 0.9.1.0: configuração central. Versão e identidade do usuário num lugar só; as conferências de identidade continuam onde estavam.
+// 0.10.15.0: quem está usando o Gerenciador vem do login do CRM. Nome, filtro "Eu", Assumir card, tag e mensagens saem daqui.
+// Quem pode usar: só os números desta lista. Para liberar alguém, com o ok do Caio, acrescente uma linha com o número do CRM,
+// o nome igual ao do CRM, o nome curto, como a pessoa se apresenta nas mensagens (intro) e o número da tag da pessoa (tag:'' quando não tiver).
+// É uma trava de uso, não de segurança: o que cada um vê e grava continua sendo decidido pelas permissões do CRM.
+const USERS={
+ '137':{name:'Caio Nunes Amelotti',short:'Caio',intro:'o Caio',tag:'11'},
+ '1':{name:'Paulo Santos',short:'Paulo',intro:'o Paulo',tag:'2'},
+};
+// <pure:usuario>
+// O CRM escreve o número do usuário em mais de um lugar da página. Todos os que existirem precisam concordar; na dúvida, ninguém.
+function pickUser(values){
+ const seen=values.filter(v=>v!=null&&v!=='').map(String);
+ return seen.length&&seen.every(v=>/^[1-9]\d*$/.test(v)&&v===seen[0])?seen[0]:'';
+}
+// Dados salvos no navegador: os do Caio continuam com os nomes de sempre; os de qualquer outro usuário ganham o número dele.
+function userKey(me,key){return !me||me==='137'?key:'sphubs-u'+me+'|'+key;}
+// Caminho de volta, para os avisos entre abas. Chave de outro usuário vira '-', que não é nome de nada.
+function ownKey(me,raw){
+ if(raw===null||!me||me==='137')return raw;
+ const mark='sphubs-u'+me+'|';return raw.startsWith(mark)?raw.slice(mark.length):'-';
+}
+function userStorage(me,get){
+ return {
+  getItem:k=>get().getItem(userKey(me,k)),
+  setItem:(k,v)=>get().setItem(userKey(me,k),v),
+  removeItem:k=>get().removeItem(userKey(me,k)),
+  keys:()=>Object.keys(get()).map(k=>ownKey(me,k)),
+ };
+}
+// </pure:usuario>
+const ME_ID=pickUser([window.app?.user_id,window.crm360Config?.staffId,window.crm360KanbanConfig?.currentStaffId]);
+if(ME_ID?!Object.hasOwn(USERS,ME_ID):/\/crm_kanban360\/kanban\/?$/.test(location.pathname)){
+ // Sem usuário reconhecido ou liberado, o Gerenciador não liga: nada é lido nem gravado. O aviso aparece só no Kanban.
+ if(/\/crm_kanban360\/kanban\/?$/.test(location.pathname)&&!document.getElementById('sphubs-sem-acesso')){
+  const n=document.createElement('div');n.id='sphubs-sem-acesso';n.setAttribute('role','status');
+  n.style.cssText='position:fixed;bottom:12px;right:12px;z-index:2147483600;max-width:300px;background:#12332c;color:#fff;border-radius:8px;padding:10px 12px;font:13px/1.4 Arial';
+  n.textContent=ME_ID?'Gerenciador SPHubs: seu usuário (nº '+ME_ID+') ainda não foi liberado. Fale com o Caio.':'Gerenciador SPHubs: o CRM não informou quem está logado. Recarregue a página.';
+  document.body.append(n);
+ }
+ return;
+}
+const ME=USERS[ME_ID]||{name:'',short:'',tag:''},ME_SHORT=ME.short,ME_TAG=ME.tag,ME_HELLO='Aqui é '+(ME.intro||ME_SHORT)+', da SP Segmed.';
+const ME_NAME=(()=>{const o=[...document.querySelectorAll('#crm360-filter-owner option')].find(o=>ME_ID&&o.value===ME_ID);return String(o?.textContent||'').trim().replace(/\s+/g,' ')||ME.name;})();
+// Daqui para baixo, localStorage e sessionStorage já são os do usuário logado.
+const localStorage=userStorage(ME_ID,()=>window.localStorage),sessionStorage=userStorage(ME_ID,()=>window.sessionStorage);
+const storageKey=e=>ownKey(ME_ID,e.key);
+// Se alguém trocou de login em outra aba, esta página ainda é do usuário anterior: não grava.
+function assertSameUser(b){if(b?.current_staff_id!=null&&String(b.current_staff_id)!==ME_ID)throw Error('O login do CRM mudou. Recarregue a página.');}
+// 0.9.1.0: configuração central. Versão num lugar só (a identidade do usuário fica em 09-usuario.js); as conferências de identidade continuam onde estavam.
 const VERSION='0.11.0.0';
-const ME_ID='137',ME_NAME='Caio Nunes Amelotti';
 // 0.9.1.0: registro central de falhas. Guarda só o que ajuda a diagnosticar: quando, versão, módulo, operação, etapa,
 // categoria (critica | operacional | visual), um código técnico, se a operação pode ser recuperada e quantas vezes repetiu.
 // Não guarda nomes, telefones, valores, respostas do CRM nem tokens: o texto do erro perde números, aspas e trechos longos.
@@ -478,7 +526,7 @@ function startGlobalSilence(button,info,isBusy,select=null){
   setMode(enabled?'off':last,true);
  };
  if(select)select.onchange=()=>setMode(select.value,true);
- window.addEventListener('storage',e=>{if(e.key===key||e.key===null)setMode(pref(),false);});
+ window.addEventListener('storage',e=>{const k=storageKey(e);if(k===key||k===null)setMode(pref(),false);});
  const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
  async function tick(owned=null){
   if(stopped||document.hidden||!enabled){fallback=null;return;}
@@ -751,7 +799,7 @@ function evCheck(e){
  return '';
 }
 // </pure:eventos>
-const EV_DB='sphubs-eventos',EV_STORE='eventos',EV_META_KEY='sphubs-eventos-meta-v1';
+const EV_DB=ME_ID==='137'?'sphubs-eventos':'sphubs-eventos-u'+ME_ID,EV_STORE='eventos',EV_META_KEY='sphubs-eventos-meta-v1';
 const evState={db:null,opening:null,seen:new Set(),saved:0,dup:0,fail:0,warned:false};
 // 0.9.3.1: a versão do banco é independente da versão do esquema do evento. Se o banco já existir sem a store (criado vazio
 // por outra ferramenta ou aberto por fora sem versão), reabre numa versão acima para criá-la, em vez de falhar para sempre.
@@ -888,7 +936,7 @@ const settings=el('details',undefined,body,'section');el('summary','Configuraç�
 const inputs={};for(const k of ['1','2']){el('h4',k==='1'?'Comercial':'Renovações',settings);const rr=el('div',undefined,settings,'row');inputs[k]={};for(const [key,label] of [['days','Dias sem retorno'],['attempts','Tentativas mín.'],['overdue','Atraso prioritário']]){const e=field(rr,label,'number');e.min=key==='attempts'?'0':'1';e.max=key==='attempts'?'1000':'3650';e.step='1';e.value=profiles[k][key];inputs[k][key]=e;}}
 el('p','Proteção fixa nesta versão: somente responsável confirmado como você; negociação avançada ou desconhecida não recebe sugestão de perda.',settings,'muted');
 btn(settings,'Salvar configurações',()=>{const next={};for(const k of ['1','2']){next[k]={};for(const key of ['days','attempts','overdue']){const e=inputs[k][key],v=Number(e.value);if(!e.value||!validInt(v,+e.min,+e.max))throw Error('Configuração inválida.');next[k][key]=v;}}localStorage.setItem(PKEY,JSON.stringify(next));profiles=next;render();say('Configurações salvas neste navegador.');});
-const count=el('p','',body),frow=el('div',undefined,body,'row');const search=field(frow,'Buscar empresa/ID','text'),filter=field(frow,'Filtrar','select',[['all','Todos'],['pending','Pendências (vencidos e sem compromisso)'],['overdue','Vencidos'],['none','Sem compromisso'],['ok','Válidos'],['candidate','Candidatos a perda'],['priority','Atraso prioritário'],['mine','Minhas oportunidades'],['unknown','Agenda não validada'],['review','Revisão necessária'],['protected','Negociação protegida']]);const ownerFilter=field(body,'Filtrar responsável (lista, não altera a fila)','select',[['all','Todos'],['mine','Caio'],['other','Outros responsáveis'],['unassigned','Sem responsável'],['unknown','Ainda não identificado']]);
+const count=el('p','',body),frow=el('div',undefined,body,'row');const search=field(frow,'Buscar empresa/ID','text'),filter=field(frow,'Filtrar','select',[['all','Todos'],['pending','Pendências (vencidos e sem compromisso)'],['overdue','Vencidos'],['none','Sem compromisso'],['ok','Válidos'],['candidate','Candidatos a perda'],['priority','Atraso prioritário'],['mine','Minhas oportunidades'],['unknown','Agenda não validada'],['review','Revisão necessária'],['protected','Negociação protegida']]);const ownerFilter=field(body,'Filtrar responsável (lista, não altera a fila)','select',[['all','Todos'],['mine',ME_SHORT],['other','Outros responsáveis'],['unassigned','Sem responsável'],['unknown','Ainda não identificado']]);
 const selection=new Set();let plan=[],planPid='',prepared=null;
 const boardSelection=new Set();let boardMode=false,boardPid='',boardTimer=0;
 const AGENDA_PREF='sphubs-agenda-preferences-v047';let prefs=read(localStorage,AGENDA_PREF);
@@ -915,7 +963,7 @@ function loadPlan(p){if(planPid!==pid||activePipeline()!==pid||!plan.includes(p)
 for(const e of [plDate,plTime,plCap,plInterval,plSkip,plNote])e.addEventListener('input',()=>{invalidatePlan();renderPlan();});
 const list=el('div',undefined,body);list.style.cssText='max-height:240px;overflow:auto';
 const detail=el('div',undefined,body,'section');detail.hidden=true;
-const title=el('h4','',detail);const owner=field(detail,'Responsável da oportunidade (verifique no card, não o dono do compromisso)','select',[['unknown','Não conferido'],['mine',ME_NAME],['other','Outro / Thiago'],['unassigned','Sem responsável']]);
+const title=el('h4','',detail);const owner=field(detail,'Responsável da oportunidade (verifique no card, não o dono do compromisso)','select',[['unknown','Não conferido'],['mine',ME_NAME],['other','Outro'],['unassigned','Sem responsável']]);
 const adv=field(detail,'Negociação avançada, assinatura/pagamento ou retorno futuro combinado?','select',[['unknown','Não conferido'],['yes','Sim — proteger'],['no','Não']]);
 const ev=el('div',undefined,detail,'row');const days=field(ev,'Dias sem retorno real','number'),attempts=field(ev,'Tentativas reais','number'),late=field(ev,'Dias de atraso','number');for(const e of [days,attempts,late]){e.min='0';e.step='1';}
 const evLabel=el('label','',detail);const evidence=el('input',undefined,evLabel);evidence.type='checkbox';evLabel.append(' Conferi o histórico/WhatsApp: não contei notas automáticas como contato.');
@@ -952,7 +1000,7 @@ function headerText(h){if(!h)return '';const t=h.innerText||'';if(/respons[aá]v
 function ownerOf(d){const h=one('header.crm360-center-header',d);return h?parseOwner(headerText(h)):'unknown';}
 function stageOf(d){const n=one('#crm360-stage-pipeline .crm360-stage-node.is-current',d);return n?norm(n.getAttribute('data-stage-name')||n.innerText):'';}
 function readInfo(r){if(!scanning)checkAlert();const d=verifyDrawer(r);const own=ownerOf(d),stage=stageOf(d);const items=all('li.crm360-occ-timeline-item.crm360-history-card',d).filter(visible);const hist=summarizeHistory(items.map(x=>x.innerText));const obs={owner:own,stage,history:hist,readAt:Date.now()};observations.set(reviewKey(r),obs);persistObservations();const prev=review(r);reviews[reviewKey(r)]={...prev,owner:own,advanced:advancedStage(stage)?'yes':prev.advanced};persist();return obs;}
-function showObservation(r){const o=observations.get(reviewKey(r));historyInfo.textContent=o?`Leitura do card: responsável ${o.owner==='mine'?'Caio':o.owner==='other'?'outro':o.owner==='unassigned'?'sem responsável':'não identificado'}; etapa ${o.stage||'não identificada'}. Histórico visível (parcial): ${o.history.notes} notas, ${o.history.scheduled} atividades agendadas, ${o.history.other} outros registros. Não equivale a tentativas reais.`:'Ainda não houve leitura automática deste card.';}
+function showObservation(r){const o=observations.get(reviewKey(r));historyInfo.textContent=o?`Leitura do card: responsável ${o.owner==='mine'?ME_SHORT:o.owner==='other'?'outro':o.owner==='unassigned'?'sem responsável':'não identificado'}; etapa ${o.stage||'não identificada'}. Histórico visível (parcial): ${o.history.notes} notas, ${o.history.scheduled} atividades agendadas, ${o.history.other} outros registros. Não equivale a tentativas reais.`:'Ainda não houve leitura automática deste card.';}
 function readSelected(){if(scanning)throw Error('Varredura em andamento.');const r=getChosen();if(JSON.stringify(formReview())!==JSON.stringify(review(r)))throw Error('Salve ou descarte a revisão antes da leitura.');const o=readInfo(r);const x=review(r);owner.value=x.owner;adv.value=x.advanced;showObservation(r);render();updateVerdict();say(o.owner==='unknown'?'Responsável não identificado: não classificado.':'Dados do card lidos; confira histórico real quando necessário.');}
 // Restrito ao alerta nativo. Nunca usa botões de agendamento, conclusão ou adiamento.
 // Detecta também shells em transição, mas não considera uma janela invisível um alerta ativo.
@@ -1094,7 +1142,7 @@ async function batchRead(explicitIds=null){
 }
 function checkAlert(){traffic.guard();if(alertDialogs().length)throw Error('Feche temporariamente a notificação do CRM e tente novamente.');}
 function openCard(){if(scanning)throw Error('Varredura em andamento.');const r=getChosen();checkAlert();if(drawer())throw Error('Feche o card atual antes de abrir outro.');const a=liveCard(r);if(!a)throw Error('Card não localizado de forma única. Faça nova leitura.');a.click();say('Card solicitado: #'+r.id+'. Confira responsável e histórico no CRM.');}
-function checkReview(r){if(scanning)throw Error('Varredura em andamento.');const d=verifyDrawer(r);const liveOwner=ownerOf(d);if(liveOwner!=='mine')throw Error('Responsável do card não confirmado automaticamente como Caio.');const x=review(r);if(JSON.stringify(x)!==JSON.stringify(formReview()))throw Error('Salve a revisão local primeiro.');if(x.owner!=='mine')throw Error('Somente oportunidade confirmada como sua.');return {...r,...x};}
+function checkReview(r){if(scanning)throw Error('Varredura em andamento.');const d=verifyDrawer(r);const liveOwner=ownerOf(d);if(liveOwner!=='mine')throw Error('Responsável do card não confirmado automaticamente como '+ME_SHORT+'.');const x=review(r);if(JSON.stringify(x)!==JSON.stringify(formReview()))throw Error('Salve a revisão local primeiro.');if(x.owner!=='mine')throw Error('Somente oportunidade confirmada como sua.');return {...r,...x};}
 function checkedField(s,scope,allowHidden=false){const e=one(s,scope);if(!e||e.disabled||e.readOnly||(!allowHidden&&!visible(e)))throw Error('Campo indisponível: '+s);return e;}
 
 function setField(e,v){e.value=v;e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));if(e.value!==v)throw Error('Campo rejeitou o preenchimento.');}
@@ -2387,9 +2435,11 @@ document.addEventListener('keydown',e=>{if(!diagArmed||!e.altKey||!e.shiftKey||e
 diagRefresh();
 
 // Saneamento piloto: interface nativa, autorização explícita e verificação por reabertura.
-const SAN_OWNERS={[ME_ID]:ME_NAME,'1':'Paulo Santos','24':'Thiago Lopes'};
-const SAN_TAGS={'11':'Caio','2':'PAULO','4':'Thiago'};
-const SAN_OWNER_TAG={[ME_ID]:'11','1':'2','24':'4'};
+const TEAM={...USERS,'24':{name:'Thiago Lopes',short:'Thiago',tag:'4'},[ME_ID]:{...ME,name:ME_NAME}};
+const SAN_OWNERS=Object.fromEntries(Object.entries(TEAM).map(([k,u])=>[k,u.name]));
+const SAN_OWNER_TAG=Object.fromEntries(Object.entries(TEAM).filter(([,u])=>u.tag).map(([k,u])=>[k,u.tag]));
+// Tags que dizem de quem é o card. Sincronizar tira as dos outros e deixa a do responsável final.
+const SAN_TAGS=Object.fromEntries(Object.values(TEAM).filter(u=>u.tag).map(u=>[u.tag,u.short]));
 const SAN_STAGES={'1':'Novo Lead','5':'Negociação','15':'Janela 24h','2':'Quente','3':'AG. ASS./PAG'};
 const BOARD_MAX=600; // marcações por vez no Kanban
 let sanStagePipeline='',sanRenewalStages={};
@@ -2436,7 +2486,7 @@ const sanView=views.san;
 const sanHeader=el('div',undefined,sanView,'sanHero');el('h4','Saneamento da carteira',sanHeader);const sanCount=el('p','0 marcados no Kanban',sanHeader,'sanCount');el('p','Responsáveis · tags · etapas',sanHeader,'muted');
 const sanNav=el('div',undefined,sanView,'row');btn(sanNav,'Voltar ao Kanban',()=>showTab('wallet'));btn(sanNav,'Limpar marcações',()=>{ensureBoardIdle();clearRound(activePipeline());boardSelection.clear();syncBoardMarks();sanInvalidate();});
 const sanConfig=el('details',undefined,sanView,'section');sanConfig.open=true;el('summary','1 · Escolha as alterações',sanConfig);
-const sanOwner=field(sanConfig,'Responsável da oportunidade','select',[['','Manter atual'],[ME_ID,'Caio'],['1','Paulo']]);
+const sanOwner=field(sanConfig,'Responsável da oportunidade','select',[['','Manter atual'],[ME_ID,ME_SHORT],...Object.entries(USERS).filter(([k])=>k!==ME_ID).map(([k,u])=>[k,u.short])]);
 const sanTag=field(sanConfig,'Tag de responsável','select',[['','Manter tags'],['sync','Sincronizar com o responsável final'],['add','Adicionar tag correspondente (sem remover)']]);
 const sanStage=field(sanConfig,'Etapa do funil','select',[['','Manter atual']]);
 const sanStageRead=btn(sanConfig,'Ler etapas do RNV (sem gravar)',sanDiscoverStages);sanStageRead.hidden=true;
@@ -2447,13 +2497,14 @@ async function sanDiscoverStages(){const keys=checkedBoardSelection();if(activeP
 
 const sanExtra=el('details',undefined,sanConfig);el('summary','Tags adicionais (opcional)',sanExtra);
 const sanTagCatalog={'5':'Amanda','9':'Ana','11':'Caio','3':'Delmar','1':'Indicação','6':'Jessica','10':'Juliana','2':'PAULO','8':'Presão_2','7':'Pressão','4':'Thiago'};
+for(const [k,n] of Object.entries(SAN_TAGS))sanTagCatalog[k]??=n;
 const sanAdd=field(sanExtra,'Adicionar uma tag','select',[['','Nenhuma'],...Object.entries(sanTagCatalog)]);
 const sanRemove=field(sanExtra,'Remover uma tag','select',[['','Nenhuma'],...Object.entries(sanTagCatalog)]);
-el('p','Sincroniza Caio/PAULO/Thiago sem remover tags comerciais. Transferir para Paulo preserva tags por padrão. As atividades não são alteradas.',sanConfig,'muted');
+el('p','Sincroniza as tags de responsável sem remover tags comerciais. Transferir para outra pessoa preserva tags por padrão. As atividades não são alteradas.',sanConfig,'muted');
 const sanWarn=el('p','Todos os marcados de uma vez · Comercial e RNV. Grava sem abrir os cards e continua se você for para outra aba. Cada card é relido antes de gravar e conferido depois.',sanConfig,'warn');
 const sanPreview=btn(sanConfig,'Conferir marcados (sem gravar)',sanPrepare);sanPreview.classList.add('primary');
 const sanReview=el('div',undefined,sanView,'section');el('h4','2 · Revise o antes e o depois',sanReview);const sanInfo=el('p','Nenhuma conferência realizada.',sanReview,'muted');const sanList=el('div',undefined,sanReview,'sanList');
-// 0.10.4.0: cards de donos fora de Caio, Paulo e Thiago só entram com esta confirmação, separada da autorização geral.
+// 0.10.4.0: cards de donos fora de TEAM só entram com esta confirmação, separada da autorização geral.
 const sanOutsideLabel=el('label',undefined,sanReview);sanOutsideLabel.hidden=true;const sanOutside=el('input',undefined,sanOutsideLabel);sanOutside.type='checkbox';const sanOutsideText=el('strong','',sanOutsideLabel);sanOutside.onchange=()=>{sanConsent.checked=false;sanRefresh();};
 const sanConsentLabel=el('label',undefined,sanReview);const sanConsent=el('input',undefined,sanConsentLabel);sanConsent.type='checkbox';sanConsentLabel.append(document.createTextNode(' Autorizo as alterações exibidas nos cards liberados.'));
 const sanExec=btn(sanReview,'Executar saneamento aprovado',sanExecute);sanExec.classList.add('primary');sanConsent.onchange=()=>sanRefresh();
@@ -2526,7 +2577,7 @@ function sanVisibilityChange(a,b,kind){
 // a confirmed transfer is not an agenda write. An unknown previous slot is not proof of a changed date.
 // Permit only the observed incoming-transfer case; report unresolved agenda separately, never conclude an activity here.
 function sanVisibilityReview(a,b,kind,now=new Date()){
- if(kind!=='owner'||!a||!b||!['24','1'].includes(a.owner)||b.owner!==ME_ID||a.slot!==''||a.state!=='overdue'||b.state!=='overdue')return false;
+ if(kind!=='owner'||!a||!b||a.owner===ME_ID||!SAN_OWNERS[a.owner]||b.owner!==ME_ID||a.slot!==''||a.state!=='overdue'||b.state!=='overdue')return false;
  if(!Array.isArray(a.pendingEvidence)||!Array.isArray(b.pendingEvidence)||a.pendingEvidence.length||b.pendingEvidence.length)return false;
  if(!/^\d{4}-\d{2}-\d{2} (?:[01]\d|2[0-3]):[0-5]\d$/.test(b.slot||''))return false;
  const dt=new Date(b.slot.replace(' ','T')+':00');
@@ -2547,7 +2598,7 @@ function sanRecordVerified(item,record,before,after,kind){
 }
 function sanSnapshot(r){const d=verifyDrawer(r);if(!isOpenOpportunity(d)||!noDraft(d)||hasOtherModal()||busyInside(d))throw Error('Card fechado, ocupado ou com rascunho.');const os=sanSelect(d,'#crm360-occ-edit-form select[name="owner_id"]'),ts=sanSelect(d,'#crm360-occ-tag-select'),ss=sanSelect(d,'select.crm360-occ-stage-select');const owner=os.value,stage=ss.value;const h=one('header.crm360-center-header',d);const line=String(headerText(h)).split(/\r?\n/).map(norm).filter(t=>/^Respons[aá]vel pela oportunidade\s*:/i.test(t));const name=line.length===1?norm(line[0].split(':').slice(1).join(':')):'';const stageName=stageOf(d);if(!SAN_OWNERS[owner]||fold(name)!==fold(SAN_OWNERS[owner])||!sanOption(os,owner,SAN_OWNERS[owner]))throw Error('Responsável não confirmado entre cabeçalho e formulário.');const stageExpected=activePipeline()==='1'?SAN_STAGES[stage]:norm(ss.selectedOptions[0]?.textContent);if(!id(stage)||!stageExpected||fold(stageName)!==fold(stageExpected)||!sanOption(ss,stage,stageExpected))throw Error('Etapa não confirmada entre cabeçalho e lista.');if(!ts.multiple)throw Error('Controle de tags não é multisseleção.');const tags=[...ts.selectedOptions].map(o=>o.value).sort();if(new Set(tags).size!==tags.length||tags.some(k=>!id(k)))throw Error('Tags atuais ambíguas.');return {owner,stage,stageName,tags,slot:currentSlot(d)||'',state:liveState(r),pendingEvidence:sanAgendaEvidence(d,r)};}
 function sanEqual(a,b){return !!a&&!!b&&a.owner===b.owner&&a.stage===b.stage&&JSON.stringify(a.tags)===JSON.stringify(b.tags);}
-function sanBuild(before,opt){const target=opt.owner||before.owner;const tags=new Set(before.tags);if(opt.tag){const t=SAN_OWNER_TAG[target];if(!t)throw Error('Tag do responsável final desconhecida.');if(opt.tag==='sync')for(const k of Object.keys(SAN_TAGS))if(k!==t)tags.delete(k);tags.add(t);}if(opt.add&&opt.remove===opt.add)throw Error('A mesma tag foi solicitada para inclusão e remoção.');if(opt.add)tags.add(opt.add);if(opt.remove){if(opt.tag&&opt.remove===SAN_OWNER_TAG[target])throw Error('Remoção conflita com sincronização.');tags.delete(opt.remove);}const targetTags=[...tags].sort();const steps=[];let cur={...before};function push(kind,patch){const after={...cur,...patch};steps.push({kind,before:cur,after});cur=after;}if(before.owner!==ME_ID&&target===ME_ID)push('owner',{owner:target});const tagDiff=JSON.stringify(cur.tags)!==JSON.stringify(targetTags);const stageDiff=!!opt.stage&&cur.stage!==opt.stage;if((tagDiff||stageDiff)&&cur.owner!==ME_ID)throw Error('Tags/etapa exigem card seu neste piloto. Não assumiremos temporariamente outro card.');if(tagDiff)push('tag',{tags:targetTags});if(stageDiff){const name=sanStageMap()[opt.stage];if(!name)throw Error('Etapa de destino não identificada no funil atual.');push('stage',{stage:opt.stage,stageName:name});}if(cur.owner!==target)push('owner',{owner:target});return steps;}
+function sanBuild(before,opt){const target=opt.owner||before.owner;const tags=new Set(before.tags);if(opt.tag){const t=SAN_OWNER_TAG[target];if(!t&&(target!==ME_ID||opt.tag!=='sync'))throw Error('Tag do responsável final desconhecida.');if(opt.tag==='sync')for(const k of Object.keys(SAN_TAGS))if(k!==t)tags.delete(k);if(t)tags.add(t);}if(opt.add&&opt.remove===opt.add)throw Error('A mesma tag foi solicitada para inclusão e remoção.');if(opt.add)tags.add(opt.add);if(opt.remove){if(opt.tag&&opt.remove===SAN_OWNER_TAG[target])throw Error('Remoção conflita com sincronização.');tags.delete(opt.remove);}const targetTags=[...tags].sort();const steps=[];let cur={...before};function push(kind,patch){const after={...cur,...patch};steps.push({kind,before:cur,after});cur=after;}if(before.owner!==ME_ID&&target===ME_ID)push('owner',{owner:target});const tagDiff=JSON.stringify(cur.tags)!==JSON.stringify(targetTags);const stageDiff=!!opt.stage&&cur.stage!==opt.stage;if((tagDiff||stageDiff)&&cur.owner!==ME_ID)throw Error('Tags/etapa exigem card seu neste piloto. Não assumiremos temporariamente outro card.');if(tagDiff)push('tag',{tags:targetTags});if(stageDiff){const name=sanStageMap()[opt.stage];if(!name)throw Error('Etapa de destino não identificada no funil atual.');push('stage',{stage:opt.stage,stageName:name});}if(cur.owner!==target)push('owner',{owner:target});return steps;}
 function sanGuard(){if(!DEFAULTS[pid]||activePipeline()!==pid)throw Error('Leia o funil atual antes do saneamento.');}
 async function sanSession(items,fn){ensureBoardIdle();sanGuard();if(!navigator.locks?.request)throw Error('Bloqueio entre abas indisponível.');await executionLock(async lock=>{if(!lock)throw Error('Outra aba está executando.');ensureBoardIdle();sanGuard();const prior=lastScan;scanning=true;stopScan=false;pauseScan=false;pausedAt=0;pausedTotal=0;scanStarted=Date.now();popupAllowed=autoPopup.checked;popupLimit=+popupCap.value;popupClosed=0;lastScan={requested:items.length,read:0,manualPauses:0,manualResumes:0};const controls=all('input,select,textarea',body),was=controls.map(e=>e.disabled);controls.forEach(e=>{e.disabled=true;});syncBoardMarks();sanRefresh();try{await fn();}finally{lastScan=prior;scanning=false;stopScan=false;pauseScan=false;pausedAt=0;popupAllowed=false;scanContext='';controls.forEach((e,i)=>{e.disabled=was[i];});sanConsent.checked=false;sanRender();syncBoardMarks();}});}
 // A conferência e a execução ficam em 24-saneamento-direto.js. sanWrite, abaixo, atende o Assumir card, que trabalha com o card aberto.
@@ -2872,10 +2923,10 @@ async function reviewHold(e){if(scanning||busy||!navigator.locks?.request)throw 
  if(e.where==='archive'){const entries=holdArchive();const v=entries.find(x=>x.token===e.token&&x.at===e.at);if(!v||v.blocked!==e.blocked)throw Error('Pendência mudou; atualize a lista.');v.blocked=false;v.reviewedAt=new Date().toISOString();storeEntries(HOLD_KEY,entries);}else if(e.where==='mirror'){const entries=agendaMirrors();if(!entries.some(x=>x.run===e.run&&x.item.id===e.item.id&&x.pipeline===e.pipeline))throw Error('Pendência mudou; atualize.');storeEntries(AGENDA_HOLD_KEY,entries.filter(x=>!(x.run===e.run&&x.item.id===e.item.id&&x.pipeline===e.pipeline)));}else if(e.source==='san'){const l=currentSanLog(),i=l.startedAt===e.generation&&l.pipeline===e.pipeline&&l.items?.find(i=>i.id===e.item.id&&sanHeld(i));if(!i)throw Error('Registro mudou; atualize a lista.');i.status='manual_review';i.reviewedAt=new Date().toISOString();sanLog=l;sanPersist();}else{const i=journal?.started===e.generation&&journal?.pipeline===e.pipeline&&journal.items.find(i=>i.id===e.item.id&&agendaHeld(i));if(!i)throw Error('Registro mudou; atualize a lista.');if(journal.restored&&journal.holdRun)storeEntries(AGENDA_HOLD_KEY,agendaMirrors().filter(x=>!(x.run===journal.holdRun&&x.item.id===i.id&&x.pipeline===e.pipeline)));
  mark(i,'skipped','Conferido manualmente; nova prévia necessária.');}rescheduleHistoryChecks.delete(e.pipeline+':'+e.item.id);clearCardWarnings(e.pipeline,e.item.id);renderHolds();sanRenderResults();sanRefresh();quickSync();say('Conferência registrada. Nenhuma alteração feita no CRM.');if(e.source==='san'&&e.blocked)rbReleased(e.pipeline,e.item.id);});}
 window.addEventListener('storage',e=>{
- if(executionOwned||scanning)return;
- if(e.key===null||[SAN_KEY,HOLD_KEY,AGENDA_HOLD_KEY].includes(e.key)){
+ if(executionOwned||scanning)return;const k=storageKey(e);
+ if(k===null||[SAN_KEY,HOLD_KEY,AGENDA_HOLD_KEY].includes(k)){
   const log=currentSanLog();sanLog=Array.isArray(log.items)?log:null;
-  if(e.key===null||e.key===SAN_KEY||e.key===AGENDA_HOLD_KEY){
+  if(k===null||k===SAN_KEY||k===AGENDA_HOLD_KEY){
    // Uma alteração feita em outra aba invalida aprovações antigas.
    prepared=null;sanPlan=null;sanList.replaceChildren();completionPreview=null;resultPending=null;
    execConsent.checked=false;sanConsent.checked=false;
@@ -2887,7 +2938,7 @@ window.addEventListener('storage',e=>{
   if(currentTab==='san'){sanRenderResults();sanRefresh();}
   quickSync();
  }
- if(e.key===RESULT_KEY){
+ if(k===RESULT_KEY){
   const ctx=quickContext();
   if(ctx&&resultPending?.stamp&&resultPending.stamp!==resultStamp(ctx.p,ctx.r.id)){
    resultPending=null;resultResumeOpen=null;
@@ -2895,7 +2946,7 @@ window.addEventListener('storage',e=>{
   }
   quickSync();
  }
- if(!body.hidden&&currentTab==='day'&&[null,SAN_KEY,HOLD_KEY,AGENDA_HOLD_KEY,RESULT_KEY,RB_LEDGER_KEY,'sphubs-cadencia-v085'].includes(e.key))dayRender();
+ if(!body.hidden&&currentTab==='day'&&[null,SAN_KEY,HOLD_KEY,AGENDA_HOLD_KEY,RESULT_KEY,RB_LEDGER_KEY,'sphubs-cadencia-v085'].includes(k))dayRender();
 });
 
 // local contact shortcut; never updates CRM or stores copied numbers.
@@ -3217,9 +3268,9 @@ function quickSync(){
  if(!ctx){completionPreview=null;resultPending=null;resultResumeOpen=null;return;}const {d,r,p}=ctx;if(completionPreview&&(completionPreview.p!==p||completionPreview.id!==r.id))completionPreview=null;const header=one('header.crm360-center-header',d);if(!header)return;
  let host=one(quickSelector,d);if(!host){host=document.createElement('div');host.dataset.sphubsQuickClaim='';host.dataset.card=r.id;host.dataset.pipeline=p;
   for(const ev of ['input','change'])host.addEventListener(ev,e=>{if(e.target.closest('.sphubs-quick-actions'))host.dataset.edited='yes';});
-  host.className='sphubs-quick-claim';const b=document.createElement('button');b.type='button';b.className='sphubs-claim-btn';b.textContent='Assumir card';b.title='Atribuir a Caio e sincronizar a tag de responsável, sem alterar etapa ou agenda';host.append(b);const info=document.createElement('span');info.className='sphubs-claim-status';info.setAttribute('role','status');host.append(info);header.after(host);for(const event of ['pointerdown','mousedown','dblclick'])b.addEventListener(event,e=>e.stopPropagation());b.addEventListener('click',async e=>{e.preventDefault();e.stopPropagation();try{await quickClaim(r,p);}catch(err){recordQuickAttempt(p,r.id,'claim',err.message);quickMessage(r,p,'Não iniciado: '+err.message,'error');}});}
- const b=host.querySelector('.sphubs-claim-btn'),info=host.querySelector('.sphubs-claim-status');let label='Assumir card',hint='Responsável + tag Caio';let disabled=quickRunning||scanning||busy;
- try{const snap=sanSnapshot(r),steps=sanBuild(snap,{owner:ME_ID,tag:'sync',stage:'',add:'',remove:''});if(!steps.length){label='Card já é seu';hint='Tag Caio conferida';disabled=true;}else if(snap.owner===ME_ID){label='Corrigir minha tag';hint='Sincronizar tag Caio';}}catch{disabled=true;const own=ownerOf(d);if(own==='mine'){label='Card já é seu';hint=!noDraft(d)||quickEditedForms.has(one('#crm360-occ-edit-form',d))?'Rascunho aberto no CRM · gravações bloqueadas':'Aguardando conferência dos controles';}else{label='Responsável a conferir';hint='Aguardando controles do CRM';}}
+  host.className='sphubs-quick-claim';const b=document.createElement('button');b.type='button';b.className='sphubs-claim-btn';b.textContent='Assumir card';b.title='Atribuir a '+ME_SHORT+' e sincronizar a tag de responsável, sem alterar etapa ou agenda';host.append(b);const info=document.createElement('span');info.className='sphubs-claim-status';info.setAttribute('role','status');host.append(info);header.after(host);for(const event of ['pointerdown','mousedown','dblclick'])b.addEventListener(event,e=>e.stopPropagation());b.addEventListener('click',async e=>{e.preventDefault();e.stopPropagation();try{await quickClaim(r,p);}catch(err){recordQuickAttempt(p,r.id,'claim',err.message);quickMessage(r,p,'Não iniciado: '+err.message,'error');}});}
+ const b=host.querySelector('.sphubs-claim-btn'),info=host.querySelector('.sphubs-claim-status');let label='Assumir card',hint='Responsável'+(ME_TAG?' + tag '+sanTagCatalog[ME_TAG]:'');let disabled=quickRunning||scanning||busy;
+ try{const snap=sanSnapshot(r),steps=sanBuild(snap,{owner:ME_ID,tag:'sync',stage:'',add:'',remove:''});if(!steps.length){label='Card já é seu';hint=ME_TAG?'Tag '+sanTagCatalog[ME_TAG]+' conferida':'Responsável conferido';disabled=true;}else if(snap.owner===ME_ID){label='Corrigir minha tag';hint=ME_TAG?'Sincronizar tag '+sanTagCatalog[ME_TAG]:'Tirar a tag de outro responsável';}}catch{disabled=true;const own=ownerOf(d);if(own==='mine'){label='Card já é seu';hint=!noDraft(d)||quickEditedForms.has(one('#crm360-occ-edit-form',d))?'Rascunho aberto no CRM · gravações bloqueadas':'Aguardando conferência dos controles';}else{label='Responsável a conferir';hint='Aguardando controles do CRM';}}
  if(!quickRunning&&cardBlocked(p,r.id)){disabled=true;hint=rescheduleHistoryPending(p,r.id)?RESCHEDULE_HISTORY_PENDING:'Pendência deste card · confira na aba Pendências.';}if(quickRunning){label='Processando…';hint='Não troque de card';}else if(!cardBlocked(p,r.id)&&quickFeedback?.id===r.id&&quickFeedback.p===p){hint=quickFeedback.text;}
  const f=one('#crm360-occ-edit-form',d),req=f&&quickFreshRequests.get(f);if(!disabled&&req?.id===r.id&&req.p===p&&!quickEditedForms.has(f)){label='Conferir e assumir';hint='Somente sem edições pendentes: reabre e compara os campos antes de gravar.';}
  if(b.textContent!==label)b.textContent=label;if(b.disabled!==disabled)b.disabled=disabled;if(info.textContent!==hint)info.textContent=hint;if(info.title!==hint)info.title=hint;const kind=quickFeedback?.id===r.id&&quickFeedback.p===p?quickFeedback.kind:'';if(info.dataset.kind!==kind)info.dataset.kind=kind;
@@ -3234,6 +3285,7 @@ function quickSync(){
 // Values never leave memory. Compare live controls after a fresh CRM read; never treat a dirty form as clean solely because no user event was seen.
 function quickFormSignature(f){if(!f||!f.isConnected)return null;const es=all('input:not([type=hidden]),textarea,select',f);if(!es.length||es.some(e=>e.type==='file'))return null;return JSON.stringify(es.map(e=>[e.tagName,e.type,e.name,e.id,!!e.disabled,!!e.readOnly,e.tagName==='SELECT'?[...e.selectedOptions].map(o=>o.value):e.value,e.matches('input[type=checkbox],input[type=radio]')?e.checked:null]));}
 function quickCleanOwnerForm(d){const f=one('#crm360-occ-edit-form',d);if(!f)return false;const proof=quickFreshProofs.get(f);if(proof&&!quickEditedForms.has(f)&&quickFormSignature(f)===proof)return true;return all('input:not([type=hidden]),textarea,select',f).every(e=>{if(e.matches('input[type=checkbox],input[type=radio]'))return e.checked===e.defaultChecked;if(e.tagName==='SELECT'){const defs=[...e.options].filter(o=>o.defaultSelected);if(!defs.length&&!e.multiple)return e.selectedIndex===0;return JSON.stringify([...e.selectedOptions].map(o=>o.value))===JSON.stringify(defs.map(o=>o.value));}return e.value===e.defaultValue;});}
+const meChecked=ME_TAG?'Responsável e tag '+sanTagCatalog[ME_TAG]:'Responsável e tags';
 async function quickClaim(r,p){
  traffic.guard('proof');
  if(scanning||busy||quickRunning||activePipeline()!==p)throw Error('Aguarde a operação atual.');assertCardFree(p,r.id);if(!navigator.locks?.request)throw Error('Bloqueio entre abas indisponível.');checkAlert();
@@ -3259,7 +3311,7 @@ async function quickClaim(r,p){
     throw Error('Responsável, etapa ou tags sem confirmação no servidor. Confira no CRM. Nenhuma alteração enviada.');
   }
   const tagNames=a=>a.map(t=>sanTagCatalog[t]||'#'+t).join(', ')||'nenhuma';
-  if(!confirm((steps[0].kind==='tag'?'Corrigir a tag do card #':'Assumir o card #')+r.id+'?\nResponsável atual '+(SAN_OWNERS[before.owner]||'outro')+' → Caio\nTags '+tagNames(before.tags)+' → '+tagNames(steps[steps.length-1].after.tags)))return;
+  if(!confirm((steps[0].kind==='tag'?'Corrigir a tag do card #':'Assumir o card #')+r.id+'?\nResponsável atual '+(SAN_OWNERS[before.owner]||'outro')+' → '+ME_SHORT+'\nTags '+tagNames(before.tags)+' → '+tagNames(steps[steps.length-1].after.tags)))return;
   const prior=lastScan;quickRunning=true;quickFeedback=null;scanning=true;stopScan=false;pauseScan=false;pausedAt=0;pausedTotal=0;scanStarted=Date.now();popupAllowed=autoPopup.checked;popupLimit=+popupCap.value;popupClosed=0;lastScan={requested:steps.length,read:0,manualPauses:0,manualResumes:0};scanContext='Assumir card · #'+r.id;const controls=all('input,select,textarea',body),was=controls.map(e=>e.disabled);controls.forEach(e=>{e.disabled=true;});sanInvalidate();quickSync();
   let item=null;try{
    if(fresh!==null){await scanGate();const current=verifyDrawer(r),form=one('#crm360-occ-edit-form',current);if(form!==f||quickEditedForms.has(form)||quickFormSignature(form)!==fresh||!noDraft(current))throw Error('Formulário mudou; nada gravado.');scanContext='Conferência de formulário · #'+r.id;
@@ -3269,7 +3321,7 @@ async function quickClaim(r,p){
     await closeForExec(r,false,deadline);const reopened=await openForExec(r,deadline);const rf=one('#crm360-occ-edit-form',reopened),sig=quickFormSignature(rf);const snap=sanSnapshot(r);if(!sig||sig!==fresh||quickEditedForms.has(rf)||!sanEqual(snap,before)||!sanAgendaSame(snap,before))throw Error('Valores diferentes após reabrir. Nada gravado; confira os campos no CRM.');quickFreshProofs.set(rf,sig);scanContext='Assumir card · #'+r.id;}
    replaceSanLog({pipeline:p,mode:'quick_claim',startedAt:new Date().toISOString(),items:[{id:r.id,name:sanReportName(r,p)||r.name,status:'pending',total:steps.length,completed:0,steps}]});item=sanLog.items[0];
    let observed=before;for(const step of steps){await scanGate();await settleLiveState(r);const live=sanSnapshot(r);const actual={...step,before:{...step.before,slot:observed.slot,state:observed.state,pendingEvidence:observed.pendingEvidence}};if(!sanEqual(live,actual.before)||!sanAgendaSame(live,actual.before))throw Error('Card mudou desde a conferência.');if(step.kind==='owner'&&!quickCleanOwnerForm(verifyDrawer(r)))throw Error('Formulário contém alterações não confirmadas.');item.status='writing';sanPersist();sanInvalidateAgenda(r);const st=Date.now();let next;try{next=await sanWrite(r,actual,step);}catch(e){step.issue=issueCode(e.message);throw e;}finally{step.elapsedMs=Date.now()-st;}sanRecordVerified(item,step,actual.before,next,step.kind);observed=next;item.completed++;item.status=item.completed===item.total?'done':'partial';sanPersist();lastScan.read=item.completed;updateProgress();}
-   quickMessage(r,p,item.agendaReview?.ownerChange?'Responsável e tag Caio conferidos. A agenda mudou ao assumir; confira o compromisso no card.':item.agendaReview?'Responsável e tag Caio conferidos. Agenda anterior não comprovada; confira o compromisso vencido.':'Concluído: responsável e tag Caio conferidos.',item.agendaReview?'warning':'ok');
+   quickMessage(r,p,item.agendaReview?.ownerChange?meChecked+' conferidos. A agenda mudou ao assumir; confira o compromisso no card.':item.agendaReview?meChecked+' conferidos. Agenda anterior não comprovada; confira o compromisso vencido.':'Concluído: '+meChecked.replace('R','r')+' conferidos.',item.agendaReview?'warning':'ok');
   }catch(e){if(item){item.status=['writing','partial'].includes(item.status)?'uncertain':'skipped';item.error=e.message;if(e.verifiedAfter&&item.steps[item.completed]){item.steps[item.completed].verifiedBefore=e.verifiedBefore;item.steps[item.completed].verifiedAfter=e.verifiedAfter;item.steps[item.completed].writeConfirmed=true;}try{sanPersist();}catch(e){fault('saneamento','registro','gravar_pendencia','critica',e,{recoverable:true});}}quickMessage(r,p,(item?.completed?'Responsável confirmado. Tag pendente de conferência. ':item?.status==='uncertain'?'Gravação sem confirmação. Não repita. ':'Interrompido: ')+e.message+' Confira no CRM.','error');}
   finally{if(item){sanLog.finishedAt=new Date().toISOString();sanLog.popupTemporaryCloses=popupClosed;try{sanPersist();}catch(e){fault('saneamento','registro','gravar_pendencia','critica',e,{recoverable:true});}}lastScan=prior;scanning=false;quickRunning=false;stopScan=false;pauseScan=false;pausedAt=0;popupAllowed=false;scanContext='';controls.forEach((e,i)=>{e.disabled=was[i];});sanRender();syncBoardMarks();quickSync();}
  },5000);
@@ -3313,7 +3365,7 @@ function followPlan(d,r,date,time,note,replace,c='note',keep=false){
  if(ownerOf(d)!=='mine')return fail('Assuma o card antes de registrar.');
  if(!isOpenOpportunity(d))return fail('Oportunidade não está em andamento.');
  if(!noDraft(d)||quickEditedForms.has(one('#crm360-occ-edit-form',d)))return fail('Há edição ou rascunho aberto no CRM.');
- if(!allowedChannel(c)||!channelTab(d,c)||!activeQuickChannel(d)||!fieldsFor(d,activeQuickChannel(d)))return fail('Abra Nota, Ligação, WhatsApp ou Proposta sem rascunho, com Caio como responsável.');
+ if(!allowedChannel(c)||!channelTab(d,c)||!activeQuickChannel(d)||!fieldsFor(d,activeQuickChannel(d)))return fail('Abra Nota, Ligação, WhatsApp ou Proposta sem rascunho, com '+ME_SHORT+' como responsável.');
  if(!(keep?future(date,time):followValid(date,time))||!followNoteValid(note))return fail('Informe uma observação e data/hora futura.');
  const state=liveState(r),x={id:r.id,state,stage:stageOf(d),date,time,note:note.trim(),channel:c,status:'pending',keep,replaceFuture:!keep&&state==='ok'&&replace===true};
  if(keep&&(state!=='ok'||c==='note'||currentSlot(d)!==date+' '+time))return fail('Compromisso futuro mudou. Confira o card.');
@@ -3891,6 +3943,7 @@ function rescheduleNative(d,r,allowOther=false){
  if(window.CRM360_JS_BUILD!==OCC_BUILD)throw Error('Build da Central mudou; reagendamento rápido bloqueado.');
  if(!api||!s||typeof jq!=='function'||typeof jq.fn?.modal!=='function'||['oppId','hasUnsavedChanges','isEditFormDirty','isInlineValueDirty','captureInteractionFormSnapshot','reloadCenterShell'].some(k=>typeof api[k]!=='function'))throw Error('API nativa da Central indisponível.');
  if(!s.open||String(s.oppId)!==r.id||String(api.oppId())!==r.id||verifyDrawer(r)!==d||(!allowOther&&ownerOf(d)!=='mine')||!isOpenOpportunity(d))throw Error('Identidade, responsável ou estado da Central não conferem.');
+ assertSameUser(s.bootstrap);
  const opp=s.bootstrap?.opportunity,stageNode=one('#crm360-stage-pipeline .crm360-stage-node.is-current',d);
  if(!opp||!stageNode||!stageOf(d)||!id(opp.stage_id)||(!allowOther&&String(opp.owner_id)!==ME_ID)||(opp.id!=null&&String(opp.id)!==r.id)||(opp.pipeline_id!=null&&String(opp.pipeline_id)!==activePipeline())||(stageNode.dataset.stageId&&stageNode.dataset.stageId!==String(opp.stage_id))||(opp.stage_name&&fold(opp.stage_name)!==fold(stageOf(d))))throw Error('ID, etapa, funil ou responsável diverge da Central.');
  if(s.processing||s.saving||s.sessionExpired||s.unsavedModalOpen||s.centerConfirmOpen||s.pendingUnsavedAction)throw Error('CRM ocupado ou com confirmação pendente.');
@@ -4100,8 +4153,8 @@ function dueOwner(p,k,card){
  const hint=hintOwner(p,k);if(hint&&hint!=='unknown')return {owner:hint,src:'consulta'};
  const raw=norm(card?.getAttribute?.('data-owner-id'));
  if(/^\d{1,9}$/.test(raw))return {owner:raw===ME_ID?'mine':raw==='0'?'unassigned':'other',src:'kanban'};
- // A tag Caio (id 11) acompanha o responsável 137 no fluxo do gerenciador. Serve só para pré-selecionar.
- if(card&&all('.crm360-card-tag',card).some(t=>t.getAttribute('data-tag-id')==='11'||fold(t.getAttribute('title')||t.textContent)==='caio'))return {owner:'mine',src:'tag'};
+ // A tag da pessoa (ME_TAG) acompanha o responsável no fluxo do gerenciador. Serve só para pré-selecionar.
+ if(ME_TAG&&card&&all('.crm360-card-tag',card).some(t=>t.getAttribute('data-tag-id')===ME_TAG||fold(t.getAttribute('title')||t.textContent)===fold(ME_SHORT)))return {owner:'mine',src:'tag'};
  return {owner:'',src:''};
 }
 // 0.9.5.1: card com cadência ativa no Gerenciador. Reagendar pelo lote tiraria o card do ritmo da cadência.
@@ -4149,7 +4202,7 @@ function dueRender(){
   cb.checked=q.picked.has(x.id);cb.disabled=!dueSelectable(x);cb.setAttribute('aria-label','Selecionar vencido '+x.id);
   cb.onchange=()=>{if(cb.checked)q.picked.add(x.id);else q.picked.delete(x.id);rbRefresh();};
   l.append(document.createTextNode(' '+x.name+' #'+x.id));
-  el('p',(x.late!=null?'Vencido há '+x.late+(x.late===1?' dia':' dias'):'Vencido')+(x.day?' ('+dm(x.day)+')':'')+' · '+(x.blocked?'pendência de execução':label[x.owner]||label[''])+(x.src==='kanban'?' (pelo card)':x.src==='tag'?' (pela tag Caio)':x.src==='crm'?' (conferido no CRM)':'')+(x.cad?' · em cadência: reagendar aqui tira o card do ritmo':''),card,x.blocked||x.cad||x.owner&&x.owner!=='mine'?'warn':'muted');
+  el('p',(x.late!=null?'Vencido há '+x.late+(x.late===1?' dia':' dias'):'Vencido')+(x.day?' ('+dm(x.day)+')':'')+' · '+(x.blocked?'pendência de execução':label[x.owner]||label[''])+(x.src==='kanban'?' (pelo card)':x.src==='tag'?' (pela tag '+ME_SHORT+')':x.src==='crm'?' (conferido no CRM)':'')+(x.cad?' · em cadência: reagendar aqui tira o card do ritmo':''),card,x.blocked||x.cad||x.owner&&x.owner!=='mine'?'warn':'muted');
  }
  if(!shown.length)el('p','Nenhum vencido neste filtro.',u.dueList,'muted');
 }
@@ -4713,12 +4766,12 @@ const CARD_RESULTS={
  pagamento:{label:'Cobrei pagamento',channel:'whatsapp',note:'Solicitado retorno pelo WhatsApp sobre o pagamento.'}
 };
 const CARD_TEMPLATES={
- contato:['Primeiro contato','Olá! Aqui é o Caio, da SP Segmed. É com você que posso falar sobre o PGR, o PCMSO e os exames ocupacionais da empresa?'],
- ligacao:['Após ligação sem resposta','Olá! Aqui é o Caio, da SP Segmed. Tentei ligar para conversarmos sobre saúde e segurança do trabalho. Prefere falar por aqui ou combinar um horário para a ligação?'],
- proposta:['Retorno de proposta','Olá! Aqui é o Caio, da SP Segmed. Conseguiu avaliar a proposta? Se quiser, posso detalhar o que está incluído e como funciona o atendimento da sua equipe.'],
- assinatura:['Assinatura','Olá! Aqui é o Caio, da SP Segmed. Conseguiu acessar o contrato para assinatura? Se precisar, posso ajudar com o acesso.'],
- pagamento:['Pagamento','Olá! Aqui é o Caio, da SP Segmed. Você conseguiu acessar a cobrança? Se já realizou o pagamento, pode me avisar para eu conferir por aqui?'],
- renovacao:['Renovação','Olá! Aqui é o Caio, da SP Segmed. Podemos revisar a renovação dos serviços de saúde e segurança do trabalho? Houve alguma mudança no quadro de funcionários ou nas atividades da empresa?']
+ contato:['Primeiro contato','Olá! '+ME_HELLO+' É com você que posso falar sobre o PGR, o PCMSO e os exames ocupacionais da empresa?'],
+ ligacao:['Após ligação sem resposta','Olá! '+ME_HELLO+' Tentei ligar para conversarmos sobre saúde e segurança do trabalho. Prefere falar por aqui ou combinar um horário para a ligação?'],
+ proposta:['Retorno de proposta','Olá! '+ME_HELLO+' Conseguiu avaliar a proposta? Se quiser, posso detalhar o que está incluído e como funciona o atendimento da sua equipe.'],
+ assinatura:['Assinatura','Olá! '+ME_HELLO+' Conseguiu acessar o contrato para assinatura? Se precisar, posso ajudar com o acesso.'],
+ pagamento:['Pagamento','Olá! '+ME_HELLO+' Você conseguiu acessar a cobrança? Se já realizou o pagamento, pode me avisar para eu conferir por aqui?'],
+ renovacao:['Renovação','Olá! '+ME_HELLO+' Podemos revisar a renovação dos serviços de saúde e segurança do trabalho? Houve alguma mudança no quadro de funcionários ou nas atividades da empresa?']
 };
 function suggestedTemplate(ctx,rec){
  const key={sem_resposta:'ligacao',proposta:'proposta',assinatura:'assinatura',pagamento:'pagamento'}[rec?.result];
@@ -4828,7 +4881,7 @@ function receiptBadge(ctx,h){
  if(b.hidden!==!label)b.hidden=!label;
 }
 window.addEventListener('storage',e=>{
- if(!e.key||e.key.startsWith('sphubs-baixas-v1:'))quickSync();
+ const k=storageKey(e);if(!k||k.startsWith('sphubs-baixas-v1:'))quickSync();
 });
 function openSale(ctx,h,initial=0){
  const {p,r,d}=ctx;
@@ -5073,7 +5126,7 @@ function openSale(ctx,h,initial=0){
  close.onclick=dismiss;modal.oncancel=e=>{e.preventDefault();dismiss();};
  const guard=setInterval(()=>{if(!document.hidden&&!safe())modal.close();},350);
  const refresh=e=>{
-  if(!e.key||e.key===receiptKey(ctx)){
+  const k=storageKey(e);if(!k||k===receiptKey(ctx)){
    if(!safe()){modal.close();return;}
    if(nav.children[5].getAttribute('aria-pressed')==='true')show(5);
   }
@@ -5123,9 +5176,9 @@ function messageControls(h,mk,initial){
   const name=norm(contact.value),subject=norm(service.value),when=date.value;
   if(!name&&!subject&&!when){hint.textContent='Informe pelo menos um dado para personalizar.';return;}
   if(box.dataset.edited==='yes'&&!confirm('Aplicar os dados ao modelo e substituir a edição?'))return;
-  const greeting='Olá'+(name?', '+name:'')+'! Aqui é o Caio, da SP Segmed.';
+  const greeting='Olá'+(name?', '+name:'')+'! '+ME_HELLO;
   const reference=[subject,when?when.split('-').reverse().join('/'):''].filter(Boolean).join(' · ');
-  area.value=CARD_TEMPLATES[selected][1].replace('Olá! Aqui é o Caio, da SP Segmed.',()=>greeting+(reference?'\n'+reference+'\n':''));
+  area.value=CARD_TEMPLATES[selected][1].replace('Olá! '+ME_HELLO,()=>greeting+(reference?'\n'+reference+'\n':''));
   details.hidden=true;custom.setAttribute('aria-expanded','false');refresh();
  };
  function pick(key){selected=menu.value=key;area.value=CARD_TEMPLATES[key][1];copied='';refresh();}
@@ -7051,7 +7104,7 @@ let renewJob=null,renewDay='';
 // 0.9.0.0: a sincronização com o Google Drive saiu. A análise das renovações continua local, nesta aba.
 const drivePrefix='sphubs-drive-v1:';
 // Apaga o que a sincronização deixava no navegador (endereço, registro e fila de envio). "Deixar para depois" (pref:) continua valendo.
-try{for(const k of Object.keys(localStorage))if(k.startsWith(drivePrefix)&&!k.startsWith(drivePrefix+'pref:'))localStorage.removeItem(k);}catch{}
+try{for(const k of localStorage.keys())if(k.startsWith(drivePrefix)&&!k.startsWith(drivePrefix+'pref:'))localStorage.removeItem(k);}catch{}
 const driveRules=[7,1,2];let driveBusy=false;
 const driveTime=(d=new Date())=>Math.floor(Date.UTC(d.getFullYear(),d.getMonth(),d.getDate(),d.getHours(),d.getMinutes(),d.getSeconds())/1000)/86400+25569;
 const driveDay=s=>validDay(s)?Math.round(Date.parse(s+'T00:00:00Z')/86400000)+25569:'';
@@ -7858,7 +7911,10 @@ async function plBlock(p,ids){
 }
 // Cards de qualquer responsável: o bloco traz os seus; os que faltarem são abertos um a um. Quem falhar fica de fora do resultado.
 async function plRead(p,ids,note){
- const out=await plBlock(p,ids),rest=ids.filter(k=>!out.has(k));
+ const out=await plBlock(p,ids);
+ // Quem é administrador recebe no bloco também os cards dos outros, sem o responsável pelo fechamento: esses são abertos um a um.
+ for(const [k,c] of out)if(String(c.owner_id)!==ME_ID)out.delete(k);
+ const rest=ids.filter(k=>!out.has(k));
  for(let n=0;n<rest.length;n+=PL_READS){
   await sanCalm();if(stopScan)throw rbPauseError('Parado por você.','user');
   note?.(n,rest.length);const ks=rest.slice(n,n+PL_READS);
@@ -8073,8 +8129,8 @@ function plRender(){
 // carrega todos e marca só os que vieram na contagem. Nada é gravado: as ações em lote continuam com as próprias conferências.
 // 0.10.14.0: escolha de atendente e de qualquer tag. O CRM devolve 0 quando o filtro pede outro dono (24/12/2026), então para os outros
 // o pedido vai sem dono e cada card é separado aqui pelo responsável que o CRM informa.
-const FF_OWNERS=[[ME_ID,'Eu (Caio)'],['25','Amanda'],['136','Juliana'],['24','Thiago'],['31','Delmar'],['1','Paulo'],['','Todos']];
-const ffOwnerName=k=>k===ME_ID?'Caio':(FF_OWNERS.find(x=>x[0]===k)||[])[1]||(k?'Responsável nº '+k:'Sem responsável');
+const FF_OWNERS=[[ME_ID,'Eu ('+ME_SHORT+')'],...Object.entries({...USERS,'25':{short:'Amanda'},'136':{short:'Juliana'},'24':{short:'Thiago'},'31':{short:'Delmar'}}).filter(([k])=>k!==ME_ID).map(([k,u])=>[k,u.short]),['','Todos']];
+const ffOwnerName=k=>k===ME_ID?ME_SHORT:(FF_OWNERS.find(x=>x[0]===k)||[])[1]||(k?'Responsável nº '+k:'Sem responsável');
 const FF_LIMIT=100,FF_PAGES=30,FF_DAYS_MAX=3650;
 let ffUI=null,ffPlan=null,ffPrev=null,ffBusy=false;
 // <pure:filtrar>
@@ -8232,9 +8288,9 @@ function ffRefresh(){
 }
 {
  const box=el('div',undefined,wallet,'section'),u={};wallet.insertBefore(box,boardBox);
- el('h4','Filtrar e marcar',box);el('p','Só cards abertos deste funil. Todos inclui os seus e os do Paulo. Marcar troca o filtro do Kanban e substitui as marcações atuais.',box,'muted');
+ el('h4','Filtrar e marcar',box);el('p','Só cards abertos deste funil. Todos inclui os seus e os dos outros atendentes. Marcar troca o filtro do Kanban e substitui as marcações atuais.',box,'muted');
  u.owner=field(box,'Atendente','select',FF_OWNERS);
- u.tag=field(box,'Tag','select',[['','Com ou sem tag'],['com','Com a minha tag'],['sem','Sem a minha tag'],['nenhuma','Sem nenhuma tag'],...Object.entries(sanTagCatalog).filter(([k])=>k!==ffTag()).map(([k,n])=>['t'+k,'Com a tag '+n]).sort((a,b)=>a[1].localeCompare(b[1],'pt-BR',{sensitivity:'base'}))]);
+ u.tag=field(box,'Tag','select',[['','Com ou sem tag'],...(ffTag()?[['com','Com a minha tag'],['sem','Sem a minha tag']]:[]),['nenhuma','Sem nenhuma tag'],...Object.entries(sanTagCatalog).filter(([k])=>k!==ffTag()).map(([k,n])=>['t'+k,'Com a tag '+n]).sort((a,b)=>a[1].localeCompare(b[1],'pt-BR',{sensitivity:'base'}))]);
  u.time=field(box,'Tempo','select',[['','Qualquer tempo'],['funil','No funil há'],['etapa','Parado na etapa há']]);
  u.days=field(box,'De (dias)','number');u.max=field(box,'Até (dias) · vazio = sem limite','number');for(const e of [u.days,u.max]){e.min='0';e.max=String(FF_DAYS_MAX);e.step='1';}u.days.value='30';
  u.stage=field(box,'Etapa','select',[['','Todas as etapas']]);
@@ -9405,7 +9461,7 @@ function ifSave(){try{localStorage.setItem(IF_KEY,JSON.stringify({mode:ifV.mode,
 const ifMarks=()=>ifV.p===activePipeline()&&boardPid===ifV.p?boardSelection:ifOwnMarks;
 const ifS=(n,a,b)=>n+' '+(n===1?a:b);
 const IF_LEFT=['25','136','24','31']; // Amanda, Juliana, Thiago e Delmar não atendem mais (Caio, 24/12/2026)
-const ifWho=k=>k===ME_ID?'Caio':k?ffOwnerName(k):'Sem responsável';
+const ifWho=k=>k===ME_ID?ME_SHORT:k?ffOwnerName(k):'Sem responsável';
 const ifWeek=d=>['dom','seg','ter','qua','qui','sex','sáb'][new Date(d+'T12:00:00').getDay()];
 const ifGap=(a,b)=>Math.round((new Date(a+'T12:00:00')-new Date(b+'T12:00:00'))/864e5);
 function ifWhen(day){
@@ -9581,7 +9637,7 @@ function ifHoje(m){
   if(driveBusy)el('p',renewProgress.textContent||renewNote.textContent,m,'mut');
  }
  el('h2','Para resolver',m);
- const fora=c=>!c.s||c.s.st!=='ativa',late=mine.filter(c=>fora(c)&&c.late&&free(c)),none=mine.filter(c=>fora(c)&&c.kind!=='lendo'&&!c.day&&free(c)&&!ifFresh(c)),noTag=mine.filter(c=>c.tags!=null&&!c.tags.includes(ifMyTag())&&free(c)&&!ifFresh(c)),end=mine.filter(ifHopeless),gone=all.filter(c=>IF_LEFT.includes(c.ownerId)&&free(c)),check=ifChecks();
+ const fora=c=>!c.s||c.s.st!=='ativa',late=mine.filter(c=>fora(c)&&c.late&&free(c)),none=mine.filter(c=>fora(c)&&c.kind!=='lendo'&&!c.day&&free(c)&&!ifFresh(c)),noTag=mine.filter(c=>ifMyTag()&&c.tags!=null&&!c.tags.includes(ifMyTag())&&free(c)&&!ifFresh(c)),end=mine.filter(ifHopeless),gone=all.filter(c=>IF_LEFT.includes(c.ownerId)&&free(c)),check=ifChecks();
  let n=0;const task=(q,a,b,does,go,cls='')=>{if(!q)return;n++;const r=ifB(m,'',go,'row');el('strong',String(q),r,'num '+cls);const t=el('span',undefined,r,'nm');el('strong',q===1?a:b,t);el('small',does,t);el('span','›',r,'go1');};
  const ids=l=>l.map(c=>c.id),mark=(l,open)=>()=>{ifClear();ifMark(ids(l),true);open();};
  task(late.length,'compromisso atrasado','compromissos atrasados','Escolher a nova data de todos',mark(late,()=>ifOpen({k:'reagendar',ids:ids(late)})),'late');
@@ -9734,7 +9790,7 @@ const IF_SHEETS={
   const {ok,out}=ifSplit(s.ids,c=>{if(c.unread||c.tags==null)return 'ainda não foi lido no CRM';if(c.job||c.wait)return 'está gravando';if(!pick)return '';try{return ifSteps({owner:c.ownerId,tags:c.tags,stage:c.stageId},opt,R).length?'':'já está assim';}catch(e){return c.ownerId!==ME_ID?'é de '+ifWho(c.ownerId):e.message;}});
   x.head('Tag e responsável',ifWhom(s.ids.length)+' Mude um dos dois ou os dois.');
   x.group('Tag',[['','Não mudar'],['sync','Igual ao responsável'],...Object.entries(SAN_OWNER_TAG).slice().sort((a,b)=>(b[0]===ME_ID)-(a[0]===ME_ID)).filter(([o])=>!IF_LEFT.includes(o)).map(([,t])=>[t,sanTagCatalog[t]])],opt.tag,k=>{p.tag=k;});
-  x.group('Responsável',[['','Não mudar'],...[ME_ID,'1'].map(k=>[k,ifWho(k)])],opt.owner,k=>{p.dono=k;});
+  x.group('Responsável',[['','Não mudar'],...[...new Set([ME_ID,...Object.keys(USERS)])].map(k=>[k,ifWho(k)])],opt.owner,k=>{p.dono=k;});
   x.out(out);x.go(!pick?'Escolha o que mudar':ok.length?'Mudar '+ifS(ok.length,'cliente','clientes'):'Nenhum precisa ou pode mudar',!!pick&&ok.length>0,()=>ifSend(ok,()=>({how:'dados',opt}),[opt.owner&&'responsável '+ifWho(opt.owner),opt.tag&&(opt.tag==='sync'?'tag do responsável':'tag '+sanTagCatalog[opt.tag])].filter(Boolean).join(' e ')));
  },
  etapa(x,s){
@@ -9916,9 +9972,9 @@ function ifCardDraw(){
  }
  const c=ifFind(ctx.r.id,ifSnap(ctx.p)),bt=window.crm360CenterState?.bootstrap,owner=ifOwnerNow?.k===ctx.r.id&&ifOwnerNow.boot===bt?ifOwnerNow.owner:id(bt?.opportunity?.owner_id),who=owner||c.ownerId,sig=JSON.stringify([c.s,c.kind,c.day,c.tags,who,ifBusyText(c),c.unread,ifCard.error,jnRead.running]);
  if(ifCard.sig===sig)return;ifCard.sig=sig;const b=ifCard.box;b.replaceChildren();c.p=ctx.p;
- const alert=(t,l,opt)=>{const a=el('div',undefined,b,'al');el('span',t,a);ifB(a,l,()=>ifSend([{...c,nome:ctx.r.name,ownerId:who}],()=>({how:'dados',opt}),l==='Assumir'?'agora é seu, com a sua tag':'tag '+sanTagCatalog[ifMyTag()]));};
- if(who&&who!==ME_ID&&!c.job&&!c.wait)alert('Este card é de '+ifWho(who)+'.','Assumir',{owner:ME_ID,tag:'sync'});
- else if(c.mine&&c.tags&&!c.tags.includes(ifMyTag())&&!c.job&&!c.wait)alert('Este card está sem a sua tag.','Pôr a tag',{owner:'',tag:'sync'});
+ const alert=(t,l,opt)=>{const a=el('div',undefined,b,'al');el('span',t,a);ifB(a,l,()=>ifSend([{...c,nome:ctx.r.name,ownerId:who}],()=>({how:'dados',opt}),l==='Assumir'?'agora é seu'+(ifMyTag()?', com a sua tag':''):'tag '+sanTagCatalog[ifMyTag()]));};
+ if(who&&who!==ME_ID&&!c.job&&!c.wait)alert('Este card é de '+ifWho(who)+'.','Assumir',{owner:ME_ID,tag:ifMyTag()?'sync':''});
+ else if(c.mine&&ifMyTag()&&c.tags&&!c.tags.includes(ifMyTag())&&!c.job&&!c.wait)alert('Este card está sem a sua tag.','Pôr a tag',{owner:'',tag:'sync'});
  const t=el('div',undefined,b,'top');el('strong',ifBusyText(c)||(c.unread?ifCard.error?'Não consegui ler este card':who&&who!==ME_ID?'Card de outra pessoa':'Lendo a cadência deste card…':ifStep(c)),t);const day=c.s&&!['conv','fora'].includes(c.kind)?c.s.next:c.day;if(!c.unread&&c.kind!=='conv')el('span',ifWhen(day),t,day&&day<followDate(0)?'late':'');
  const r=el('div',undefined,t,'push');ifB(r,'Conferir ganho',async()=>{const ctx=quickContext();ifOpen({k:'ganho',ids:[ctx.r.id]});const s=ifV.sheet;try{s.pv=await wonPreview(ctx);}catch(e){s.pv={ok:false,text:e.message};}if(ifV.sheet===s)ifSheet();});
  ifB(r,'Preparar venda',()=>{const ctx=quickContext(),h=ctx&&one(quickSelector,ctx.d)?.querySelector('.sphubs-result');if(!h)throw Error('O card ainda está carregando. Tente de novo.');const before=msg.textContent;openSale(ctx,h);if(msg.textContent!==before)ifSay(msg.textContent);});

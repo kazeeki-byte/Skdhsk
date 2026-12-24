@@ -106,9 +106,9 @@ function ifCardDraw(){
  }
  const c=ifFind(ctx.r.id,ifSnap(ctx.p)),bt=window.crm360CenterState?.bootstrap,owner=ifOwnerNow?.k===ctx.r.id&&ifOwnerNow.boot===bt?ifOwnerNow.owner:id(bt?.opportunity?.owner_id),who=owner||c.ownerId,sig=JSON.stringify([c.s,c.kind,c.day,c.tags,who,ifBusyText(c),c.unread,ifCard.error,jnRead.running]);
  if(ifCard.sig===sig)return;ifCard.sig=sig;const b=ifCard.box;b.replaceChildren();c.p=ctx.p;
- const alert=(t,l,opt)=>{const a=el('div',undefined,b,'al');el('span',t,a);ifB(a,l,()=>ifSend([{...c,nome:ctx.r.name,ownerId:who}],()=>({how:'dados',opt}),l==='Assumir'?'agora é seu, com a sua tag':'tag '+sanTagCatalog[ifMyTag()]));};
- if(who&&who!==ME_ID&&!c.job&&!c.wait)alert('Este card é de '+ifWho(who)+'.','Assumir',{owner:ME_ID,tag:'sync'});
- else if(c.mine&&c.tags&&!c.tags.includes(ifMyTag())&&!c.job&&!c.wait)alert('Este card está sem a sua tag.','Pôr a tag',{owner:'',tag:'sync'});
+ const alert=(t,l,opt)=>{const a=el('div',undefined,b,'al');el('span',t,a);ifB(a,l,()=>ifSend([{...c,nome:ctx.r.name,ownerId:who}],()=>({how:'dados',opt}),l==='Assumir'?'agora é seu'+(ifMyTag()?', com a sua tag':''):'tag '+sanTagCatalog[ifMyTag()]));};
+ if(who&&who!==ME_ID&&!c.job&&!c.wait)alert('Este card é de '+ifWho(who)+'.','Assumir',{owner:ME_ID,tag:ifMyTag()?'sync':''});
+ else if(c.mine&&ifMyTag()&&c.tags&&!c.tags.includes(ifMyTag())&&!c.job&&!c.wait)alert('Este card está sem a sua tag.','Pôr a tag',{owner:'',tag:'sync'});
  const t=el('div',undefined,b,'top');el('strong',ifBusyText(c)||(c.unread?ifCard.error?'Não consegui ler este card':who&&who!==ME_ID?'Card de outra pessoa':'Lendo a cadência deste card…':ifStep(c)),t);const day=c.s&&!['conv','fora'].includes(c.kind)?c.s.next:c.day;if(!c.unread&&c.kind!=='conv')el('span',ifWhen(day),t,day&&day<followDate(0)?'late':'');
  const r=el('div',undefined,t,'push');ifB(r,'Conferir ganho',async()=>{const ctx=quickContext();ifOpen({k:'ganho',ids:[ctx.r.id]});const s=ifV.sheet;try{s.pv=await wonPreview(ctx);}catch(e){s.pv={ok:false,text:e.message};}if(ifV.sheet===s)ifSheet();});
  ifB(r,'Preparar venda',()=>{const ctx=quickContext(),h=ctx&&one(quickSelector,ctx.d)?.querySelector('.sphubs-result');if(!h)throw Error('O card ainda está carregando. Tente de novo.');const before=msg.textContent;openSale(ctx,h);if(msg.textContent!==before)ifSay(msg.textContent);});

@@ -47,7 +47,7 @@ const IF_SHEETS={
   const {ok,out}=ifSplit(s.ids,c=>{if(c.unread||c.tags==null)return 'ainda não foi lido no CRM';if(c.job||c.wait)return 'está gravando';if(!pick)return '';try{return ifSteps({owner:c.ownerId,tags:c.tags,stage:c.stageId},opt,R).length?'':'já está assim';}catch(e){return c.ownerId!==ME_ID?'é de '+ifWho(c.ownerId):e.message;}});
   x.head('Tag e responsável',ifWhom(s.ids.length)+' Mude um dos dois ou os dois.');
   x.group('Tag',[['','Não mudar'],['sync','Igual ao responsável'],...Object.entries(SAN_OWNER_TAG).slice().sort((a,b)=>(b[0]===ME_ID)-(a[0]===ME_ID)).filter(([o])=>!IF_LEFT.includes(o)).map(([,t])=>[t,sanTagCatalog[t]])],opt.tag,k=>{p.tag=k;});
-  x.group('Responsável',[['','Não mudar'],...[ME_ID,'1'].map(k=>[k,ifWho(k)])],opt.owner,k=>{p.dono=k;});
+  x.group('Responsável',[['','Não mudar'],...[...new Set([ME_ID,...Object.keys(USERS)])].map(k=>[k,ifWho(k)])],opt.owner,k=>{p.dono=k;});
   x.out(out);x.go(!pick?'Escolha o que mudar':ok.length?'Mudar '+ifS(ok.length,'cliente','clientes'):'Nenhum precisa ou pode mudar',!!pick&&ok.length>0,()=>ifSend(ok,()=>({how:'dados',opt}),[opt.owner&&'responsável '+ifWho(opt.owner),opt.tag&&(opt.tag==='sync'?'tag do responsável':'tag '+sanTagCatalog[opt.tag])].filter(Boolean).join(' e ')));
  },
  etapa(x,s){
