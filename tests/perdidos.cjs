@@ -16,7 +16,7 @@ async function open(browser,s){
   if(u.pathname.endsWith('/kanban/cards-status')){s.blocos++;if(s.semBloco?.(s.blocos))return r.fulfill({status:500,json:{}});const ids=new URLSearchParams(q.postData()).getAll('opportunity_ids[]');
    return r.fulfill({json:{success:true,data:{changed:ids.map(k=>s.cards.get(k)).filter(c=>c?.owner===137).map(c=>({id:c.id,card:card(c)}))}}});}
   const m=u.pathname.match(/\/opportunity_center\/(load|mark_lost)\/(\d+)$/);if(!m)return r.abort();
-  const c=s.cards.get(m[2]);if(m[1]==='load'){s.loads++;return r.fulfill({json:{success:true,data:{html:'',bootstrap:{current_staff_id:137,permissions:{mark_lost:s.perm},loss_reasons:Object.entries(s.reasons).map(([id,name])=>({id,name})),opportunity:card(c)}}}});}
+  const c=s.cards.get(m[2]);if(m[1]==='load'){s.loads++;return r.fulfill({json:{success:true,data:{html:'',bootstrap:{current_staff_id:137,staff:[{id:137,name:'Caio'},{id:24,name:'Thiago'}],timeline:{items:c.act?[{kind:'activity',activity_id:c.act,status:'overdue',due_at:c.due+':00',completed_at:null}]:[]},permissions:{mark_lost:s.perm},loss_reasons:Object.entries(s.reasons).map(([id,name])=>({id,name})),opportunity:c.owner===137?card(c):(({next_activity_id,next_due_at,...o})=>o)(card(c))}}}});}
   const f=Object.fromEntries(new URLSearchParams(q.postData()));assert.equal(q.method(),'POST');assert.equal(f.csrf_token_name,'ficticio');s.posts.push({id:m[2],f});
   const act=s.on?s.on(m[2],s.posts.length):null;if(typeof act==='number')return r.fulfill({status:act,json:{success:false}});
   if(act==='sumiu')return r.abort();if(act==='recusa')return r.fulfill({json:{success:false,message:'Sem permissão para este card.'}});if(act==='mentira')return r.fulfill({json:{success:true}});
@@ -39,7 +39,7 @@ async function conferir(p,{motivo='4',nota='',espera=true}={}){
  const x=p.painel;await x.getByText('Abrir',{exact:true}).click();await x.getByRole('button',{name:/^Mais/}).first().click();await x.getByRole('button',{name:'Carteira',exact:true}).click();
  await x.getByText('Ativar seleção no Kanban',{exact:true}).click();const cs=p.getByLabel(/Marcar oportunidade \d+ no SPHubs/);for(let i=0,n=await cs.count();i<n;i++)await cs.nth(i).check();
  await x.getByText('Enviar para perdidos',{exact:true}).click();await x.locator('#pl-reason').selectOption(motivo);if(nota)await x.getByLabel(/^Observação \(opcional/).fill(nota);
- await x.getByText('Conferir a lista (sem gravar)',{exact:true}).click();if(espera)await x.getByText(/para perder ·/).waitFor({timeout:30000});
+ await x.getByText('Conferir a lista (sem gravar)',{exact:true}).click();if(espera)await x.getByText(/para perder( \(.*?\))? ·/).waitFor({timeout:30000});
 }
 const executar=(p,n)=>p.painel.getByText(n===1?'Marcar 1 card como perdido':'Marcar '+n+' cards como perdidos',{exact:true}).click();
 const fim=(p,t=90000)=>p.painel.getByText(/Lote de perdidos (finalizado|parado)/).first().waitFor({timeout:t});
@@ -69,9 +69,21 @@ const fim=(p,t=90000)=>p.painel.getByText(/Lote de perdidos (finalizado|parado)/
   assert.deepEqual(['201','202','203','204'].map(k=>by[k].loss_reason_id),['4','1','9','4']);assert.equal(by['203'].loss_reason_other,'Empresa baixada');assert.equal(by['202'].loss_reason_other,'');assert.match(p.avisos[0],/Sem retorno: 2\nPreço: 1\nOutro \(Empresa baixada\): 1/);await foto(p,'2-resultado');
  });
  test('Cancelar a confirmação não grava nada',crm(2),async(p,s)=>{await conferir(p);p.aceita=false;await executar(p,2);await p.waitForTimeout(500);assert.equal(s.posts.length,0);assert.ok((await log(p)).items===undefined);});
- test('Card de outro dono, fechado e desmarcado ficam fora',crm(4,i=>i===1?{owner:24}:i===2?{status:'lost',lost_at:'2026-12-01 10:00:00'}:{}),async(p,s)=>{
+ test('Card fechado, de outro fechado e desmarcado ficam fora',crm(4,i=>i===1?{owner:24,status:'lost',lost_at:'2026-12-01 10:00:00'}:i===2?{status:'lost',lost_at:'2026-12-01 10:00:00'}:{}),async(p,s)=>{
   await conferir(p);await p.painel.getByText(/2 para perder · 2 bloqueados/).waitFor();await p.painel.getByLabel('Incluir 204 nos perdidos').uncheck();await executar(p,1);await fim(p);assert.deepEqual(s.posts.map(x=>x.id),['203']);
  });
+ test('Outros: grava sem assumir, mantém o responsável e fica fora dos meus números',crm(20,i=>i<=17?{owner:i===17?31:24}:{}),async(p,s)=>{
+  await conferir(p);await p.painel.getByText(/20 para perder \(17 de outros responsáveis\) · 0 bloqueados/).waitFor();await p.painel.getByText(/Responsável: Thiago/).first().waitFor();await p.painel.getByText(/Responsável: nº 31/).waitFor();await foto(p,'3-outros');
+  await executar(p,20);await fim(p);await p.painel.getByText(/20 de 20 confirmados/).first().waitFor();assert.match(p.avisos[0],/De outros responsáveis: 17/);
+  const by=Object.fromEntries(s.posts.map(v=>[v.id,v.f]));assert.equal(s.posts.length,20);assert.equal(by['201'].closed_owner_id,'24');assert.equal(by['217'].closed_owner_id,'');assert.equal(by['220'].closed_owner_id,'137');
+  const perdas=await p.evaluate(()=>new Promise((ok,no)=>{const r=indexedDB.open('sphubs-eventos');r.onerror=()=>no(r.error);r.onsuccess=()=>{const q=r.result.transaction('eventos').objectStore('eventos').getAll();q.onsuccess=()=>{r.result.close();ok(q.result.filter(e=>['oportunidade_perdida','motivo_perda_identificado'].includes(e.eventType)).map(e=>String(e.opportunityId)));};};}));
+  assert.deepEqual([...new Set(perdas)].sort(),['218','219','220']);
+  assert.equal(s.cards.get('201').owner,24);assert.ok([...s.cards.values()].every(c=>c.status==='lost'));
+ });
+ test('Outros: CRM recusa com 403, pula os de outros e segue com os meus',crm(6,i=>i<=4?{owner:24}:{}),async(p,s)=>{
+  s.on=k=>+k<=204?403:null;await conferir(p);await executar(p,6);await fim(p);await p.painel.getByText(/Lote de perdidos finalizado.*2 de 6 confirmados.*4 pulados/).first().waitFor();assert.deepEqual(s.posts.map(x=>x.id),['201','205','206']);await p.painel.getByText(/não deixa sua conta perder card de outro responsável/).last().waitFor();
+ });
+ test('Outros: card mudou depois da conferência é pulado',crm(3,()=>({owner:24})),async(p,s)=>{await conferir(p);s.cards.get('202').lock=4;await executar(p,3);await fim(p);await p.painel.getByText(/2 de 3 confirmados.*1 pulados/).first().waitFor();assert.ok(!s.posts.some(x=>x.id==='202'));});
  test('Card mudou depois da conferência: pulado',crm(3),async(p,s)=>{
   await conferir(p);s.cards.get('202').last='2026-12-22 15:00:00';await executar(p,3);await fim(p);await p.painel.getByText(/2 de 3 confirmados.*1 pulados/).first().waitFor();assert.ok(!s.posts.some(x=>x.id==='202'));
  });
