@@ -171,7 +171,9 @@ const traffic=(()=>{
   if(now-get('alert')<(slow('alerts')?1500:350))return false;
   put('alert',now);recent.set(key,now+60000);handled.set(d,key);stats.alertClicks++;return true;
  }
- return {names,reloadText,guard,slow,paused,read,first,alertError,allow,caution,failure,snapshot,stats,safePath,SLOW_MS};
+ // Quando a pausa deste escopo termina (0 = não há pausa).
+ const freeAt=s=>Math.max(until('all'),until(s));
+ return {names,reloadText,guard,slow,paused,freeAt,read,first,alertError,allow,caution,failure,snapshot,stats,safePath,SLOW_MS};
 })();
 // Escuta passiva. Nunca cancela cliques manuais nem repete gravações do CRM.
 if(typeof window.jQuery==='function'){

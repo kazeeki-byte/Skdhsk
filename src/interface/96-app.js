@@ -92,7 +92,7 @@ function ifDrawNow(){
   if(!ifV.min){
    for(const [k,b] of u.tabs)b.className='nav'+(ifV.tab===k?' on':'');
    ifText(u.title,{hoje:'Hoje, '+dm(followDate(0)),clientes:'Clientes',cadencia:'Cadência',resultados:'Resultados',ajustes:'Ajustes'}[ifV.tab]);ifText(u.funil,ifV.p==='2'?'Renovações':'Comercial');
-   ifText(u.read,jnRead.running?jnRead.text||'Lendo seus clientes no CRM…':ifRead.busy?'Lendo os cards de todos…':jnRead.error||ifRead.error?'Leitura parou: '+(jnRead.error||ifRead.error):jnRead.at?'Lido às '+new Date(jnRead.at).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}):'');
+   ifText(u.read,jnRead.running?jnRead.text||'Lendo seus clientes no CRM…':ifRead.busy?'Lendo os cards de todos…':jnRead.error||ifRead.error?'Leitura parou: '+(jnRead.error||ifRead.error)+(ifV.again?' Tento de novo às '+new Date(ifV.again).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})+'.':''):jnRead.at?'Lido às '+new Date(jnRead.at).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}):'');
    ifText(u.reload,jnRead.running?'Parar':'Atualizar');
    const a=ifUI.sh.activeElement,fk=a?.dataset?.fk||'',sel=a&&a.type==='search'?[a.selectionStart,a.selectionEnd]:null,top=u.main.scrollTop;
    u.main.replaceChildren();({hoje:ifHoje,clientes:ifClientes,cadencia:ifCadencia,resultados:ifResultados,ajustes:ifAjustes})[ifV.tab](u.main);

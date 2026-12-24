@@ -175,8 +175,9 @@ async function jnReadAll(force=false){
  try{
   if(force||!jnRead.complete||Date.now()-jnRead.at>6e5){
    let seen;const since=Date.now();
-   try{seen=await jnBoard();}
-   catch(e){if(e.halt||traffic.paused('batch'))throw e;fault('janela','leitura','kanban','operacional',e,{recoverable:true});seen=await jnOldList();}
+   try{seen=await jnBoard();jnRead.miss=0;}
+   // A lista antiga, bem mais pesada, só entra quando o Kanban mudou de formato ou falhou três vezes seguidas. Com o CRM em dificuldade, ela só atrapalha.
+   catch(e){if(e.halt||traffic.paused('batch')||e.transient&&(jnRead.miss=(jnRead.miss||0)+1)<3)throw e;fault('janela','leitura','kanban','operacional',e,{recoverable:true});seen=await jnOldList();}
    jnInfo.clear();for(const [k,x] of seen)jnInfo.set(k,x);
    ifRetouch(since);jnRead.complete=true;jnRead.at=Date.now();
    for(const k of Object.keys(jnCards()))if(!jnInfo.has(k))jnCutCard(k);

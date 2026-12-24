@@ -61,6 +61,10 @@ async function ffGet(path,q){
 }
 // Todos os cards do funil que passam nos filtros q, por etapa: [{name,id,cards}]. O total de cada etapa tem de fechar com o do CRM.
 async function boardStages(p,q,check,each){
+ // Card que entrou ou saiu no meio da contagem: conta de novo uma vez antes de desistir.
+ try{return await boardOnce(p,q,check,each);}catch(e){if(!e.moved)throw e;return boardOnce(p,q,check,each);}
+}
+async function boardOnce(p,q,check,each){
  await each?.();
  const d=await ffGet('data',{...q,limit:FF_LIMIT}),stages=d?.board?.stages;
  if(!Array.isArray(stages)||String(d.board.pipeline?.id)!==p)throw Error('O CRM não respondeu a contagem deste funil.');
@@ -77,7 +81,7 @@ async function boardStages(p,q,check,each){
    if(r.has_more&&seen.size===before)throw Error('A lista do CRM parou de avançar. Tente de novo.');
    more=r.has_more;next=r.next_offset;
   }
-  if(seen.size!==Number(s.count))throw Error('A carteira mudou durante a contagem. Conte de novo.');
+  if(seen.size!==Number(s.count))throw Object.assign(Error('A carteira mudou durante a contagem. Conte de novo.'),{moved:true});
   out.push({id:s.stage.id,name:norm(s.stage.name)||'Etapa '+s.stage.id,cards:[...seen.values()]});
  }
  return out;

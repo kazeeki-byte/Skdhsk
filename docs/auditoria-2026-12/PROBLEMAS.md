@@ -1,0 +1,200 @@
+# Registro de problemas e correções
+
+Auditoria de dezembro de 2026. Versão de origem: 0.11.1.1. Versão com as correções: 0.12.0.0 (não publicada).
+
+Como ler: **medido no CRM** = visto no CRM real, só com leitura. **Simulado** = reproduzido contra o CRM fictício dos testes, com os tempos medidos no CRM real. **Pelo código** = confirmado lendo o código, sem reprodução. Nenhuma correção foi ainda usada com gravação no CRM real: isso depende da sua autorização.
+
+## Resumo
+
+| Nº | Problema | Gravidade | Situação |
+|---|---|---|---|
+| P01 | O Gerenciador entrava em "modo lento" quase o tempo todo | alta | corrigido |
+| P02 | Tela parada ao ler carteira grande | alta | corrigido |
+| P03 | Cada atendimento abria uma cópia escondida do CRM e fazia 10 pedidos | alta | corrigido |
+| P04 | A leitura do card trazia a tela inteira junto | média | corrigido |
+| P05 | A carteira inteira era relida a cada abertura | alta | corrigido |
+| P06 | Três leituras sem limite de tempo podiam travar todas as abas | alta | corrigido |
+| P07 | Um erro das consultas do próprio CRM parava a fila de gravação | alta | corrigido |
+| P08 | Aba esquecida aberta derrubava as abas novas | média | corrigido |
+| P09 | Queda de internet no meio de um lote deixava cards em "conferir" | alta | corrigido |
+| P10 | "Não gravou" quando o CRM só pediu para esperar | média | corrigido |
+| P11 | Com um card aberto, a faixa se redesenhava 8 vezes por segundo | média | corrigido |
+| P12 | Pagamento novo não aparecia em Hoje até outra coisa mudar | média | corrigido |
+| P13 | Uma linha fora do padrão derrubava o monitor de pagamentos | alta | corrigido |
+| P14 | Fatura paga em parte aparecia pelo valor cheio | média | corrigido |
+| P15 | Cada aba baixava sozinha as listas de pagamentos | média | corrigido |
+| P16 | O diagnóstico escondia o código do erro e uma aba apagava o registro da outra | média | corrigido |
+| P17 | Card preso por 90 segundos quando o CRM recusava os campos | média | corrigido |
+| P18 | Botões do card aberto remontavam a carteira inteira 2,5 vezes por segundo | média | corrigido |
+| P19 | Uma aba apagava o que a outra tinha lido | média | corrigido |
+| P20 | Etapa criada ou renomeada no CRM dava erro falso | alta | corrigido |
+| P21 | Perda de card de outra pessoa entrava nos seus números depois do F5 | média | corrigido |
+| P22 | Duas abas gravando ao mesmo tempo podiam perder pedidos | alta | corrigido |
+| P23 | Fechar a aba que gravava parava a fila | média | corrigido |
+| P24 | Lote de perdidos relia cada card duas vezes sem necessidade | média | corrigido |
+| P25 | Data em horário de Londres num registro interno e histórico de versões dentro do programa | baixa | corrigido |
+| P26 | Teclas 1 a 4 abriam uma prévia invisível | média | corrigido |
+| P27 | WhatsApp do card não sabia da gravação em andamento por trás | média | corrigido |
+| P28 | Quatro testes procuravam botões retirados há 14 versões | baixa | corrigido |
+| P29 | (da própria 0.12) aviso da faixa do painel antigo deixou de aparecer | média | corrigido |
+| P30 | (da própria 0.12) aba que esperava a outra relia o Kanban | baixa | corrigido |
+| P31 | (da própria 0.12) aba escondida ganhava a vez de gravar | média | corrigido |
+| P32 | "Conferir de novo" dos perdidos não funcionava logo depois do F5 | baixa | corrigido |
+| P33 | Atendimento sem próximo contato esperava 11 segundos à toa | baixa | corrigido |
+
+## Detalhes
+
+### P01. Modo lento quase permanente
+- **Componente:** proteção de tráfego (`src/core/11-som-trafego-silencio.js`).
+- **O que acontecia:** qualquer resposta acima de 2 segundos punha todas as abas em modo lento, com 1 segundo de intervalo entre um pedido e outro.
+- **Impacto:** as consultas automáticas do próprio CRM levam de 2,3 a 3,9 segundos (medido no CRM) e se repetem a cada 30 segundos. Na prática, o modo lento quase nunca saía. Reagendar 45 cards levava de 238 a 295 segundos em vez de 95 (simulado).
+- **Causa raiz:** o limite de 2 segundos foi escolhido sem medir quanto o CRM leva normalmente, e as consultas do CRM contavam como se fossem do Gerenciador.
+- **Solução:** o limite passou a 15 segundos e as consultas automáticas do CRM não mudam o ritmo.
+- **Validação:** `tests/trafego.cjs`.
+
+### P02. Tela parada ao ler carteira grande
+- **Componente:** cadência guardada no navegador (`src/core/12`, `src/comercial/80`).
+- **O que acontecia:** cada card mostrado relia e conferia a cadência de todos os outros.
+- **Impacto:** 0,8 segundo de tela parada com 100 cards, 6,4 com 300 e de 37 a 43 com 600 (simulado). O CRM inteiro congela nesse tempo, porque a tela é a mesma.
+- **Causa raiz:** leitura do armazenamento e conferência completa a cada consulta, com custo que cresce com o quadrado do número de cards.
+- **Solução:** o resultado conferido fica na memória enquanto o texto guardado e o dia não mudarem.
+- **Validação:** medição antes e depois em `DESEMPENHO.md`.
+
+### P03. Dez pedidos para gravar um atendimento
+- **Componente:** gravação por trás (`src/janela/91-gravacao.js`).
+- **O que acontecia:** para registrar um atendimento, o Gerenciador abria uma cópia escondida da página do CRM, preenchia o formulário e clicava em Registrar.
+- **Impacto:** 6,9 segundos e 10 pedidos por atendimento, 6 deles só para montar a cópia (simulado com os tempos do CRM). Como o CRM atende um pedido por vez, a sua tela esperava junto.
+- **Causa raiz:** a cópia escondida foi adotada quando não se conhecia o pedido que o botão Registrar envia.
+- **Solução:** o pedido vai direto, com os mesmos campos, na mesma ordem e com a mesma chave contra repetição do botão do CRM. São 3 pedidos: ler o card, registrar e concluir o compromisso anterior. A cópia escondida ficou de reserva: se o CRM recusar o envio direto, a gravação passa por ela e a versão segue só por ela.
+- **Validação:** `tests/interface.cjs`, `tests/janela.cjs`. **Falta** uma gravação real autorizada.
+
+### P04. Leitura pesada do card
+- **Componente:** leitura do card (`src/core/14-pedidos-ao-crm.js`).
+- **O que acontecia:** ler um card trazia o HTML da tela do CRM junto com os dados: 70 a 117 KB (medido no CRM).
+- **Solução:** a rota `bootstrap` devolve os mesmos dados em 10 a 29 KB (medido no CRM, 6 de 6 cards iguais). Se ela deixar de existir, o Gerenciador volta sozinho para a antiga.
+- **Impacto:** menos dados e uma leitura a menos por card, porque o histórico já vem junto. O tempo do pedido em si é parecido (0,42 segundo nas duas).
+- **Validação:** `tests/trafego.cjs`.
+
+### P05. Carteira relida inteira a cada abertura
+- **Componente:** leitura da carteira (`src/janela/90-leitura.js`).
+- **O que acontecia:** cada abertura, F5 ou aba nova pedia a lista de cards e depois a situação de todos eles, a rota mais lenta do CRM (2,3 a 3,9 segundos por 100 cards, medido).
+- **Causa raiz:** não se sabia que a lista do Kanban já traz a data da última mudança de cada card.
+- **Solução:** a lista do Kanban basta. Só é relido o histórico de quem mudou desde a última vez, e uma aba nova recebe a carteira pronta da outra.
+- **Validação:** em 157 de 157 cards, a data de mudança da lista era igual à da rota lenta (medido no CRM). `tests/janela.cjs`, `tests/abas.cjs`.
+
+### P06. Leituras sem limite de tempo
+- **Componente:** contrato, renovações e financeiro.
+- **O que acontecia:** três leituras de página não tinham limite. Uma resposta que nunca chegasse segurava a vez de todas as abas.
+- **Solução:** todo pedido ao CRM sai de um arquivo só (`src/core/14`), com limite de 25 segundos para leitura e 60 para gravação.
+- **Evidência e validação:** reproduzido em `tests/trafego.cjs`.
+
+### P07. Erro das consultas do CRM parava a fila
+- **Componente:** proteção de tráfego.
+- **O que acontecia:** as consultas que o próprio CRM repete em cada aba (cards novos, situação, avisos) contavam como falha do Gerenciador. Um erro 500 a cada 30 segundos deixava a gravação parada enquanto durasse.
+- **Solução:** essas consultas ganharam uma categoria própria e não param nada.
+- **Validação:** `tests/trafego.cjs`.
+
+### P08. Aba esquecida derrubava as novas
+- **Componente:** proteção de tráfego.
+- **O que acontecia:** uma aba aberta desde o dia anterior, já sem sessão, marcava "sessão vencida" para todas a cada 30 segundos.
+- **Solução:** a marca vale para a página que recebeu o erro e para as mais antigas que ela.
+- **Validação:** `tests/trafego.cjs`.
+
+### P09. Internet caindo no meio do lote
+- **Componente:** fila de gravação.
+- **O que acontecia:** cada tentativa sem internet contava como falha do card. Depois de algumas, os cards que faltavam iam para "Para conferir", sem que nada tivesse saído do computador.
+- **Solução:** sem internet nada é enviado; a fila mostra "sem internet, esperando voltar" e continua sozinha. Falha de rede não conta como tentativa. Pedido enviado sem resposta é conferido no CRM e só vai de novo uma vez, depois de 90 segundos, com a mesma chave.
+- **Validação:** `tests/abas.cjs` (queda no meio de 8 cards: os 8 gravados uma vez cada).
+
+### P10. "Não gravou" quando o CRM pediu para esperar
+- **Componente:** fila de gravação.
+- **O que acontecia:** resposta 429 (excesso de pedidos) na segunda metade da gravação aparecia como "não gravou", com o atendimento já registrado.
+- **Solução:** o pedido volta para a fila e, ao retomar, confere o card antes de continuar.
+- **Validação:** pelo código e `tests/trafego.cjs`.
+
+### P11. Faixa redesenhada 8 vezes por segundo
+- **Componente:** card aberto (`src/crm/22`, `src/comercial/80`).
+- **O que acontecia:** cada redesenho da faixa mudava a página, e a mudança pedia outro redesenho.
+- **Impacto:** com um card aberto e nada acontecendo, de 3,4% (100 cards) a 10,2% (600 cards) de um núcleo do processador, por aba (simulado).
+- **Causa raiz:** o Gerenciador reagia às próprias mudanças.
+- **Solução:** a faixa só se redesenha quando algo do card muda. Uso parado: 0,6% a 1,3% com 300 e 600 cards.
+- **Validação:** medição e os cenários da faixa em `tests/atendimento.cjs`.
+
+### P12. Pagamento novo sem aparecer em Hoje
+- **Componente:** interface nova e monitor. **Causa raiz:** o fim da conferência não avisava a janela. **Solução:** a janela acompanha o número da conferência. **Validação:** simulado.
+
+### P13. Uma linha estranha derrubava o monitor
+- **Componente:** monitor de pagamentos.
+- **O que acontecia:** uma única linha fora do padrão na lista de faturas ("Data financeira inválida") impedia ver todos os pagamentos, e a leitura inteira se repetia a cada 5 minutos.
+- **Solução:** a linha fica de fora, com aviso na tela, e o resto aparece.
+- **Validação:** o cenário novo de `tests/monitor.cjs` falha na 0.11.1.1 e passa na 0.12.0.0.
+
+### P14. Fatura paga em parte pelo valor cheio
+- **Componente:** monitor de pagamentos. **Impacto:** a cobrança aparecia maior do que o cliente devia. **Solução:** entra só o que falta. **Validação:** `tests/monitor.cjs` e `tests/unit.cjs`.
+
+### P15. Listas de pagamentos baixadas por todas as abas
+- **Componente:** monitor de pagamentos.
+- **O que acontecia:** cada aba visível baixava as duas listas a cada 15 minutos e conferia os mesmos clientes: 17 pedidos por aba na primeira rodada com 5 clientes novos (simulado).
+- **Solução:** uma aba confere e passa o resultado para as outras.
+- **Validação:** cenário de duas abas em `tests/monitor.cjs`.
+
+### P16. Diagnóstico sem o que interessa
+- **Componente:** registro de falhas (`src/core/10`).
+- **O que acontecia:** todo número virava 0, então erro 403, 500 e 503 pareciam iguais; erros diferentes sem código eram somados num só; e a última aba a salvar apagava o registro das outras.
+- **Solução:** o código do erro fica, os outros números continuam apagados, e as abas somam os registros.
+- **Validação:** `tests/unit.cjs`.
+
+### P17. Card preso por 90 segundos
+- **Componente:** fila de gravação. **O que acontecia:** se o CRM recusasse os campos ou não chegasse a enviar, o card ficava 90 segundos esperando uma resposta que não viria, segurando os outros. **Solução:** recusa clara termina na hora, com o motivo que o CRM deu. **Validação:** `tests/interface.cjs`.
+
+### P18. Botões do card remontavam a carteira
+- **Componente:** interface nova. **O que acontecia:** com um card aberto, os botões montavam o retrato do funil inteiro 2,5 vezes por segundo para usar um card só. **Solução:** lê só o card. **Validação:** medição em `DESEMPENHO.md`.
+
+### P19. Uma aba apagava o que a outra tinha lido
+- **Componente:** leitura da carteira. **Impacto:** históricos pedidos de novo ao CRM sem necessidade. **Causa raiz:** cada aba tinha uma cópia inteira e a última a salvar vencia. **Solução:** cada aba grava só os cards em que mexeu. **Validação:** `tests/abas.cjs`.
+
+### P20. Etapa nova ou renomeada dava erro falso
+- **Componente:** mudança de etapa, tag e responsável (`src/crm/24`).
+- **O que acontecia:** o nome da etapa era comparado com uma lista escrita no programa. Se alguém criasse ou renomeasse uma etapa do Comercial, todo card dela seria recusado.
+- **Solução:** nomes e números das etapas vêm do CRM.
+- **Validação:** `tests/interface.cjs` (etapa renomeada e etapa nova).
+
+### P21. Perda de outra pessoa nos seus números
+- **Componente:** lote de perdidos. **O que acontecia:** se a perda de um card de outro responsável ficasse sem confirmação e fosse conferida depois de um F5, ela entrava em Perdas e Desempenho como se o card fosse seu. **Causa raiz:** o registro guardado não dizia de quem era o card. **Solução:** agora diz. **Validação:** o cenário novo de `tests/perdidos.cjs` falha na 0.11.1.1 e passa na 0.12.0.0.
+
+### P22. Pedidos perdidos entre duas abas
+- **Componente:** fila de gravação.
+- **O que acontecia:** todos os pedidos ficavam numa lista só. Duas abas escrevendo quase juntas podiam apagar o pedido uma da outra: 10 de 200 com 20 milissegundos entre escritas, 30 de 200 com 4 (simulado). No uso manual o intervalo é bem maior; o risco era real em lotes simultâneos.
+- **Impacto:** um atendimento some da fila sem aviso.
+- **Solução:** cada pedido tem o próprio registro.
+- **Validação:** `tests/abas.cjs` (dois lotes de 12 ao mesmo tempo: 24 gravados, nenhum repetido).
+
+### P23. Fila parada quando a aba fechava
+- **Componente:** fila de gravação. **Solução:** as outras abas esperam a vez e continuam. **Validação:** `tests/abas.cjs` (aba fechada no meio de 20 cards).
+
+### P24. Lote de perdidos com leituras repetidas
+- **Componente:** interface nova, Perdido. **Solução:** uma leitura em bloco vale para o lote, e a resposta do CRM serve de prova quando vem completa. **Validação:** `tests/interface.cjs`, `tests/perdidos.cjs`.
+
+### P25. Data e peso interno
+- **Componente:** histórico comercial e arquivo do programa. **O que acontecia:** a data da última limpeza usava o horário de Londres (depois das 21h já era o dia seguinte), e 27,5 KB de histórico de versões iam junto no arquivo que o navegador carrega. **Solução:** data local; o histórico foi para `docs/HISTORICO-VERSOES.md`.
+
+### P26. Teclas acionando a faixa escondida
+- **Componente:** atalhos do painel antigo. **O que acontecia:** com a interface nova ligada, as teclas 1 a 4 e F abriam uma prévia que ninguém via e deixavam o card ocupado. **Solução:** os atalhos só valem no painel antigo. **Validação:** `tests/interface.cjs`.
+
+### P27. WhatsApp sem saber da gravação
+- **Componente:** WhatsApp do card. **O que acontecia:** o botão liberava enquanto a fila ainda gravava o mesmo card. **Solução:** espera a gravação daquele card. **Validação:** pelo código e suíte `atendimento`.
+
+### P28. Testes velhos
+- **Componente:** `tests/atendimento.cjs`. **O que acontecia:** 4 cenários de "vencidos" falhavam desde a 0.9.7.0 porque procuravam botões retirados. Não era defeito do programa. **Solução:** viraram 3 cenários da tela atual, com a mesma regra comercial.
+
+### P29 a P31. Defeitos criados durante a própria correção
+- **P29:** ao tirar o redesenho constante (P11), o aviso "A data precisa ser a partir de amanhã" sumiu no painel antigo. Achado pela suíte longa, que passou a ter esse valor: o aviso dependia do laço por acaso.
+- **P30:** a aba que esperava a outra ler a carteira relia o Kanban, porque a resposta ainda estava a caminho.
+- **P31:** uma aba em segundo plano podia ganhar a vez de gravar no lugar da aba onde você clicou.
+- Os três foram corrigidos antes de qualquer publicação e têm teste.
+
+### P32. "Conferir de novo" depois do F5
+- **Componente:** lote de perdidos do painel antigo. **O que acontecia:** pedia "Leia o funil atual" antes de conferir, embora a conferência não dependa da lista. **Solução:** lê a tela sozinho. **Validação:** `tests/perdidos.cjs`.
+
+### P33. Espera à toa quando o próximo contato não entra
+- **Componente:** fila de gravação. **O que acontecia:** se o CRM gravasse a nota sem o próximo contato, o Gerenciador esperava 11 segundos por algo que não viria. **Solução:** segue na hora para marcar a data. **Validação:** `tests/interface.cjs` (de 16 para 2 segundos).

@@ -47,7 +47,7 @@ function quadro(){
  load();
 }
 // Kanban da tela, com a gaveta do card.
-function tela(cs){
+function tela(cs,auto){
  const $=jQuery,st=window.crm360CenterState={open:false,oppId:'',bootstrap:null,scheduleEditMode:false,interactionBaseline:'{"body":"","attachment":"0","scheduleEnabled":"0"}'},BL=st.interactionBaseline;window.CRM360_JS_BUILD='occ-kanban-no-dom-autopen-fix-20260828';window.csrfData={token_name:'csrf_token_name',hash:'ficticio'};window.copias=[];window.recargas=0;
  Object.defineProperty(navigator,'clipboard',{value:{writeText:async t=>copias.push(t)}});$.fn.modal=function(){return this;};
  window.crm360KanbanUpdateCard=(c,o)=>{if(o.moveStage)$('.crm360-card[data-opportunity-id="'+o.opportunityId+'"]').remove();};
@@ -58,25 +58,30 @@ function tela(cs){
  b.on('click','a',function(e){e.preventDefault();const id=$(this).attr('data-crm360-open-opportunity');$.ajax({url:'/admin/crm_kanban360/opportunity_center/load/'+id}).done(j=>{st.oppId=id;st.open=true;st.bootstrap=j.data.bootstrap;
   o.show().find('#crm360-opp-center-content').html('<div class="crm360-opportunity-center"><header class="crm360-center-header"><strong>'+j.card.nome+'</strong><button class="crm360-center-status-btn is-active" data-status="open">Em andamento</button><button class="crm360-occ-mark-lost" data-id="'+id+'">Perdido</button><button class="crm360-occ-mark-won" data-id="'+id+'">Ganho</button><button class="crm360-occ-close" data-crm360-close-opportunity-center>X</button></header><div id="crm360-stage-pipeline"><div class="crm360-stage-node is-current" data-stage-name="Etapa">Etapa</div></div><form id="crm360-occ-interaction-form"><textarea id="crm360-occ-body"></textarea></form><p>Card normal do CRM</p></div>');});});
  $(document).on('click','.crm360-occ-close',()=>{o.hide().find('#crm360-opp-center-content').empty();st.open=false;st.oppId='';});
+ // O que o próprio CRM pergunta sozinho, a cada 30 s, em cada aba à vista (visto no CRM real em 24/12/2026). Só com s.consultas.
+ if(auto){const K='/admin/crm_kanban360/',vai=()=>{if(document.hidden)return;$.ajax({url:K+'kanban/cards-status?auto=1',type:'POST',data:{opportunity_ids:$('.crm360-card').map((_,e)=>$(e).attr('data-opportunity-id')).get().slice(0,100)}});$.ajax({url:K+'kanban/new_opportunities?auto=1'});$.ajax({url:K+'task_alerts/due?auto=1'});};setTimeout(vai,3000);setInterval(vai,30000);}
 }
 // Tempo de cada rota no CRM real, em ms (medido só com leitura em 24/12/2026 e nas gravações do Caio de 23/12). Os marcados com * são estimativa.
-const TEMPO={pagina:800/* * */,data:850,stage_cards:650,'cards-status':n=>600+24*n,load:420,bootstrap:420,timeline:300,save_interaction:620,complete_activity:850,postpone_activity:600/* * */,mark_lost:700/* * */,update_opportunity:600/* * */,sync_tags:500/* * */,move_stage:600/* * */};
+const TEMPO={pagina:800/* * */,data:850,stage_cards:650,'cards-status':n=>600+24*n,new_opportunities:300/* * */,due:300/* * */,load:420,bootstrap:420,timeline:300,save_interaction:620,complete_activity:850,postpone_activity:600/* * */,mark_lost:700/* * */,update_opportunity:600/* * */,sync_tags:500/* * */,move_stage:600/* * */};
 // O navegador da pessoa: várias abas com o mesmo armazenamento, a mesma trava e a mesma sessão no CRM. s.log guarda cada pedido.
 // s.tempo = responde como o CRM real: um pedido por vez, com o tempo de cada rota. Sem isso, responde na hora.
 async function contexto(browser,s,{w=1366,h=860}={}){
  const cx=await browser.newContext({timezoneId:'America/Sao_Paulo',viewport:{width:w,height:h},deviceScaleFactor:process.env.PRINTS?2:1});let vez=Promise.resolve();
  await cx.route('**/*',async r=>{
   const q=r.request(),u=new URL(q.url());if(u.pathname==='/jq.js')return r.fulfill({contentType:'text/javascript',body:jq});
-  const rota=u.pathname.match(/\/opportunity_center\/(\w+)\/\d+$/)?.[1]||u.pathname.match(/\/kanban\/([\w-]+)$/)?.[1]||(u.pathname.endsWith('/kanban')?'pagina':u.pathname),reg={m:q.method(),rota,id:u.pathname.match(/\/(\d+)$/)?.[1]||'',url:u.pathname+u.search,t0:Date.now(),...deOnde(q)};s.log.push(reg);
+  const rota=u.pathname.match(/\/opportunity_center\/(\w+)\/\d+$/)?.[1]||u.pathname.match(/\/kanban\/([\w-]+)$/)?.[1]||u.pathname.match(/\/task_alerts\/(\w+)$/)?.[1]||(u.pathname.endsWith('/kanban')?'pagina':u.pathname),reg={m:q.method(),rota,id:u.pathname.match(/\/(\d+)$/)?.[1]||'',url:u.pathname+u.search,auto:u.searchParams.has('auto'),t0:Date.now(),...deOnde(q)};s.log.push(reg);
   let solta=()=>{};if(s.tempo){const antes=vez;vez=new Promise(z=>solta=z);await antes;reg.t1=Date.now();const t=TEMPO[rota];await new Promise(z=>setTimeout(z,typeof t==='function'?t(new URLSearchParams(q.postData()||'').getAll('opportunity_ids[]').length):t||0));}
-  try{await responder(s,r,q,u);}finally{reg.t2=Date.now();solta();}
+  // s.le(rota,card) → código de erro para uma leitura.
+  const erro=q.method()==='GET'&&!s.fora&&s.le?.(rota,reg.id);
+  try{if(erro)await r.fulfill({status:erro,json:{success:false}}).catch(()=>{});else await responder(s,r,q,u);}finally{reg.t2=Date.now();solta();}
  });
  return cx;
 }
 async function responder(s,r,q,u){
   if(s.fora)return r.abort().catch(()=>{}); // sem internet
   const g=k=>u.searchParams.get(k);
-  if(u.pathname.endsWith('/kanban')){const f=!!g('opportunity_id');return r.fulfill({contentType:'text/html',body:'<!doctype html><html><head><meta charset="utf-8"><script src="/jq.js"></script></head><body><script>('+(f?quadro:tela)+')('+(f?'':JSON.stringify([...s.cards.values()].filter(c=>c.p===g('pipeline_id')&&c.status==='open'&&!c.oculto).map(c=>({id:c.id,nome:c.nome}))))+')</script></body></html>'});}
+  if(u.pathname.endsWith('/kanban')){const f=!!g('opportunity_id');return r.fulfill({contentType:'text/html',body:'<!doctype html><html><head><meta charset="utf-8"><script src="/jq.js"></script></head><body><script>('+(f?quadro:tela)+')('+(f?'':JSON.stringify([...s.cards.values()].filter(c=>c.p===g('pipeline_id')&&c.status==='open'&&!c.oculto).map(c=>({id:c.id,nome:c.nome})))+(s.consultas?',1':''))+')</script></body></html>'});}
+  if(/\/(?:new_opportunities|due)$/.test(u.pathname))return r.fulfill({json:{success:true,data:[]}});
   if(/\/kanban\/(data|stage_cards)$/.test(u.pathname)){
    s.kan=(s.kan||0)+1;s.kanEm=Date.now();if(s.lento)await new Promise(z=>setTimeout(z,s.lento));
    const quiet=g('no_interaction_days'),old=g('created_days_ago'),l=[...s.cards.values()].filter(c=>c.status==='open'&&c.p===g('pipeline_id')&&(!g('owner_id')||String(c.owner)===g('owner_id'))&&(!quiet||!c.inter.some(i=>i.created_at>day(-quiet)))&&(!old||(c.dias||0)>=+old));

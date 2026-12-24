@@ -340,7 +340,7 @@ test('Lote 1 · falha de sessão recarrega, demora espera, dado do card pula',()
  for(const status of [401,403,419])assert.equal(rbFaultKind('x',{status}),'reload');
  assert.equal(rbFaultKind('HTTP 403. Acesso recusado nesta consulta. Confira suas permissões no CRM.'),'reload');
  assert.equal(rbFaultKind('Falha de leitura no CRM. Código 503.'),'wait');
- assert.equal(rbFaultKind('O CRM demorou para responder. Atualize a leitura manualmente.',{transient:true}),'wait');
+ assert.equal(rbFaultKind('O CRM demorou para responder.',{transient:true}),'wait');
  assert.equal(rbFaultKind('Card fora da sua carteira aberta.'),'card');
 });
 test('Lote 2 · resposta do envio direto: só success true com 2xx vale',()=>{

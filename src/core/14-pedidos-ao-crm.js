@@ -23,7 +23,7 @@ async function performRead(url,opts,scope,as='json'){
   return data;
  }catch(e){
   if(['AbortError','SyntaxError','TypeError'].includes(e.name))traffic.failure(({AbortError:3,SyntaxError:5,TypeError:4})[e.name],'',scope);
-  if(e.name==='AbortError')throw Object.assign(Error('O CRM demorou para responder. Atualize a leitura manualmente.'),{transient:true});
+  if(e.name==='AbortError')throw Object.assign(Error('O CRM demorou para responder.'),{transient:true});
   if(e.name==='SyntaxError'||e.name==='TypeError')throw Object.assign(Error('Falha de rede ou sessão expirada. Confira a conexão e recarregue a página.'),{transient:e.name==='TypeError',net:e.name==='TypeError'});
   throw e;
  }finally{clearTimeout(timer);}

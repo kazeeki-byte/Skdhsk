@@ -129,6 +129,17 @@ const dentro=async p=>{const a=await p.j.locator('.tool').boundingBox(),v=p.view
   await marca(205);await p.b(/^Tag e responsável/).click();await p.ficha.locator('.grp',{hasText:'Responsável'}).last().getByRole('button',{name:'Caio',exact:true}).click();await p.ficha.getByRole('button',{name:'Mudar 1 cliente'}).click();await p.gravou(2);assert.equal(s.cards.get('205').owner,137);
   await marca(203);await p.b(/^Tag e responsável/).click();await p.ficha.getByRole('button',{name:'Igual ao responsável'}).click();await p.ficha.getByRole('button',{name:'Mudar 1 cliente'}).click();await p.gravou(3);assert.deepEqual(s.cards.get('203').tags,[11]);assert.equal(await p.j.getByText(/conferência/).count(),0);
  });
+ await test('Leitura que falha na abertura volta sozinha, sem ninguém clicar',{s:crm(base(),{lento:1})},async(p,s)=>{
+  let n=0;s.le=r=>r==='data'&&++n<=2?500:null;await p.recarregar();await p.t(/^Leitura parou/);const antes=s.log.length;assert.equal(await p.b('Atualizar').count(),1);
+  await p.j.getByText(/^Lido às/).waitFor({timeout:120000});await p.t('Clínica Vale Verde');assert.ok(s.log.length>antes);
+ });
+ await test('Etapa, tag e responsável mudados aqui não fazem o card ser lido de novo na próxima atualização',{s:crm(base(),{cheia:true})},async(p,s)=>{
+  await p.getByLabel('Marcar oportunidade 201 no SPHubs').check();await p.b(/^Mudar etapa/).click();await p.ficha.getByRole('button',{name:'Quente'}).click();await p.ficha.getByRole('button',{name:/^Mover 1/}).click();await p.gravou(1);await p.waitForTimeout(600);
+  const antes=s.historicos||0;await p.b('Atualizar').click();await p.j.getByText(/^Lendo/).first().waitFor({timeout:4000}).catch(()=>{});await p.lido();await p.waitForTimeout(800);assert.equal((s.historicos||0)-antes,0,'histórico pedido à toa');
+  // Contato registrado por fora continua sendo percebido.
+  const c=s.cards.get('201');c.inter.push({kind:'interaction',id:mais(),activity_id:0,opportunity_id:201,created_at:day(0)+' 11:11:11',body:'Falei com o cliente'});c.mudou=day(0)+' 11:11:11';
+  await p.b('Atualizar').click();await p.j.getByText(/^Lendo/).first().waitFor({timeout:4000}).catch(()=>{});await p.lido();await p.waitForTimeout(800);assert.equal((s.historicos||0)-antes,1);
+ });
  await test('Teclas 1 a 4 e F com o card aberto não acionam a faixa escondida do painel antigo',{},async(p,s)=>{
   await p.locator('a[data-crm360-open-opportunity="201"]').click();await p.locator('[data-sphubs-card]').getByRole('button',{name:'Não respondeu'}).waitFor();await p.evaluate(()=>document.activeElement?.blur());
   for(const k of ['1','2','3','4','f'])await p.keyboard.press(k);await p.waitForTimeout(700);assert.equal(await p.evaluate(()=>[...document.querySelectorAll('.sr-confirm')].some(e=>!e.hidden)),false);

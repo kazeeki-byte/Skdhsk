@@ -324,7 +324,9 @@ const traffic=(()=>{
   if(now-get('alert')<(slow('alerts')?1500:350))return false;
   put('alert',now);recent.set(key,now+60000);handled.set(d,key);stats.alertClicks++;return true;
  }
- return {names,reloadText,guard,slow,paused,read,first,alertError,allow,caution,failure,snapshot,stats,safePath,SLOW_MS};
+ // Quando a pausa deste escopo termina (0 = não há pausa).
+ const freeAt=s=>Math.max(until('all'),until(s));
+ return {names,reloadText,guard,slow,paused,freeAt,read,first,alertError,allow,caution,failure,snapshot,stats,safePath,SLOW_MS};
 })();
 // Escuta passiva. Nunca cancela cliques manuais nem repete gravações do CRM.
 if(typeof window.jQuery==='function'){
@@ -848,7 +850,7 @@ async function performRead(url,opts,scope,as='json'){
   return data;
  }catch(e){
   if(['AbortError','SyntaxError','TypeError'].includes(e.name))traffic.failure(({AbortError:3,SyntaxError:5,TypeError:4})[e.name],'',scope);
-  if(e.name==='AbortError')throw Object.assign(Error('O CRM demorou para responder. Atualize a leitura manualmente.'),{transient:true});
+  if(e.name==='AbortError')throw Object.assign(Error('O CRM demorou para responder.'),{transient:true});
   if(e.name==='SyntaxError'||e.name==='TypeError')throw Object.assign(Error('Falha de rede ou sessão expirada. Confira a conexão e recarregue a página.'),{transient:e.name==='TypeError',net:e.name==='TypeError'});
   throw e;
  }finally{clearTimeout(timer);}
@@ -8160,6 +8162,10 @@ async function ffGet(path,q){
 }
 // Todos os cards do funil que passam nos filtros q, por etapa: [{name,id,cards}]. O total de cada etapa tem de fechar com o do CRM.
 async function boardStages(p,q,check,each){
+ // Card que entrou ou saiu no meio da contagem: conta de novo uma vez antes de desistir.
+ try{return await boardOnce(p,q,check,each);}catch(e){if(!e.moved)throw e;return boardOnce(p,q,check,each);}
+}
+async function boardOnce(p,q,check,each){
  await each?.();
  const d=await ffGet('data',{...q,limit:FF_LIMIT}),stages=d?.board?.stages;
  if(!Array.isArray(stages)||String(d.board.pipeline?.id)!==p)throw Error('O CRM não respondeu a contagem deste funil.');
@@ -8176,7 +8182,7 @@ async function boardStages(p,q,check,each){
    if(r.has_more&&seen.size===before)throw Error('A lista do CRM parou de avançar. Tente de novo.');
    more=r.has_more;next=r.next_offset;
   }
-  if(seen.size!==Number(s.count))throw Error('A carteira mudou durante a contagem. Conte de novo.');
+  if(seen.size!==Number(s.count))throw Object.assign(Error('A carteira mudou durante a contagem. Conte de novo.'),{moved:true});
   out.push({id:s.stage.id,name:norm(s.stage.name)||'Etapa '+s.stage.id,cards:[...seen.values()]});
  }
  return out;
@@ -8771,8 +8777,9 @@ async function jnReadAll(force=false){
  try{
   if(force||!jnRead.complete||Date.now()-jnRead.at>6e5){
    let seen;const since=Date.now();
-   try{seen=await jnBoard();}
-   catch(e){if(e.halt||traffic.paused('batch'))throw e;fault('janela','leitura','kanban','operacional',e,{recoverable:true});seen=await jnOldList();}
+   try{seen=await jnBoard();jnRead.miss=0;}
+   // A lista antiga, bem mais pesada, só entra quando o Kanban mudou de formato ou falhou três vezes seguidas. Com o CRM em dificuldade, ela só atrapalha.
+   catch(e){if(e.halt||traffic.paused('batch')||e.transient&&(jnRead.miss=(jnRead.miss||0)+1)<3)throw e;fault('janela','leitura','kanban','operacional',e,{recoverable:true});seen=await jnOldList();}
    jnInfo.clear();for(const [k,x] of seen)jnInfo.set(k,x);
    ifRetouch(since);jnRead.complete=true;jnRead.at=Date.now();
    for(const k of Object.keys(jnCards()))if(!jnInfo.has(k))jnCutCard(k);
@@ -9648,6 +9655,7 @@ async function ifLose(job,step){
   jnJobSet(job,{sent:0});throw jnStop(text);
  }
  if(res.reply==='reload'){jnJobSet(job,{sent:0});throw ifReload(res.status);}
+ if(res.status===429)jnRefused(job,429);
  const refused=res.reply==='refused'||res.status===409,got=await plSettle(job.p,x,refused?[0]:[0,1500,3000,6000]);
  if(got.state==='lost')return {card:got.card,json:res.json,before};
  if(got.state==='reason')throw jnStop('O CRM marcou como perdido com outro motivo. Confira o card.');
@@ -9683,7 +9691,10 @@ function ifFinish(job,got){
  const v=got.view,was=jnInfo.get(k)||ifBoards[p]?.cards.get(k)||(ifLoose?.c.id===k?{...ifLoose.c}:null);
  ifOwnerNow={k,owner:v.owner,boot:window.crm360CenterState?.bootstrap};
  const now={ownerId:v.owner,tags:v.tags,stage:v.stageName,stageId:v.stage};
- jnJobDrop(job.jid);ifMoved(k,was,now);rbBoardCard(k,got.json);jnTell('card',{k,was,now,card:jnCardOf(got.json)});
+ const card=jnCardOf(got.json),had=jnCards()[k],u=jnListSign(card);
+ jnJobDrop(job.jid);ifMoved(k,was,now);rbBoardCard(k,got.json);jnTell('card',{k,was,now,card});
+ // Mudou o card, não o histórico: a marca nova da lista entra no que já foi lido, e a próxima leitura não abre o card à toa.
+ if(u&&had?.sig&&jnCards()[k]===had&&blockSign(card)===had.sig){jnPutCard(k,{...had,u});jnSaveCards();}
  // Passou a ser seu: falta o histórico dele.
  if(v.owner===ME_ID&&!jnCards()[k]){jnTimeline(k).then(r=>{jnStore(p,k,r);jnSaveCards();ifDraw();}).catch(e=>fault('interface','assumir','historico','operacional',e,{recoverable:true}));}
 }
@@ -9781,7 +9792,7 @@ function ifDrawNow(){
   if(!ifV.min){
    for(const [k,b] of u.tabs)b.className='nav'+(ifV.tab===k?' on':'');
    ifText(u.title,{hoje:'Hoje, '+dm(followDate(0)),clientes:'Clientes',cadencia:'Cadência',resultados:'Resultados',ajustes:'Ajustes'}[ifV.tab]);ifText(u.funil,ifV.p==='2'?'Renovações':'Comercial');
-   ifText(u.read,jnRead.running?jnRead.text||'Lendo seus clientes no CRM…':ifRead.busy?'Lendo os cards de todos…':jnRead.error||ifRead.error?'Leitura parou: '+(jnRead.error||ifRead.error):jnRead.at?'Lido às '+new Date(jnRead.at).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}):'');
+   ifText(u.read,jnRead.running?jnRead.text||'Lendo seus clientes no CRM…':ifRead.busy?'Lendo os cards de todos…':jnRead.error||ifRead.error?'Leitura parou: '+(jnRead.error||ifRead.error)+(ifV.again?' Tento de novo às '+new Date(ifV.again).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})+'.':''):jnRead.at?'Lido às '+new Date(jnRead.at).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}):'');
    ifText(u.reload,jnRead.running?'Parar':'Atualizar');
    const a=ifUI.sh.activeElement,fk=a?.dataset?.fk||'',sel=a&&a.type==='search'?[a.selectionStart,a.selectionEnd]:null,top=u.main.scrollTop;
    u.main.replaceChildren();({hoje:ifHoje,clientes:ifClientes,cadencia:ifCadencia,resultados:ifResultados,ajustes:ifAjustes})[ifV.tab](u.main);
@@ -10183,7 +10194,7 @@ function ifFunil(p){if(ifV.p===p)return;ifV.p=p;ifOwnMarks.clear();ifV.f={...ifV
 // Lê o que falta: a cadência dos seus cards e, depois, os cards de todos do funil escolhido. Uma aba lê por vez; quem espera recebe pronto o que a outra leu.
 async function ifFeed(force=false){
  if(!ifOn()||ifV.min&&!force||!DEFAULTS[ifV.p]||ifV.feeding)return;ifV.feeding=true;
- const old=x=>!x||Date.now()-x>JN_FRESH,list=()=>force||old(jnRead.at)||[...jnInfo.keys()].some(k=>!jnCards()[k]),board=()=>force||old(ifBoards[ifV.p]?.at);
+ const old=x=>!x||Date.now()-x>JN_FRESH,list=()=>force||old(jnRead.at)||!!jnRead.error||[...jnInfo.keys()].some(k=>!jnCards()[k]),board=()=>force||old(ifBoards[ifV.p]?.at)||!!ifRead.error;
  try{
   jnRead.stop=false;if(!force&&!jnRead.at)await jnAsk();
   const began=Date.now();
@@ -10193,7 +10204,12 @@ async function ifFeed(force=false){
    if(list())await jnReadAll(force);
    if(!jnRead.stop&&board()&&!traffic.paused('batch'))await ifReadBoard(ifV.p);
   });
- }catch(e){fault('interface','leitura','geral','operacional',e,{recoverable:true});}finally{ifV.feeding=false;ifDraw();}
+ }catch(e){fault('interface','leitura','geral','operacional',e,{recoverable:true});}
+ finally{
+  // Leitura que falhou volta sozinha: em 30 s, 1 min, 2 min e depois de 5 em 5. O que já foi lido não é pedido de novo.
+  ifV.fails=jnRead.error||ifRead.error?(ifV.fails||0)+1:0;ifV.again=ifV.fails?Math.max(Date.now()+Math.min(3e5,3e4*2**(ifV.fails-1)),traffic.freeAt('batch')):0;
+  ifV.feeding=false;ifDraw();
+ }
 }
 function ifBar(){
  const u=ifUI,ids=[...ifMarks()],can=ifSplit(ids,ifWhyNot).ok.length,sig=[ids.length,can,ifV.p].join();if(u.barSig===sig)return;u.barSig=sig;
@@ -10296,7 +10312,7 @@ function ifTickNow(){
  // Pagamento novo aparece em Hoje e em Resultados assim que o monitor termina.
  if(['hoje','resultados'].includes(ifV.tab)&&ifV.monRev!==monState.rev){ifV.monRev=monState.rev;ifDraw();}
  ifFoot();
- if(!ifV.min&&!d&&!jnRead.running&&jnRead.at&&Date.now()-jnRead.at>9e5&&!jnPending&&!ifV.sheet)ifFeed();
+ if(!ifV.min&&!d&&!jnRead.running&&(jnRead.at&&Date.now()-jnRead.at>9e5||ifV.again&&Date.now()>ifV.again&&!traffic.paused('batch'))&&!jnPending&&!ifV.sheet)ifFeed();
 }
 const ifNewBtn=el('button','Interface nova',head);ifNewBtn.type='button';ifNewBtn.style.cssText='flex:0 0 auto;background:#0b5a54;border-color:#7fc4bd;font-weight:700';ifNewBtn.title='Voltar para a janela nova';ifNewBtn.onclick=()=>ifSwitch('nova');head.insertBefore(ifNewBtn,jnOpenBtn);
 setTimeout(()=>{if(ifOn())try{ifSwitch('nova');}catch(e){fault('interface','abrir','montar','critica',e);root.style.display='';}setInterval(()=>{try{ifTickNow();}catch(e){fault('interface','tela','acompanhar','visual',e);}},400);},0);

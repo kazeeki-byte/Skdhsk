@@ -35,7 +35,7 @@ function ifFunil(p){if(ifV.p===p)return;ifV.p=p;ifOwnMarks.clear();ifV.f={...ifV
 // Lê o que falta: a cadência dos seus cards e, depois, os cards de todos do funil escolhido. Uma aba lê por vez; quem espera recebe pronto o que a outra leu.
 async function ifFeed(force=false){
  if(!ifOn()||ifV.min&&!force||!DEFAULTS[ifV.p]||ifV.feeding)return;ifV.feeding=true;
- const old=x=>!x||Date.now()-x>JN_FRESH,list=()=>force||old(jnRead.at)||[...jnInfo.keys()].some(k=>!jnCards()[k]),board=()=>force||old(ifBoards[ifV.p]?.at);
+ const old=x=>!x||Date.now()-x>JN_FRESH,list=()=>force||old(jnRead.at)||!!jnRead.error||[...jnInfo.keys()].some(k=>!jnCards()[k]),board=()=>force||old(ifBoards[ifV.p]?.at)||!!ifRead.error;
  try{
   jnRead.stop=false;if(!force&&!jnRead.at)await jnAsk();
   const began=Date.now();
@@ -45,7 +45,12 @@ async function ifFeed(force=false){
    if(list())await jnReadAll(force);
    if(!jnRead.stop&&board()&&!traffic.paused('batch'))await ifReadBoard(ifV.p);
   });
- }catch(e){fault('interface','leitura','geral','operacional',e,{recoverable:true});}finally{ifV.feeding=false;ifDraw();}
+ }catch(e){fault('interface','leitura','geral','operacional',e,{recoverable:true});}
+ finally{
+  // Leitura que falhou volta sozinha: em 30 s, 1 min, 2 min e depois de 5 em 5. O que já foi lido não é pedido de novo.
+  ifV.fails=jnRead.error||ifRead.error?(ifV.fails||0)+1:0;ifV.again=ifV.fails?Math.max(Date.now()+Math.min(3e5,3e4*2**(ifV.fails-1)),traffic.freeAt('batch')):0;
+  ifV.feeding=false;ifDraw();
+ }
 }
 function ifBar(){
  const u=ifUI,ids=[...ifMarks()],can=ifSplit(ids,ifWhyNot).ok.length,sig=[ids.length,can,ifV.p].join();if(u.barSig===sig)return;u.barSig=sig;
@@ -148,7 +153,7 @@ function ifTickNow(){
  // Pagamento novo aparece em Hoje e em Resultados assim que o monitor termina.
  if(['hoje','resultados'].includes(ifV.tab)&&ifV.monRev!==monState.rev){ifV.monRev=monState.rev;ifDraw();}
  ifFoot();
- if(!ifV.min&&!d&&!jnRead.running&&jnRead.at&&Date.now()-jnRead.at>9e5&&!jnPending&&!ifV.sheet)ifFeed();
+ if(!ifV.min&&!d&&!jnRead.running&&(jnRead.at&&Date.now()-jnRead.at>9e5||ifV.again&&Date.now()>ifV.again&&!traffic.paused('batch'))&&!jnPending&&!ifV.sheet)ifFeed();
 }
 const ifNewBtn=el('button','Interface nova',head);ifNewBtn.type='button';ifNewBtn.style.cssText='flex:0 0 auto;background:#0b5a54;border-color:#7fc4bd;font-weight:700';ifNewBtn.title='Voltar para a janela nova';ifNewBtn.onclick=()=>ifSwitch('nova');head.insertBefore(ifNewBtn,jnOpenBtn);
 setTimeout(()=>{if(ifOn())try{ifSwitch('nova');}catch(e){fault('interface','abrir','montar','critica',e);root.style.display='';}setInterval(()=>{try{ifTickNow();}catch(e){fault('interface','tela','acompanhar','visual',e);}},400);},0);

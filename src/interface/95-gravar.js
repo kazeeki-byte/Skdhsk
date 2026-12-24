@@ -154,6 +154,7 @@ async function ifLose(job,step){
   jnJobSet(job,{sent:0});throw jnStop(text);
  }
  if(res.reply==='reload'){jnJobSet(job,{sent:0});throw ifReload(res.status);}
+ if(res.status===429)jnRefused(job,429);
  const refused=res.reply==='refused'||res.status===409,got=await plSettle(job.p,x,refused?[0]:[0,1500,3000,6000]);
  if(got.state==='lost')return {card:got.card,json:res.json,before};
  if(got.state==='reason')throw jnStop('O CRM marcou como perdido com outro motivo. Confira o card.');
@@ -189,7 +190,10 @@ function ifFinish(job,got){
  const v=got.view,was=jnInfo.get(k)||ifBoards[p]?.cards.get(k)||(ifLoose?.c.id===k?{...ifLoose.c}:null);
  ifOwnerNow={k,owner:v.owner,boot:window.crm360CenterState?.bootstrap};
  const now={ownerId:v.owner,tags:v.tags,stage:v.stageName,stageId:v.stage};
- jnJobDrop(job.jid);ifMoved(k,was,now);rbBoardCard(k,got.json);jnTell('card',{k,was,now,card:jnCardOf(got.json)});
+ const card=jnCardOf(got.json),had=jnCards()[k],u=jnListSign(card);
+ jnJobDrop(job.jid);ifMoved(k,was,now);rbBoardCard(k,got.json);jnTell('card',{k,was,now,card});
+ // Mudou o card, não o histórico: a marca nova da lista entra no que já foi lido, e a próxima leitura não abre o card à toa.
+ if(u&&had?.sig&&jnCards()[k]===had&&blockSign(card)===had.sig){jnPutCard(k,{...had,u});jnSaveCards();}
  // Passou a ser seu: falta o histórico dele.
  if(v.owner===ME_ID&&!jnCards()[k]){jnTimeline(k).then(r=>{jnStore(p,k,r);jnSaveCards();ifDraw();}).catch(e=>fault('interface','assumir','historico','operacional',e,{recoverable:true}));}
 }
