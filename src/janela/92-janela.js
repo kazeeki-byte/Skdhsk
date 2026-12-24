@@ -3,7 +3,7 @@
 const JN_UNDO_MS=6000;
 let jnUI=null,jnPending=null;
 const jnView={open:false,f:'hoje',tipo:'',q:'',cur:'',mark:new Set(),msg:'Clicou, está feito. Você tem alguns segundos para desfazer.',hist:false,novo:'',inc:null};
-const jnName=k=>jnInfo.get(k)?.nome||'Card #'+k;
+const jnName=k=>jnInfo.get(k)?.nome||ifNames.get(k)||'Card #'+k;
 const jnUtil=day=>{while(rbOff(day))day=rbAddDays(day,1);return day;};
 const jnDays=(c,i)=>{const P=cadCfg()[c];return i<P.passos.length?P.passos[i][0]:P.perdido;};
 function jnSay(t){jnView.msg=t;jnDrawFoot();}
@@ -40,7 +40,7 @@ function jnJob(r,o,used){
  let how=o.how,ch=o.ch||'note',date=o.date||'',time='';
  if(how==='adiar'&&!old)how='registrar';
  if(date){
-  for(let n=0;n<30&&!time;n++){time=jnFreeTime(date,used,how==='adiar'?old.due.slice(11):'');if(!time)date=jnUtil(rbAddDays(date,1));}
+  for(let n=0;n<30&&!time;n++){time=jnFreeTime(date,used,how==='adiar'?old.due.slice(11):'');if(!time&&o.fixo)time=old?.due.slice(11)||'09:00';if(!time)date=jnUtil(rbAddDays(date,1));}
   if(!time)throw Error('Sem horário livre.');used.add(date+' '+time);
  }
  return {jid:Date.now().toString(36)+'-'+r.id+'-'+Math.random().toString(36).slice(2,7),p:r.p,id:r.id,how,ch,note:o.note,date,time,key:old?.key||'',...(r.c.lite?{lite:true,due:old?.due||''}:{}),outcome:o.outcome||'',st:'fila',base:null,sent:0};
@@ -77,7 +77,17 @@ const JN_ACTS={
    crm:{how:'registrar',ch:'note',note:(n?'Retomada '+n+'/'+P.passos.length+' · '+P.nome+' · incluído na cadência (tentativa '+n+' feita em '+dm(day)+'). ':'Cadência · '+P.nome+' · incluído na cadência. ')+cadNextLine(c,n),date}};
  },
  fora(r){return {what:'fora da cadência',next:{...r.s,st:'removida',fim:followDate(0)},run:()=>cadEnd(r.p,r.id,'removida')};},
- voltar(r){return JN_ACTS.adiar(r,{date:jnUtil(quickDay(1)),what:'voltou à cadência'});}
+ voltar(r){return JN_ACTS.adiar(r,{date:jnUtil(quickDay(1)),what:'voltou à cadência'});},
+ // 0.11.0.0: nova data para qualquer card. Quem está na cadência continua nela, com a mesma tentativa; quem não está só troca o compromisso.
+ mudar(r,{date}){
+  const what='próximo contato em '+dm(date);if(r.s?.st==='ativa'){const a=JN_ACTS.adiar(r,{date,what});return {...a,crm:{...a.crm,fixo:true}};}
+  return {what,next:r.s,same:true,crm:{how:'adiar',note:'Retorno agendado com o cliente.',date,fixo:true}};
+ },
+ // Atendimento fora das tentativas: registra a nota fixa do resultado e deixa o retorno marcado.
+ resultado(r,{res,date}){
+  const R=CARD_RESULTS[res];if(!R)throw Error('resultado desconhecido');
+  return {what:R.label.toLowerCase()+' registrado, retorno em '+dm(date),next:r.s,same:true,crm:{how:'registrar',ch:R.channel,note:R.note,date,outcome:res}};
+ }
 };
 function cadPlanOf(s){const P=cadCfg()[s.c],step=P.passos[s.n];return {ch:step[1],note:'Retomada '+(s.n+1)+'/'+P.passos.length+' · '+P.nome+' · '+step[3]+'. '+cadNextLine(s.c,s.n+1)};}
 function jnBlock(r){
@@ -95,7 +105,7 @@ function jnAct(ids,name,opt={},opts={}){
   const r=rows.find(x=>x.id===k);if(!r)continue;
   try{
    const local=['resp','fora'].includes(name),why=local?(r.job?jnBlock(r):''):jnBlock(r);if(why)throw Error(why);
-   if(name==='nao'&&(r.s?.st!=='ativa'||r.s.n>=r.P.passos.length)||local&&r.s?.st!=='ativa'||!r.s&&!opt.c)throw Error('não está numa tentativa');
+   if(name==='nao'&&(r.s?.st!=='ativa'||r.s.n>=r.P.passos.length)||local&&r.s?.st!=='ativa'||!r.s&&!opt.c&&!['mudar','resultado','proposta'].includes(name))throw Error('não está numa tentativa');
    const a=JN_ACTS[name](r,{...opt,...opts[k]});what=a.what;
    const job=a.crm?jnJob(r,a.crm,used):null;
    if(job){if(!a.same)job.next={...a.next,next:job.date||a.next.next};}
@@ -219,6 +229,7 @@ function jnToggle(on=!jnView.open){
  else{try{sessionStorage.removeItem('sphubs-janela-aberta');}catch{}jnRead.stop=true;}
 }
 function jnDrawFoot(){
+ ifFoot();
  const u=jnUI,q=jnQueue();{const t='Cadência'+(q.length?' ('+q.length+' na fila)':'');if(jnOpenBtn.textContent!==t)jnOpenBtn.textContent=t;}
  if(!u||!jnView.open)return;const err=q.filter(j=>j.st==='erro').length,n=q.length-err,set=(e,t)=>{if(e.textContent!==t)e.textContent=t;};
  set(u.msg,jnRun.pause&&n?jnRun.pause+' Nada se perdeu: '+n+(n===1?' gravação espera.':' gravações esperam.'):jnView.msg);
@@ -230,6 +241,7 @@ function jnDrawFoot(){
 }
 let jnDrawTimer=0;
 function jnDraw(){
+ ifDraw();
  if(!jnUI||!jnView.open){jnDrawFoot();return;}
  // Quem está digitando uma data na tabela não perde o campo por causa de uma atualização de fundo.
  const a=jnUI.host.shadowRoot.activeElement;
@@ -315,4 +327,4 @@ function jnDrawSide(rows){
 }
 const jnOpenBtn=el('button','Cadência',head);jnOpenBtn.type='button';jnOpenBtn.style.cssText='flex:0 0 auto;background:#0b5a54;border-color:#7fc4bd;font-weight:700';jnOpenBtn.title='Abre a janela nova: toda a cadência numa tela só';jnOpenBtn.onclick=()=>jnToggle(true);head.insertBefore(jnOpenBtn,side);
 // Recarregou com a janela aberta: ela volta e a fila segue de onde parou. Em outra aba, só a fila segue, sem abrir nada na frente.
-setTimeout(()=>{try{if(sessionStorage.getItem('sphubs-janela-aberta'))jnToggle(true);else if(jnQueue().some(j=>j.st!=='erro'))jnWork();}catch(e){fault('janela','abrir','retomar','operacional',e);}},1500);
+setTimeout(()=>{try{if(sessionStorage.getItem('sphubs-janela-aberta')&&!ifOn())jnToggle(true);else if(jnQueue().some(j=>j.st!=='erro'))jnWork();}catch(e){fault('janela','abrir','retomar','operacional',e);}},1500);

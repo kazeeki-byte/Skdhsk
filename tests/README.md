@@ -1,3 +1,10 @@
+# SPHubs 0.11.0 · Interface nova (versão de teste)
+
+`interface.cjs` abre a janela nova contra um CRM fictício e confere: próximo cliente e o que resolver, Não respondeu com Desfazer, marcar no Kanban e na lista, Reagendar (45 no mesmo dia), tag, responsável e etapa, Perdido com resposta perdida e recusada, renovações, cadência com a última tentativa, botões dentro do card, Atender um por um, Mover/Abrir/Recolher sem sair da tela, filtros com tempo no funil, Ajustes e volta ao painel antigo.
+
+- `NODE_PATH=$(npm root -g) JQUERY_PATH=.../jquery.min.js node tests/interface.cjs`. `FILTRO=texto`, `PRINTS=pasta` e `PARTE=1/3` (um terço dos cenários, para rodar em paralelo).
+- Os testes anteriores usam o painel antigo: gravam `sphubs-interface-v1` com `mode: antiga` antes de abrir.
+
 # SPHubs 0.10.14.1 · Marcar com Todos
 
 Pedido do Caio em 24/12/2026: **Todos** deixa de só contar e passa a marcar, com o total de cada atendente à vista. Limite de marcados: 600 (`BOARD_MAX`; antes, 300). O Comercial tinha 456 abertos.

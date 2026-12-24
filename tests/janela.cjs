@@ -81,7 +81,7 @@ async function open(browser,s){
   if(act==='perdida')return r.abort().catch(()=>{});
   return r.fulfill({json:{success:true}}).catch(()=>{});
  });
- const start=async()=>{await p.evaluate(()=>{window.csrfData={token_name:'csrf_token_name',hash:'ficticio'};localStorage.setItem('sphubs-silent-alerts-v058','off');localStorage.setItem('sphubs-monitor-auto-v1','off');});await p.addScriptTag({content:script});};
+ const start=async()=>{await p.evaluate(()=>{window.csrfData={token_name:'csrf_token_name',hash:'ficticio'};localStorage.setItem('sphubs-silent-alerts-v058','off');localStorage.setItem('sphubs-interface-v1','{"mode":"antiga"}');localStorage.setItem('sphubs-monitor-auto-v1','off');});await p.addScriptTag({content:script});};
  await p.goto('https://teste.invalid/admin/crm_kanban360/kanban?pipeline_id=2');await start();
  p.on('load',()=>{p.volta=start();});
  p.j=p.locator('#sphubs-janela-v1');p.linha=n=>p.j.locator('tbody tr',{hasText:n});p.rodape=t=>p.j.locator('footer').getByText(t).waitFor({timeout:60000});

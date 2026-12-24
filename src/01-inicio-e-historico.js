@@ -1,5 +1,6 @@
 (() => {
 'use strict';
+// 0.11.0.0 (teste): Interface nova. Uma janela com 4 abas (Hoje, Clientes, Cadência, Resultados) e Ajustes no ícone, no lugar do painel e da janela Cadência. Marcar clientes, na lista ou no Kanban, mostra as 6 ações: Reagendar, Pôr na cadência, Tag e responsável, Mudar etapa, Atender um por um e Perdido. Um botão grava, com 6 segundos para desfazer, e a gravação segue por trás. Os mesmos botões ficam dentro do card. Mover, Abrir e Recolher nunca deixam a janela sair da tela. O painel antigo volta em Ajustes.
 // 0.10.14.1: Filtrar e marcar também marca com Todos os atendentes, mostrando quantos são de cada um. O limite de marcados passa de 300 para 600.
 // 0.10.14.0: Filtrar e marcar ganha a escolha de atendente (Amanda, Juliana, Thiago, Delmar, Paulo ou você) e de qualquer tag, para levar os cards de quem saiu direto para Perdidos. O tempo vira intervalo digitado (De e Até, em dias), no funil ou parado na etapa. Todos só conta, com o total de cada atendente.
 // 0.10.13.0: Perdidos em lote aceita cards de outros responsáveis, sem assumir o card e sem trocar o responsável. A conferência mostra de quem é cada um. Se o CRM recusar, os de outros são pulados e os seus seguem.

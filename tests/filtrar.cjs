@@ -32,7 +32,7 @@ async function open(browser,s){
  await p.goto(url);await p.addScriptTag({content:jq});
  // Tela do CRM: gaveta de filtros, recarga e Carregar mais, no mesmo formato do crm360.js.
  await p.evaluate(()=>{
-  localStorage.setItem('sphubs-silent-alerts-v058','off');localStorage.setItem('sphubs-monitor-auto-v1','off');window.csrfData={token_name:'csrf_token_name',hash:'ficticio'};
+  localStorage.setItem('sphubs-silent-alerts-v058','off');localStorage.setItem('sphubs-interface-v1','{"mode":"antiga"}');localStorage.setItem('sphubs-monitor-auto-v1','off');window.csrfData={token_name:'csrf_token_name',hash:'ficticio'};
   const $=jQuery;$('body').append('<select id="crm360-pipeline-select"><option value="1">Funil Comercial</option><option value="2" selected>RNV</option></select><input id="crm360-kanban-search" value="10"><select id="crm360-kanban-renewal-due"><option value="all">Todos</option><option value="30" selected>30 dias</option></select><div id="crm360-kanban-board" data-pipeline="2"></div>');
   let ui={temperature:'hot','tag_ids[0]':'11'};window.ui=()=>ui;
   window.Crm360KanbanFilters={collectParams:()=>({...ui}),applyToUi:f=>{const {tag_ids=[],...x}=f;ui={...x};tag_ids.forEach((t,i)=>{ui['tag_ids['+i+']']=t;});}};

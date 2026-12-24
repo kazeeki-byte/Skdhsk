@@ -608,4 +608,23 @@ test('Conferência · modelos de e-mail lentos não contam como pedido pendente;
  });
 }
 
+// ---------- Interface nova (0.11.0.0) ----------
+{
+ const {ifTagIds,ifSteps,ifPlaceAt,ifOpensUp}=pure('interface',['ifTagIds','ifSteps','ifPlaceAt','ifOpensUp']);
+ const R={me:'137',ownerTag:{137:'11',1:'2',24:'4'}},b=(o={})=>({owner:'137',tags:['1','4'],stage:'1',stageName:'Novo Lead',...o}),kinds=(x,o)=>ifSteps(x,o,R).map(s=>s.kind);
+ test('Interface 1 · tag troca só a de responsável e mantém as comerciais',()=>{
+  assert.deepEqual(ifTagIds([{id:11},'2',{id:0}]),['11','2']);assert.equal(ifTagIds(undefined),null);
+  assert.deepEqual(ifSteps(b(),{tag:'sync'},R).at(-1).after.tags,['1','11']);assert.deepEqual(kinds(b({tags:['1','11']}),{tag:'sync'}),[]);
+ });
+ test('Interface 2 · quem vem troca de dono primeiro, quem sai por último, de outro não mexe',()=>{
+  assert.deepEqual(kinds(b({owner:'24'}),{owner:'137',tag:'sync',stage:'2'}),['owner','tag','stage']);assert.deepEqual(kinds(b(),{owner:'1',tag:'sync'}),['tag','owner']);
+  assert.throws(()=>ifSteps(b({owner:'24'}),{tag:'11'},R),/outra pessoa/);assert.throws(()=>ifSteps(b(),{owner:'99',tag:'sync'},R),/Não sei/);
+ });
+ test('Interface 3 · a janela nunca sai da tela, solta ou encostada, aberta ou recolhida',()=>{
+  for(const [W,H] of [[1366,768],[1920,1080],[900,500],[420,640]])for(const x of [-300,0,400,W])for(const y of [-50,0,H/2,H-44,H+200])for(const h of [44,620,760])for(const up of [true,false]){
+   const w=Math.min(410,W-16),a=ifPlaceAt({pos:{x,y,up},dock:'right',w,h,bar:44,W,H});assert.ok(a.x>=0&&a.y>=0&&a.x+w<=W&&a.y+a.h<=H,JSON.stringify([W,H,x,y,h,up,a]));}
+  assert.equal(ifOpensUp(20,{h:620,bar:44,H:768}),false);assert.equal(ifOpensUp(700,{h:620,bar:44,H:768}),true);
+ });
+}
+
 console.log('unit: '+count+' testes aprovados');

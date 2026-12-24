@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         SPHubs - Gerenciador de Carteira
 // @namespace    caio-sp-segmed
-// @version      0.10.14.1
+// @version      0.11.0.0
 // @description  Atendimento por card com cadência de retomadas, retomada de marcados, preservação do retorno, rascunhos e conferência financeira
 // @match        https://app.crmsphubs.com.br/admin/*
 // @run-at       document-idle
@@ -12,6 +12,7 @@
 // ==/UserScript==
 (() => {
 'use strict';
+// 0.11.0.0 (teste): Interface nova. Uma janela com 4 abas (Hoje, Clientes, Cadência, Resultados) e Ajustes no ícone, no lugar do painel e da janela Cadência. Marcar clientes, na lista ou no Kanban, mostra as 6 ações: Reagendar, Pôr na cadência, Tag e responsável, Mudar etapa, Atender um por um e Perdido. Um botão grava, com 6 segundos para desfazer, e a gravação segue por trás. Os mesmos botões ficam dentro do card. Mover, Abrir e Recolher nunca deixam a janela sair da tela. O painel antigo volta em Ajustes.
 // 0.10.14.1: Filtrar e marcar também marca com Todos os atendentes, mostrando quantos são de cada um. O limite de marcados passa de 300 para 600.
 // 0.10.14.0: Filtrar e marcar ganha a escolha de atendente (Amanda, Juliana, Thiago, Delmar, Paulo ou você) e de qualquer tag, para levar os cards de quem saiu direto para Perdidos. O tempo vira intervalo digitado (De e Até, em dias), no funil ou parado na etapa. Todos só conta, com o total de cada atendente.
 // 0.10.13.0: Perdidos em lote aceita cards de outros responsáveis, sem assumir o card e sem trocar o responsável. A conferência mostra de quem é cada um. Se o CRM recusar, os de outros são pulados e os seus seguem.
@@ -133,7 +134,7 @@
 // 0.6.8: leitura de agenda tolerante a transições do Kanban; observador de avisos só durante execuções;
 // rastreio nativo completo (rede, histórico após reabertura, atributos do card). Gravações e provas inalteradas.
 // 0.9.1.0: configuração central. Versão e identidade do usuário num lugar só; as conferências de identidade continuam onde estavam.
-const VERSION='0.10.14.1';
+const VERSION='0.11.0.0';
 const ME_ID='137',ME_NAME='Caio Nunes Amelotti';
 // 0.9.1.0: registro central de falhas. Guarda só o que ajuda a diagnosticar: quando, versão, módulo, operação, etapa,
 // categoria (critica | operacional | visual), um código técnico, se a operação pode ser recuperada e quantas vezes repetiu.
@@ -8649,7 +8650,7 @@ async function jnBoard(){
  const mine=c=>id(c?.id)&&String(c.owner_id)===ME_ID&&c.status==='open';
  const owner=a=>{if(String(a?.owner_id)!==ME_ID)throw Error('O CRM não filtrou os seus cards.');};
  for(const p of Object.keys(DEFAULTS))for(const s of await boardStages(p,{pipeline_id:p,owner_id:ME_ID},owner,each))for(const c of s.cards)if(mine(c))
-  seen.set(String(c.id),{id:String(c.id),p,nome:norm(c.title),sub:norm(c.lead_display_name||c.company_display_name),stage:s.name,owner:ME_NAME,valor:norm(c.amount_display),due:blockSlot(c.next_due_at)});
+  seen.set(String(c.id),{id:String(c.id),p,nome:norm(c.title),sub:norm(c.lead_display_name||c.company_display_name),stage:s.name,owner:ME_NAME,valor:norm(c.amount_display),due:blockSlot(c.next_due_at),ownerId:ME_ID,stageId:id(s.id),tags:ifTagIds(c.tags)});
  // Sem esta separação a leitura continua certa, só mais longa: todos os históricos são abertos.
  try{
   for(const p of Object.keys(DEFAULTS))for(const s of await boardStages(p,{pipeline_id:p,owner_id:ME_ID,no_interaction_days:days},a=>{owner(a);if(String(a.no_interaction_days)!==days)throw Error('O CRM não separou os cards sem contato.');},each))for(const c of s.cards)if(mine(c))quiet.add(String(c.id));
@@ -8744,7 +8745,7 @@ async function jnReadAll(force=false){
 const JN_QUEUE_KEY='sphubs-janela-fila-v1';
 const jnRun={running:false,job:'',pause:'',step:'',leaving:false};
 function jnQueue(){
- const v=read(localStorage,JN_QUEUE_KEY),ok=j=>j&&typeof j.jid==='string'&&id(j.id)&&DEFAULTS[j.p]&&['registrar','adiar'].includes(j.how)&&['fila','gravando','erro'].includes(j.st)&&typeof j.note==='string'&&(!j.date||validDay(j.date)&&/^\d{2}:\d{2}$/.test(j.time));
+ const v=read(localStorage,JN_QUEUE_KEY),ok=j=>j&&typeof j.jid==='string'&&id(j.id)&&DEFAULTS[j.p]&&['registrar','adiar','perder','dados'].includes(j.how)&&['fila','gravando','erro'].includes(j.st)&&typeof j.note==='string'&&(!j.date||validDay(j.date)&&/^\d{2}:\d{2}$/.test(j.time));
  return Array.isArray(v.jobs)?v.jobs.filter(ok):[];
 }
 function jnQueueSave(jobs){persistChecked(localStorage,JN_QUEUE_KEY,{jobs});}
@@ -8831,6 +8832,8 @@ async function jnComplete(fr,job){
 }
 async function jnExec(job){
  const step=t=>{jnRun.step=t;jnDrawFoot();};
+ if(job.how==='perder')return ifLose(job,step);
+ if(job.how==='dados')return ifChange(job,step);
  step('conferindo');let snap=await jnSnap(job);
  // Card que a janela conhecia só pela lista do Kanban: o número do compromisso vem desta leitura, e só se a data for a mesma da tela.
  if(job.lite){
@@ -8872,9 +8875,12 @@ async function jnSettle(job,want){
 }
 // Depois de conferido no servidor: cadência deste navegador, resultado do dia e ocupação da agenda.
 function jnFinish(job,snap){
+ ifCardStale(job.id);
+ if(job.how==='perder'||job.how==='dados')return ifFinish(job,snap);
  const old=cadGet(job.p,job.id);
  if(job.outcome)resultTouch(job.p,job.id,{kind:job.outcome,date:job.date||'',time:job.time||''});
  if(job.next){if(old?.st==='ativa'&&old.c!==job.next.c)cadEnd(job.p,job.id,'respondeu',{auto:true});cadPut(job.p,job.id,job.next);}
+ else if(job.outcome)cadAutoAnswer(job.p,job.id,job.outcome);
  if(job.date)try{rbLedgerPut(job.p,job.id,job.date);}catch{}
  jnJobDrop(job.jid);jnStore(job.p,job.id,snap);jnSaveCards();
 }
@@ -8909,7 +8915,7 @@ window.addEventListener('beforeunload',e=>{if(!jnRun.leaving&&(jnRun.job||jnPend
 const JN_UNDO_MS=6000;
 let jnUI=null,jnPending=null;
 const jnView={open:false,f:'hoje',tipo:'',q:'',cur:'',mark:new Set(),msg:'Clicou, está feito. Você tem alguns segundos para desfazer.',hist:false,novo:'',inc:null};
-const jnName=k=>jnInfo.get(k)?.nome||'Card #'+k;
+const jnName=k=>jnInfo.get(k)?.nome||ifNames.get(k)||'Card #'+k;
 const jnUtil=day=>{while(rbOff(day))day=rbAddDays(day,1);return day;};
 const jnDays=(c,i)=>{const P=cadCfg()[c];return i<P.passos.length?P.passos[i][0]:P.perdido;};
 function jnSay(t){jnView.msg=t;jnDrawFoot();}
@@ -8946,7 +8952,7 @@ function jnJob(r,o,used){
  let how=o.how,ch=o.ch||'note',date=o.date||'',time='';
  if(how==='adiar'&&!old)how='registrar';
  if(date){
-  for(let n=0;n<30&&!time;n++){time=jnFreeTime(date,used,how==='adiar'?old.due.slice(11):'');if(!time)date=jnUtil(rbAddDays(date,1));}
+  for(let n=0;n<30&&!time;n++){time=jnFreeTime(date,used,how==='adiar'?old.due.slice(11):'');if(!time&&o.fixo)time=old?.due.slice(11)||'09:00';if(!time)date=jnUtil(rbAddDays(date,1));}
   if(!time)throw Error('Sem horário livre.');used.add(date+' '+time);
  }
  return {jid:Date.now().toString(36)+'-'+r.id+'-'+Math.random().toString(36).slice(2,7),p:r.p,id:r.id,how,ch,note:o.note,date,time,key:old?.key||'',...(r.c.lite?{lite:true,due:old?.due||''}:{}),outcome:o.outcome||'',st:'fila',base:null,sent:0};
@@ -8983,7 +8989,17 @@ const JN_ACTS={
    crm:{how:'registrar',ch:'note',note:(n?'Retomada '+n+'/'+P.passos.length+' · '+P.nome+' · incluído na cadência (tentativa '+n+' feita em '+dm(day)+'). ':'Cadência · '+P.nome+' · incluído na cadência. ')+cadNextLine(c,n),date}};
  },
  fora(r){return {what:'fora da cadência',next:{...r.s,st:'removida',fim:followDate(0)},run:()=>cadEnd(r.p,r.id,'removida')};},
- voltar(r){return JN_ACTS.adiar(r,{date:jnUtil(quickDay(1)),what:'voltou à cadência'});}
+ voltar(r){return JN_ACTS.adiar(r,{date:jnUtil(quickDay(1)),what:'voltou à cadência'});},
+ // 0.11.0.0: nova data para qualquer card. Quem está na cadência continua nela, com a mesma tentativa; quem não está só troca o compromisso.
+ mudar(r,{date}){
+  const what='próximo contato em '+dm(date);if(r.s?.st==='ativa'){const a=JN_ACTS.adiar(r,{date,what});return {...a,crm:{...a.crm,fixo:true}};}
+  return {what,next:r.s,same:true,crm:{how:'adiar',note:'Retorno agendado com o cliente.',date,fixo:true}};
+ },
+ // Atendimento fora das tentativas: registra a nota fixa do resultado e deixa o retorno marcado.
+ resultado(r,{res,date}){
+  const R=CARD_RESULTS[res];if(!R)throw Error('resultado desconhecido');
+  return {what:R.label.toLowerCase()+' registrado, retorno em '+dm(date),next:r.s,same:true,crm:{how:'registrar',ch:R.channel,note:R.note,date,outcome:res}};
+ }
 };
 function cadPlanOf(s){const P=cadCfg()[s.c],step=P.passos[s.n];return {ch:step[1],note:'Retomada '+(s.n+1)+'/'+P.passos.length+' · '+P.nome+' · '+step[3]+'. '+cadNextLine(s.c,s.n+1)};}
 function jnBlock(r){
@@ -9001,7 +9017,7 @@ function jnAct(ids,name,opt={},opts={}){
   const r=rows.find(x=>x.id===k);if(!r)continue;
   try{
    const local=['resp','fora'].includes(name),why=local?(r.job?jnBlock(r):''):jnBlock(r);if(why)throw Error(why);
-   if(name==='nao'&&(r.s?.st!=='ativa'||r.s.n>=r.P.passos.length)||local&&r.s?.st!=='ativa'||!r.s&&!opt.c)throw Error('não está numa tentativa');
+   if(name==='nao'&&(r.s?.st!=='ativa'||r.s.n>=r.P.passos.length)||local&&r.s?.st!=='ativa'||!r.s&&!opt.c&&!['mudar','resultado','proposta'].includes(name))throw Error('não está numa tentativa');
    const a=JN_ACTS[name](r,{...opt,...opts[k]});what=a.what;
    const job=a.crm?jnJob(r,a.crm,used):null;
    if(job){if(!a.same)job.next={...a.next,next:job.date||a.next.next};}
@@ -9125,6 +9141,7 @@ function jnToggle(on=!jnView.open){
  else{try{sessionStorage.removeItem('sphubs-janela-aberta');}catch{}jnRead.stop=true;}
 }
 function jnDrawFoot(){
+ ifFoot();
  const u=jnUI,q=jnQueue();{const t='Cadência'+(q.length?' ('+q.length+' na fila)':'');if(jnOpenBtn.textContent!==t)jnOpenBtn.textContent=t;}
  if(!u||!jnView.open)return;const err=q.filter(j=>j.st==='erro').length,n=q.length-err,set=(e,t)=>{if(e.textContent!==t)e.textContent=t;};
  set(u.msg,jnRun.pause&&n?jnRun.pause+' Nada se perdeu: '+n+(n===1?' gravação espera.':' gravações esperam.'):jnView.msg);
@@ -9136,6 +9153,7 @@ function jnDrawFoot(){
 }
 let jnDrawTimer=0;
 function jnDraw(){
+ ifDraw();
  if(!jnUI||!jnView.open){jnDrawFoot();return;}
  // Quem está digitando uma data na tabela não perde o campo por causa de uma atualização de fundo.
  const a=jnUI.host.shadowRoot.activeElement;
@@ -9221,7 +9239,721 @@ function jnDrawSide(rows){
 }
 const jnOpenBtn=el('button','Cadência',head);jnOpenBtn.type='button';jnOpenBtn.style.cssText='flex:0 0 auto;background:#0b5a54;border-color:#7fc4bd;font-weight:700';jnOpenBtn.title='Abre a janela nova: toda a cadência numa tela só';jnOpenBtn.onclick=()=>jnToggle(true);head.insertBefore(jnOpenBtn,side);
 // Recarregou com a janela aberta: ela volta e a fila segue de onde parou. Em outra aba, só a fila segue, sem abrir nada na frente.
-setTimeout(()=>{try{if(sessionStorage.getItem('sphubs-janela-aberta'))jnToggle(true);else if(jnQueue().some(j=>j.st!=='erro'))jnWork();}catch(e){fault('janela','abrir','retomar','operacional',e);}},1500);
+setTimeout(()=>{try{if(sessionStorage.getItem('sphubs-janela-aberta')&&!ifOn())jnToggle(true);else if(jnQueue().some(j=>j.st!=='erro'))jnWork();}catch(e){fault('janela','abrir','retomar','operacional',e);}},1500);
+// 0.11.0.0: interface nova. Esta parte leva para a mesma fila de gravação (91-gravacao.js) o que antes só existia em lote no painel antigo:
+// marcar perdido e mudar tag, responsável e etapa. São os mesmos pedidos do CRM usados no Saneamento e nos Perdidos em lote.
+// Cada card é relido antes de gravar e conferido depois. Perda enviada e não confirmada nunca é reenviada.
+// <pure:interface>
+// Ids das tags de um card da lista do Kanban. null = o CRM não informou.
+const ifTagIds=v=>Array.isArray(v)?v.map(t=>String(t&&typeof t==='object'?t.id:t)).filter(t=>/^[1-9]\d*$/.test(t)).sort():null;
+// Passos, em ordem, para levar um card do estado lido ao pedido. o = {owner,tag,stage,stageName}; tag: '' não muda, 'sync' = a do responsável
+// final, ou o número da tag. ownerTag = {responsável: tag}. Só as tags de responsável são trocadas; as comerciais ficam.
+function ifSteps(before,o,{me,ownerTag}){
+ const target=o.owner||before.owner,tags=new Set(before.tags),steps=[];let cur={...before};
+ if(o.tag){
+  const t=o.tag==='sync'?ownerTag[target]:o.tag;if(!t)throw Error('Não sei qual é a tag deste responsável.');
+  for(const k of Object.values(ownerTag))if(k!==t)tags.delete(k);
+  tags.add(t);
+ }
+ const want=[...tags].sort(),push=(kind,patch)=>{const after={...cur,...patch};steps.push({kind,before:cur,after});cur=after;};
+ // O CRM só deixa mexer em tag e etapa de card seu: quem vem para você troca de dono primeiro; quem sai de você, por último.
+ if(before.owner!==me&&target===me)push('owner',{owner:target});
+ const tagDiff=JSON.stringify([...cur.tags].sort())!==JSON.stringify(want),stageDiff=!!o.stage&&cur.stage!==o.stage;
+ if((tagDiff||stageDiff)&&cur.owner!==me)throw Error('O card é de outra pessoa.');
+ if(tagDiff)push('tag',{tags:want});
+ if(stageDiff)push('stage',{stage:o.stage,stageName:o.stageName});
+ if(cur.owner!==target)push('owner',{owner:target});
+ return steps;
+}
+// Onde a janela fica. pos = barrinha solta {x,y,up}; sem pos, encostada no canto de baixo do lado dock. h = altura desejada.
+function ifPlaceAt({pos,dock,w,h,bar,W,H}){
+ const fit=(v,size,max)=>Math.max(8,Math.min(max-8-size,v)),tall=Math.min(h,H-16);
+ if(!pos)return {x:dock==='left'?Math.min(12,W-w):Math.max(0,W-12-w),y:H-12-tall<8?8:H-12-tall,h:tall};
+ return {x:fit(pos.x,w,W),y:fit(pos.up?pos.y+bar-tall:pos.y,tall,H),h:tall};
+}
+// Ao abrir: para baixo se couber; se não couber, para o lado com mais espaço.
+function ifOpensUp(y,{h,bar,H}){const below=H-y-8,above=y+bar-8;return below<Math.min(h,H-16)&&above>below;}
+// </pure:interface>
+let ifOwnerNow=null; // responsável recém-gravado, enquanto o card aberto ainda mostra o antigo
+const ifNames=new Map(); // número → nome dos cards já vistos nesta aba
+const ifBoards={'1':null,'2':null}; // funil → {at,stages:[{id,name}],cards:Map}: todos os responsáveis, só memória
+const ifRead={busy:'',error:''};
+// Lista do funil com os cards de todos. O CRM devolve a carteira inteira quando o pedido vai sem responsável.
+async function ifReadBoard(p){
+ if(ifRead.busy)return;
+ ifRead.busy=p;ifRead.error='';ifDraw();
+ try{
+  const got=await boardStages(p,{pipeline_id:p},a=>{if(a?.owner_id)throw Error('O CRM filtrou a lista por responsável.');},()=>jnWaitWriter()),cards=new Map();
+  for(const s of got)for(const c of s.cards){
+   const k=id(c.id);if(!k||c.status!=='open')continue;const ownerId=+c.owner_id?String(c.owner_id):'';
+   cards.set(k,{id:k,p,nome:norm(c.title),sub:norm(c.lead_display_name||c.company_display_name),stage:s.name,stageId:id(s.id),ownerId,valor:norm(c.amount_display),due:blockSlot(c.next_due_at),tags:ifTagIds(c.tags)});ifNames.set(k,norm(c.title));
+  }
+  ifBoards[p]={at:Date.now(),stages:got.map(s=>({id:id(s.id),name:s.name})),cards};
+ }catch(e){ifRead.error=e.message;fault('interface','leitura','quadro','operacional',e,{recoverable:true});}
+ finally{ifRead.busy='';ifDraw();}
+}
+function ifPatch(k,patch){for(const c of [jnInfo.get(k),ifBoards['1']?.cards.get(k),ifBoards['2']?.cards.get(k)])if(c)Object.assign(c,patch);}
+function ifDropCard(k){jnInfo.delete(k);delete jnCards()[k];for(const b of Object.values(ifBoards))b?.cards.delete(k);}
+// Card que a leitura geral ainda não trouxe (página recém-aberta no card): lê só ele.
+async function ifEnsure(k,p){
+ if(jnInfo.has(k)&&jnCards()[k])return;
+ const b=await plLoad(k,p),o=b.opportunity;if(id(o.owner_id)!==ME_ID)return;
+ jnInfo.set(k,{id:k,p,nome:norm(o.title)||ifNames.get(k)||'Card #'+k,sub:'',stage:(DS_STAGES[p]||[]).find(x=>x[0]===id(o.stage_id))?.[1]||'',stageId:id(o.stage_id),owner:ME_NAME,ownerId:ME_ID,valor:'',due:'',tags:ifTagIds(b.tags)});
+ jnStore(p,k,await jnTimeline(k,'due'));ifDraw();
+}
+// O card aberto na tela mostra o que o CRM tinha antes: relê a Central depois de uma gravação por trás, se não houver nada digitado.
+function ifCardStale(k){
+ setTimeout(()=>{try{
+  const d=drawer();if(!d||String(window.crm360CenterState?.oppId)!==k||!noDraft(d))return;
+  const n=rescheduleNative(d,{id:k},true);if(rescheduleFormClean(n,d))n.api.reloadCenterShell();
+ }catch{}},400);
+}
+// ---------- Pedidos novos na fila ----------
+const ifRule=()=>({me:ME_ID,ownerTag:SAN_OWNER_TAG});
+// list = cards {id,p,nome}; make devolve o pedido de cada um. Mesma regra das outras ações: 6 s para desfazer e só então entra na fila.
+function ifPut(list,make,text){
+ jnCommit();
+ const issue=compatibilityProblem();if(issue&&!/^Aguardando/.test(issue))throw Error(issue);
+ const busy=new Set(jnQueue().map(j=>j.id)),all=cadAll(),items=[],bad=[];
+ for(const c of list){
+  try{
+   if(busy.has(c.id))throw Error('ainda está gravando');
+   if(cardBlocked(c.p,c.id))throw Error('tem uma gravação antiga para conferir');
+   ifNames.set(c.id,c.nome);
+   items.push({id:c.id,p:c.p,next:all[c.p]?.[c.id],job:{jid:Date.now().toString(36)+'-'+c.id+'-'+Math.random().toString(36).slice(2,7),p:c.p,id:c.id,ch:'note',note:'',date:'',time:'',key:'',outcome:'',st:'fila',base:null,sent:0,owner:c.ownerId,...make(c)}});
+  }catch(e){bad.push(c.nome+' '+e.message);}
+ }
+ if(!items.length)throw Error(bad[0]?bad[0]+'.':'Nada para fazer.');
+ jnPending={items,timer:setTimeout(jnCommit,JN_UNDO_MS)};
+ jnView.msg=(items.length===1?items[0].id&&jnName(items[0].id):items.length+' clientes')+': '+text+'.'+(bad.length?' Ficou de fora: '+bad.slice(0,2).join('; ')+(bad.length>2?' e mais '+(bad.length-2):'')+'.':'');
+ jnDraw();
+}
+const ifReload=status=>jnStop([401,419].includes(status)?'A sessão do CRM expirou.':'O CRM recusou a gravação'+(status?' (HTTP '+status+')':'')+'.',{pause:true,reload:true});
+const ifWhy=j=>j?.message?': '+norm(String(j.message)).slice(0,120).replace(/\.$/,''):'';
+async function ifLose(job,step){
+ const R=job.reason,at=o=>plState(o,{k:job.id,p:job.p,name:R.name});
+ step('conferindo');let b=await plLoad(job.id,job.p),state=at(b.opportunity);
+ // Envio anterior sem resposta: espera o CRM por até 90 s e nunca manda a perda de novo.
+ while(job.sent&&state==='open'&&Date.now()-job.sent<90000){step('esperando o CRM confirmar');await wait(4000);b=await plLoad(job.id,job.p);state=at(b.opportunity);}
+ const seen=job.before||{mine:id(b.opportunity.owner_id)===ME_ID,stageName:''};
+ if(state==='lost')return {card:b.opportunity,json:null,before:seen};
+ if(state==='reason')throw jnStop(job.sent?'O CRM marcou como perdido com outro motivo. Confira o card.':'O card já estava perdido, com outro motivo.');
+ if(state!=='open')throw jnStop('O card já foi encerrado no CRM.');
+ if(job.sent)throw jnStop('O CRM não mostra esta perda. Confira o card antes de repetir.');
+ const before=plBefore(plFromLoad(b),{k:job.id,p:job.p,me:ME_ID});
+ if(before.reason)throw jnStop(before.reason);
+ if(before.owner!==(job.owner||''))throw jnStop('O card mudou de responsável no CRM. Descarte e refaça.');
+ if(b.permissions?.mark_lost!==true)throw jnStop('Sua conta não tem permissão para marcar perdido neste card.');
+ if(!(Array.isArray(b.loss_reasons)?b.loss_reasons:[]).some(r=>String(r.id)===R.id&&plFold(r.name)===plFold(R.name)))throw jnStop('A lista de motivos do CRM mudou. Nada foi gravado.');
+ const now=new Date(),time=String(now.getHours()).padStart(2,'0')+':'+String(now.getMinutes()).padStart(2,'0');
+ step('gravando');
+ const res=await crmPost('/admin/crm_kanban360/opportunity_center/mark_lost/'+job.id,plFields({lock:before.lock,reason:R,note:'',date:followDate(0,now),time,owner:before.mine?ME_ID:before.closer,cancel:true,key:'occ_'+job.id+'_'+Date.now()+'_'+Math.random().toString(36).slice(2,10)}),
+  ()=>jnJobSet(job,{sent:Date.now(),before:{mine:before.mine,stageName:before.stageName}}));
+ step('conferindo');
+ const x={id:job.id,sent:{name:R.name}};
+ // Card de outra pessoa recusado e ainda aberto: falta de permissão, não sessão vencida. Os outros iguais param junto.
+ if(res.status===403&&!before.mine&&(await plSettle(job.p,x,[0])).state==='open'){
+  const text='O CRM não deixa a sua conta perder card de outra pessoa. O card continua aberto.';
+  jnQueueSave(jnQueue().map(j=>j.how==='perder'&&j.owner!==ME_ID&&j.jid!==job.jid?{...j,st:'erro',err:text}:j));jnJobSet(job,{sent:0});throw jnStop(text);
+ }
+ if(res.reply==='reload'){jnJobSet(job,{sent:0});throw ifReload(res.status);}
+ const refused=res.reply==='refused'||res.status===409,got=await plSettle(job.p,x,refused?[0]:[0,1500,3000,6000]);
+ if(got.state==='lost')return {card:got.card,json:res.json,before};
+ if(got.state==='reason')throw jnStop('O CRM marcou como perdido com outro motivo. Confira o card.');
+ if(refused&&got.state==='open'){jnJobSet(job,{sent:0});throw jnStop('O CRM não aceitou'+(ifWhy(res.json)||(res.status===409?': o card mudou':''))+'. O card continua aberto.');}
+ throw jnStop('O CRM ainda não mostra a perda.',{lost:true});
+}
+// Tag, responsável e etapa. Cada passada relê o card e refaz a conta do que falta, então repetir depois de uma queda é seguro.
+async function ifChange(job,step){
+ const live=async()=>{try{return await sanReadRetry(job.id,job.p);}catch(e){if(e.rbPause)throw ifReload(traffic.snapshot().reload);throw e;}};
+ let prev=null,base=null,json=null;
+ for(let n=0;n<6;n++){
+  step('conferindo');let now=await live();
+  if(prev){
+   for(const ms of [1500,3000,6000]){if(sanEqual(now.view,prev.after))break;await wait(ms);now=await live();}
+   if(!sanEqual(now.view,prev.after))throw jnStop('O CRM ainda não mostra a alteração.',{lost:true});
+   const f=prev.kind==='owner'&&sanFieldChanged(base,now.opp,SAN_KEEP);if(f)throw jnStop('O campo "'+f+'" mudou junto com o responsável. Confira o card.');
+  }else if(!job.sent&&now.view.owner!==job.owner)throw jnStop('O card mudou de responsável no CRM. Descarte e refaça.');
+  const todo=ifSteps(now.view,job.opt,ifRule());if(!todo.length)return {view:now.view,json};
+  prev=todo[0];base=now.opp;const [url,fields]=sanStepRequest(now,prev,job.id);
+  step('gravando');const res=await crmPost(url,fields,()=>jnJobSet(job,{sent:Date.now()}));json=res.json;
+  if(res.reply==='reload'){jnJobSet(job,{sent:0});throw ifReload(res.status);}
+  if(res.reply==='refused')throw jnStop('O CRM não aceitou a alteração'+ifWhy(res.json)+'.');
+ }
+ throw jnStop('O CRM não concluiu a alteração. Confira o card.');
+}
+function ifFinish(job,got){
+ const k=job.id,p=job.p;
+ if(job.how==='perder'){plAfter(p,{id:k,before:got.before,sent:{name:job.reason.name,other:job.reason.other,note:''}},got.card,got.json);jnJobDrop(job.jid);ifDropCard(k);ifOwnMarks.delete(k);jnSaveCards();return;}
+ const v=got.view,was=jnInfo.get(k)||ifBoards[p]?.cards.get(k);
+ ifOwnerNow={k,owner:v.owner,boot:window.crm360CenterState?.bootstrap};
+ ifPatch(k,{ownerId:v.owner,tags:v.tags,stage:v.stageName,stageId:v.stage});rbBoardCard(k,got.json);jnJobDrop(job.jid);
+ if(v.owner!==ME_ID){jnInfo.delete(k);delete jnCards()[k];jnSaveCards();}
+ else if(!jnInfo.has(k)&&was){jnInfo.set(k,{...was,owner:ME_NAME,ownerId:ME_ID});jnTimeline(k).then(r=>{jnStore(p,k,r);jnSaveCards();ifDraw();}).catch(e=>fault('interface','assumir','historico','operacional',e,{recoverable:true}));}
+}
+// 0.11.0.0: a janela nova do Gerenciador, conforme a prévia aprovada pelo Caio em 24/12/2026. Quatro abas (Hoje, Clientes, Cadência,
+// Resultados) e Ajustes no ícone. Marcar cards, na lista ou no Kanban, mostra o que dá para fazer com eles. Nada aqui envia mensagem a cliente.
+// O painel antigo continua no script: em Ajustes, "Voltar ao painel antigo" traz ele de volta neste navegador.
+const IF_KEY='sphubs-interface-v1',IF_W=410,IF_BAR=44,IF_LIST=150;
+const ifSaved=read(localStorage,IF_KEY)||{};
+const ifV={mode:ifSaved.mode==='antiga'?'antiga':'nova',dock:ifSaved.dock==='left'?'left':'right',pos:ifSaved.pos&&Number.isFinite(ifSaved.pos.x)&&Number.isFinite(ifSaved.pos.y)?ifSaved.pos:null,min:ifSaved.min===true||!/\/crm_kanban360\/kanban/.test(location.pathname),
+ tab:'hoje',p:'',q:'',f:{dono:ME_ID,tag:'',etapa:'',comp:'',tempo:null},cad:'hoje',per:'mes',sheet:null,limit:IF_LIST,msg:'',until:0,done:0,auto:false,round:null,undo:null,listen:0,sig:''};
+let ifUI=null,ifTimer=0,ifDrag=null;
+const ifOwnMarks=new Set(); // marcas do funil que não está no Kanban da tela
+const ifOn=()=>ifV.mode==='nova';
+function ifSave(){try{localStorage.setItem(IF_KEY,JSON.stringify({mode:ifV.mode,dock:ifV.dock,pos:ifV.pos,min:ifV.min}));}catch{}}
+const ifMarks=()=>ifV.p===activePipeline()&&boardPid===ifV.p?boardSelection:ifOwnMarks;
+const ifS=(n,a,b)=>n+' '+(n===1?a:b);
+const IF_LEFT=['25','136','24','31']; // Amanda, Juliana, Thiago e Delmar não atendem mais (Caio, 24/12/2026)
+const ifWho=k=>k===ME_ID?'Caio':k?ffOwnerName(k):'Sem responsável';
+const ifWeek=d=>['dom','seg','ter','qua','qui','sex','sáb'][new Date(d+'T12:00:00').getDay()];
+const ifGap=(a,b)=>Math.round((new Date(a+'T12:00:00')-new Date(b+'T12:00:00'))/864e5);
+function ifWhen(day){
+ if(!day)return 'Sem compromisso';const n=ifGap(day,followDate(0));
+ return n<0?'Atrasado '+ifS(-n,'dia','dias'):n===0?'Hoje':n===1?'Amanhã':'Dia '+dm(day);
+}
+// ---------- Dados da tela ----------
+// Um retrato por desenho: cards do funil com o que está gravado, na fila ou esperando o Desfazer.
+function ifSnap(p=ifV.p){
+ const all=cadAll(),queue=jnQueue(),out=new Map(),leaving=new Set(queue.filter(j=>j.how==='perder'&&j.st!=='erro').map(j=>j.id));
+ for(const x of jnPending?.items||[])if(x.job?.how==='perder')leaving.add(x.id);
+ const add=(c,mine)=>{
+  if(leaving.has(c.id))return;
+  const r=mine?jnRow(c.id,all,queue):null,job=queue.find(j=>j.id===c.id),wait=jnPending?.items.find(x=>x.id===c.id)?.job;
+  const own=mine?jnCards()[c.id]:null,due=wait?.date||job?.st!=='erro'&&job?.date||(own?own.pend[0]?.due:c.due)||'',day=due.slice(0,10);
+  out.set(c.id,{...c,r,mine,job,wait:!!wait||!!r?.wait,day,late:!!day&&day<followDate(0),s:r?.s||null,P:r?.P||null,kind:r?.kind||'fora'});
+ };
+ for(const c of jnInfo.values())if(c.p===p)add(c,true);
+ const board=ifBoards[p];
+ if(board)for(const c of board.cards.values())if(!out.has(c.id)&&(c.ownerId!==ME_ID||!jnRead.complete))add(c,c.ownerId===ME_ID);
+ return out;
+}
+function ifFind(k,snap){
+ const c=(snap||ifSnap()).get(k);if(c)return c;
+ const a=liveMarkMap().get(k);return {id:k,p:ifV.p,nome:ifNames.get(k)||norm(a?.querySelector('a.crm360-card-title')?.textContent)||'Card #'+k,stage:'',ownerId:'',tags:null,day:'',kind:'fora',unread:true};
+}
+const ifTagText=c=>c.tags===null||c.tags===undefined?'':c.tags.length?'tag '+c.tags.map(t=>sanTagCatalog[t]||'nº '+t).join(', '):'sem tag';
+const ifMyTag=()=>SAN_OWNER_TAG[ME_ID];
+const ifByDay=(a,b)=>(a.day||'9')<(b.day||'9')?-1:(a.day||'9')>(b.day||'9')?1:+b.id-+a.id;
+const ifByCad=(a,b)=>(a.s?.next||'').localeCompare(b.s?.next||'')||(b.s?.n||0)-(a.s?.n||0)||+b.id-+a.id;
+function ifMatch(c){
+ const f=ifV.f,q=fold(ifV.q),today=followDate(0);
+ if(q)return fold(c.nome+' '+(c.sub||'')+' '+c.id).includes(q);
+ return (!f.dono||(f.dono==='livre'?!c.ownerId:c.ownerId===f.dono))&&(!f.tag||(c.tags!=null&&(f.tag==='nenhuma'?!c.tags.length:f.tag==='sem'?!c.tags.includes(ifMyTag()):c.tags.includes(f.tag))))&&(!f.etapa||c.stageId===f.etapa)&&
+  (!f.comp||(f.comp==='atrasado'?c.late:f.comp==='sem'?!c.day:f.comp==='hoje'?c.day===today:c.day>today))&&(!f.tempo?.ids||f.tempo.ids.has(c.id));
+}
+const ifFresh=c=>c.p==='2'&&c.mine&&c.kind==='fora'&&!c.s&&!c.day&&c.tags!=null&&!c.tags.length&&!c.job&&!c.wait;
+// Sugestão de perdido: terminou todas as tentativas, ou passou das tentativas e dos dias escolhidos em Ajustes.
+function ifHopeless(c){const s=c.s;if(!s||s.st!=='ativa'||c.job||c.wait)return false;const L=profiles[c.p];return c.kind==='fim'&&s.next<=followDate(0)||s.n>=L.attempts&&ifGap(followDate(0),s.start)>=L.days;}
+const ifRenewDue=()=>new Map((driveBatch?.results||[]).filter(x=>x.due).map(x=>[x.k,x]));
+// ---------- Aviso, Desfazer e desenho ----------
+function ifSay(t,ms=5000){ifV.msg=t;ifV.until=Date.now()+ms;ifFoot();}
+let ifSeen='';
+function ifFoot(){
+ const u=ifUI;if(!u||!ifOn())return;
+ if(jnView.msg!==ifSeen){
+  ifSeen=jnView.msg;
+  // Vários cards gravando: um aviso no fim, não um por card.
+  if(/gravado e conferido no CRM\.$/.test(ifSeen)){ifV.done++;if(!jnQueue().some(j=>j.st!=='erro')){ifV.msg=ifV.done===1?ifSeen:'Gravado no CRM: '+ifV.done+' clientes.';ifV.until=Date.now()+5000;ifV.done=0;}}
+  else{ifV.msg=ifSeen;ifV.until=Date.now()+(jnPending?JN_UNDO_MS:5000);}
+ }
+ const q=jnQueue(),err=q.filter(j=>j.st==='erro').length,n=q.length-err,cur=q.find(j=>j.jid===jnRun.job),toast=Date.now()<ifV.until||!!jnPending;
+ u.toast.hidden=!toast;ifText(u.toastText,ifV.msg);u.undo.hidden=!jnPending;
+ let t='',go='',fn=null;
+ if(jnRun.pause&&n){t=jnRun.pause+' Nada se perdeu: '+ifS(n,'gravação espera.','gravações esperam.');go=jnRun.reload?'Recarregar e continuar':'Continuar';fn=()=>{if(jnRun.reload){jnRun.leaving=true;location.reload();}else jnWork();};}
+ else if(cur)t='Gravando '+jnName(cur.id)+(n>1?', faltam '+(n-1):'')+'…';
+ else if(n)t=ifS(n,'gravação','gravações')+' na fila'+(jnRun.step?', '+jnRun.step:'')+'…';
+ if(!fn&&err){t+=(t?' ':'')+ifS(err,'gravação precisa','gravações precisam')+' de conferência.';go='Ver';fn=()=>ifOpen({k:'conferir'});}
+ u.strip.hidden=!t;ifText(u.stripText,t);u.stripGo.hidden=!go;ifText(u.stripGo,go);u.stripFn=fn;
+ const R=ifV.round;u.round.hidden=!R;if(R)ifText(u.roundText,'Atendendo '+(R.i+1)+' de '+R.ids.length+': '+(ifNames.get(R.ids[R.i])||'card #'+R.ids[R.i]));
+ const last=R&&R.i+1>=R.ids.length;ifText(u.roundNext,last?'Terminar':'Próximo card');
+ const marks=ifMarks().size;u.bar.hidden=!marks||!!ifV.sheet||toast;
+ if(!u.bar.hidden)ifBar();
+ ifLayout();
+}
+const ifText=(e,t)=>{if(e.textContent!==t)e.textContent=t;};
+function ifDraw(){if(!ifUI||!ifOn())return;clearTimeout(ifTimer);ifTimer=setTimeout(ifDrawNow,40);}
+function ifDrawNow(){
+ clearTimeout(ifTimer);const u=ifUI;if(!u||!ifOn())return;
+ try{
+  ifFoot();
+  if(!ifV.min){
+   for(const [k,b] of u.tabs)b.className='nav'+(ifV.tab===k?' on':'');
+   ifText(u.title,{hoje:'Hoje, '+dm(followDate(0)),clientes:'Clientes',cadencia:'Cadência',resultados:'Resultados',ajustes:'Ajustes'}[ifV.tab]);ifText(u.funil,ifV.p==='2'?'Renovações':'Comercial');
+   ifText(u.read,jnRead.running?jnRead.text||'Lendo seus clientes no CRM…':ifRead.busy?'Lendo os cards de todos…':jnRead.error||ifRead.error?'Leitura parou: '+(jnRead.error||ifRead.error):jnRead.at?'Lido às '+new Date(jnRead.at).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}):'');
+   ifText(u.reload,jnRead.running?'Parar':'Atualizar');
+   const a=ifUI.sh.activeElement,fk=a?.dataset?.fk||'',sel=a&&a.type==='search'?[a.selectionStart,a.selectionEnd]:null,top=u.main.scrollTop;
+   u.main.replaceChildren();({hoje:ifHoje,clientes:ifClientes,cadencia:ifCadencia,resultados:ifResultados,ajustes:ifAjustes})[ifV.tab](u.main);
+   u.main.scrollTop=top;
+   if(fk){const e=[...u.main.querySelectorAll('[data-fk]')].find(e=>e.dataset.fk===fk);if(e){e.focus({preventScroll:true});if(sel)e.setSelectionRange(...sel);}}
+  }
+  ifCardDraw();
+ }catch(e){fault('interface','tela','desenhar','visual',e);ifText(u.toastText,'Falha ao montar a tela: '+e.message);u.toast.hidden=false;}
+}
+// ---------- Peças ----------
+function ifB(parent,t,fn,cls='sec',fk=''){const x=el('button',t,parent,cls);x.type='button';if(fk)x.dataset.fk=fk;x.onclick=async()=>{try{await fn();}catch(e){ifSay(e.message);}};return x;}
+function ifChip(parent,t,on,fn){const x=ifB(parent,t,fn,'chip'+(on?' on':''));x.setAttribute('aria-pressed',String(!!on));return x;}
+const ifWrap=parent=>el('div',undefined,parent,'wrap');
+function ifTick(parent,c){const on=ifMarks().has(c.id),x=ifB(parent,'',()=>ifMark([c.id],!on),'tick'+(on?' on':''),'t'+c.id);el('i','✓',x);x.setAttribute('aria-pressed',String(on));x.setAttribute('aria-label',(on?'Desmarcar ':'Marcar ')+c.nome);return x;}
+function ifMark(ids,on){
+ const m=ifMarks();if(on&&new Set([...m,...ids]).size>BOARD_MAX)throw Error('O limite é de '+BOARD_MAX+' clientes marcados.');
+ for(const k of ids)on?m.add(k):m.delete(k);
+ if(m===boardSelection)try{syncBoardMarks();}catch{}ifDrawNow();
+}
+function ifClear(){ifMarks().clear();ifOwnMarks.clear();try{syncBoardMarks();}catch{}}
+function ifBarDots(parent,c){const d=el('div',undefined,parent,'dots');d.setAttribute('aria-hidden','true');for(let i=0;i<c.P.passos.length;i++)el('span',undefined,d,'dot'+(i<c.s.n?' ok':i===c.s.n&&c.s.st==='ativa'?' now':''));return d;}
+function ifStep(c){
+ if(c.kind==='lendo')return 'Lendo a cadência no CRM…';if(!c.s||c.kind==='fora')return 'Fora da cadência';if(c.kind==='conv')return 'Respondeu, em conversa';
+ const total=c.P.passos.length;return c.s.n>=total?'As '+total+' tentativas foram feitas':(c.s.n+1)+'ª de '+total+': '+(c.P.nomes?.[c.s.n]||c.P.passos[c.s.n][3]);
+}
+const ifBusyText=c=>c.job?.st==='erro'?'Não gravou: '+(c.job.err||'confira'):c.wait?'Esperando para gravar':c.job?c.job.jid===jnRun.job?'Gravando…':'Na fila para gravar':'';
+// ---------- Ações ----------
+function ifKeep(){ifV.undo={ids:[...ifMarks()],own:ifMarks()===ifOwnMarks};}
+function ifDone(){ifClear();ifCloseSheet();ifDrawNow();}
+function ifAct(ids,name,opt={},opts={}){ifKeep();jnAct(ids,name,opt,opts);if(jnPending)ifDone();else ifDrawNow();}
+function ifUndo(){const u=ifV.undo;jnUndo();if(u?.ids.length){const m=u.own?ifOwnMarks:ifMarks();for(const k of u.ids)m.add(k);try{syncBoardMarks();}catch{}}ifV.undo=null;ifDrawNow();}
+function ifSend(list,make,text){ifKeep();ifPut(list,make,text);ifDone();}
+// Por que um card não pode receber nota ou compromisso pela sua conta.
+function ifWhyNot(c){return c.unread?'ainda não foi lido no CRM':!c.mine?'é de '+ifWho(c.ownerId):c.wait?'está esperando para gravar':jnBlock(c.r||{job:c.job,c:jnCards()[c.id]});}
+function ifSplit(ids,why){const snap=ifSnap(),ok=[],out=[];for(const k of ids){const c=ifFind(k,snap),w=why(c);if(w)out.push([c,w]);else ok.push(c);}return {ok,out};}
+const IF_RETURN=()=>jnUtil(quickDay(5));
+function ifGuess(c){const s=fold(c.stage||'');return s.includes('ass')&&s.includes('pag')?'assinatura':c.s?.c==='proposta'||s.includes('negocia')?'proposta':c.p==='2'?'renovacao':c.s?.n?'ligacao':'contato';}
+function ifStart(ids){const cs=ids.map(k=>ifFind(k)),one=cs.length===1?cs[0]:null;ifOpen({k:'cadencia',ids,pick:{c:cs.every(c=>c.p==='2')?'renovacao':cs.every(c=>/novo lead/.test(fold(c.stage)))?'novo':'proposta',n:0,day:''}});if(one)ifLast(one);}
+// Último contato do histórico, para sugerir a tentativa já feita. Só leitura.
+async function ifLast(c){
+ const x=ifV.sheet;x.note='Lendo o último contato…';ifSheet();
+ try{const day=jnLastContact(await jnTimeline(c.id,'due'));if(day&&x.pick.c==='renovacao')Object.assign(x.pick,{n:1,day});x.last=day;x.note=day?'Último contato no histórico: '+dm(day)+'.':'Nenhum contato no histórico.';}
+ catch(e){x.note='Não consegui ler o histórico: '+e.message;}
+ if(ifV.sheet===x)ifSheet();
+}
+async function ifInclude(ids,pick){
+ const {c,n,day}=pick;if(ids.length===1){ifAct(ids,'incluir',{c,n,day});return;}
+ if(!n&&c!=='renovacao'){ifAct(ids,'incluir',{c});return;}
+ // Vários: a data da última tentativa vem do histórico de cada um. Na Renovação, quem já teve contato entra com a abertura feita.
+ const opts={},bad=[],x=ifV.sheet;if(x.busy)return;x.busy=true;
+ try{for(let i=0;i<ids.length;i+=JN_GROUP){x.note='Lendo o último contato: '+i+' de '+ids.length+'…';ifSheet();const ks=ids.slice(i,i+JN_GROUP);(await jnTimelines(ks)).forEach((g,j)=>{if(g.status!=='fulfilled'){bad.push(ks[j]);return;}const d=jnLastContact(g.value);opts[ks[j]]=d?{n:Math.max(1,n),day:d}:{};});if(ifV.sheet!==x)return;}}
+ catch(e){x.note='Não incluí ninguém: '+e.message;return;}finally{x.busy=false;if(ifV.sheet===x)ifSheet();}
+ const ok=ids.filter(k=>opts[k]);if(!ok.length)throw Error('Não consegui ler o histórico. Nada foi incluído.');
+ ifAct(ok,'incluir',{c},opts);if(bad.length)jnSay(jnView.msg+' Sem leitura do histórico, ficaram de fora: '+bad.map(jnName).slice(0,3).join('; ')+(bad.length>3?' e mais '+(bad.length-3):'')+'.');
+}
+async function ifCloseCard(){
+ const d=drawer();if(!d)return;if(!noDraft(d))throw Error('Há um texto não salvo no card aberto. Salve ou apague antes.');
+ const x=one('header .crm360-occ-close[data-crm360-close-opportunity-center]',d);if(!x)throw Error('Feche o card aberto primeiro.');x.click();
+ for(let i=0;i<80&&drawer();i++)await wait(100);if(drawer())throw Error('O CRM não fechou o card aberto. Feche e tente de novo.');
+}
+async function ifOpenCard(k,p){
+ p=p||ifFind(k).p;const d=drawer(),blocked='O Chrome bloqueou a nova aba. Permita pop-ups do CRM e tente de novo.';
+ if(d){if(drawerIdentity(d)[0]===k){ifCloseSheet();return;}await ifCloseCard();}
+ ifCloseSheet();const a=activePipeline()===p?liveCard({id:k}):null;if(a){a.click();return;}
+ // Card que o Kanban da tela não carregou: abre em outra aba, sem perder o lugar.
+ if(!window.open('/admin/crm_kanban360/kanban?pipeline_id='+p+'&opportunity_id='+k,'_blank'))throw Error(blocked);
+}
+async function ifRoundGo(i){const R=ifV.round;if(!R)return;if(i>=R.ids.length){ifV.round=null;ifSay('Você passou por todos os marcados.');ifDrawNow();return;}await ifOpenCard(R.ids[i],R.p);R.i=i;ifDrawNow();}
+// Tudo o que dá para fazer com um cliente: igual na lista, no Hoje e dentro do card.
+function ifGroups(c){
+ const k=[c.id],act=(n,o)=>()=>ifAct(k,n,o),to=(s,pick={})=>()=>ifOpen({k:s,ids:k,pick}),R=res=>()=>ifAct(k,'resultado',{res,date:IF_RETURN()}),live=c.s?.st==='ativa'&&c.s.n<c.P.passos.length;
+ const actions=[['Mensagem pronta',()=>ifMessage(c)],['Reagendar',to('reagendar')],['Tag e responsável',to('tag')],['Mudar etapa',to('etapa')],['Perdido',to('perdido')]];
+ if(!c.mine)return [['Ações',actions.filter(x=>x[0]!=='Reagendar'&&x[0]!=='Mudar etapa')]];
+ if(!c.s||c.s.st!=='ativa')actions.splice(2,0,['Pôr na cadência',()=>ifStart(k)]);
+ const out=[['O que aconteceu',live?[['Não respondeu',act('nao')],['Respondeu',act('resp')],['Proposta enviada',act('proposta')],['Ligação feita',act('ligacao')]]:[['Em negociação',R('negociacao')],['Proposta enviada',act('proposta')],['Cobrei assinatura',R('assinatura')],['Cobrei pagamento',R('pagamento')],['Pediu para falar depois',to('reagendar')]]],['Ações',actions]];
+ if(c.s?.st==='ativa')out.push(['Cadência',[...(c.s.n?[['Voltar uma tentativa',act('etapa',{i:Math.min(c.s.n,c.P.passos.length)-1})]]:[]),['Recomeçar do início',act('inicio')],['Tirar da cadência',act('fora')]]]);
+ else if(c.kind==='conv')out.push(['Cadência',[['Voltar à cadência',act('voltar')]]]);
+ return out;
+}
+function ifGroupsDraw(parent,c,cls='chip'){const off=!!c.job||c.wait;for(const [name,opts] of ifGroups(c)){const g=el('div',undefined,parent,'grp');el('div',name,g,'gn');const w=ifWrap(g);for(const [t,fn] of opts){const x=ifB(w,t,fn,cls);x.disabled=off&&t!=='Mensagem pronta';}}}
+function ifMessage(c){const m=ifGuess(c);ifOpen({k:'msg',ids:[c.id],pick:{m},body:CARD_TEMPLATES[m][1]});}
+// ---------- Abas ----------
+function ifHoje(m){
+ const snap=ifSnap(),all=[...snap.values()],mine=all.filter(c=>c.mine),free=c=>!c.job&&!c.wait,due=mine.filter(c=>c.kind==='hoje'&&free(c)).sort(ifByCad),next=due[0];
+ const issue=ifIssue();if(issue)el('p',issue,m,'note');
+ if(next){
+  const h=el('div',undefined,m,'hero');el('div','Próximo cliente, '+ifS(due.length,'para hoje','para hoje'),h,'soft');el('div',next.nome,h,'big');el('div',ifStep(next)+(next.s.next<followDate(0)?'. '+ifWhen(next.s.next):''),h);
+  const g=el('div',undefined,h,'two');ifB(g,'Não respondeu',()=>ifAct([next.id],'nao'),'sec','hn');ifB(g,'Respondeu',()=>ifAct([next.id],'resp'),'sec','hr');
+  const l=el('div',undefined,h,'links');ifB(l,'Mensagem pronta',()=>ifMessage(next),'lk');ifB(l,'Abrir card',()=>ifOpenCard(next.id,next.p),'lk');ifB(l,'Mais opções',()=>ifOpen({k:'cliente',ids:[next.id]}),'lk');
+ }else if(jnRead.complete&&!jnRead.running)el('p','Nenhuma tentativa para hoje.',m,'calm');
+ const news=mine.filter(ifFresh);
+ if(news.length){
+  const info=ifRenewDue(),order=x=>{const a=info.get(x.id)?.age;return a==null?1e6:a<0?1e3-a:a;};news.sort((a,b)=>order(a)-order(b)||+b.id-+a.id);
+  const h=el('div',undefined,m,'hd');el('h2','Renovações para começar ('+news.length+')',h);ifB(h,'Começar todas',()=>ifStart(news.map(c=>c.id)));
+  for(const c of news.slice(0,ifV.more?news.length:4)){const r=el('div',undefined,m,'row'),x=info.get(c.id),b=ifB(r,'',()=>ifOpen({k:'cliente',ids:[c.id]}),'nm');el('strong',c.nome,b);el('small',x?x.due:c.valor||'Sem tag e sem compromisso',b,x?.age>0?'late':'');ifB(r,'Começar',()=>ifStart([c.id]));}
+  const w=ifWrap(m);if(news.length>4)ifB(w,ifV.more?'Mostrar menos':'Ver todas as '+news.length,()=>{ifV.more=!ifV.more;ifDrawNow();});
+  if(activePipeline()==='2'&&!driveBatch?.ready)ifB(w,driveBusy?'Parar de ler vencimentos':'Ver quando cada contrato vence',()=>{if(driveBusy){renewStop.click();return;}ifV.listen=Date.now()+6e5;renewRun('sync',!!(driveBatch&&!driveBatch.ready));ifDrawNow();});
+  if(driveBusy)el('p',renewProgress.textContent||renewNote.textContent,m,'mut');
+ }
+ el('h2','Para resolver',m);
+ const fora=c=>!c.s||c.s.st!=='ativa',late=mine.filter(c=>fora(c)&&c.late&&free(c)),none=mine.filter(c=>fora(c)&&c.kind!=='lendo'&&!c.day&&free(c)&&!ifFresh(c)),noTag=mine.filter(c=>c.tags!=null&&!c.tags.includes(ifMyTag())&&free(c)&&!ifFresh(c)),end=mine.filter(ifHopeless),gone=all.filter(c=>IF_LEFT.includes(c.ownerId)&&free(c)),check=ifChecks();
+ let n=0;const task=(q,a,b,does,go,cls='')=>{if(!q)return;n++;const r=ifB(m,'',go,'row');el('strong',String(q),r,'num '+cls);const t=el('span',undefined,r,'nm');el('strong',q===1?a:b,t);el('small',does,t);el('span','›',r,'go1');};
+ const ids=l=>l.map(c=>c.id),mark=(l,open)=>()=>{ifClear();ifMark(ids(l),true);open();};
+ task(late.length,'compromisso atrasado','compromissos atrasados','Escolher a nova data de todos',mark(late,()=>ifOpen({k:'reagendar',ids:ids(late)})),'late');
+ task(none.length,'cliente sem compromisso','clientes sem compromisso','Pôr na cadência',mark(none,()=>ifStart(ids(none))));
+ task(noTag.length,'cliente sem a sua tag','clientes sem a sua tag','Colocar a tag em todos',mark(noTag,()=>ifOpen({k:'tag',ids:ids(noTag),pick:{tag:'sync'}})));
+ task(end.length,'cliente sem retorno','clientes sem retorno','Já fizeram as tentativas. Conferir e marcar como perdidos',mark(end,()=>ifOpen({k:'perdido',ids:ids(end),pick:{motivo:'4'}})));
+ task(gone.length,'card de quem saiu','cards de quem saiu','Conferir e marcar como perdidos',mark(gone,()=>ifOpen({k:'perdido',ids:ids(gone)})));
+ task(monState.groups.length,'pagamento novo','pagamentos novos','Conferir a venda',()=>ifTab('resultados'));
+ task(check.length,'gravação para conferir','gravações para conferir','O CRM não confirmou',()=>ifOpen({k:'conferir'}),'late');
+ if(!n)el('p',jnRead.complete?'Tudo resolvido por hoje.':jnRead.running?'Lendo seus clientes no CRM…':'Toque em Atualizar para ler seus clientes.',m);
+}
+function ifRow(m,c){
+ const r=el('div',undefined,m,'row tight');ifTick(r,c);const b=ifB(r,'',()=>ifOpen({k:'cliente',ids:[c.id]}),'nm','n'+c.id);el('strong',c.nome,b);el('small',ifBusyText(c)||[ifWho(c.ownerId),c.stage,ifTagText(c)].filter(Boolean).join(', '),b,c.job?.st==='erro'?'late':'');
+ el('span',ifWhen(c.day),r,'when'+(c.late?' late':''));
+}
+const IF_COMP={atrasado:'Atrasado',hoje:'Hoje',sem:'Sem compromisso',dia:'Nos próximos dias'};
+function ifFilterText(k){
+ const f=ifV.f;return k==='dono'?f.dono?f.dono==='livre'?'Sem responsável':ifWho(f.dono):'De todos':k==='tag'?f.tag?{nenhuma:'Sem tag',sem:'Sem a minha tag'}[f.tag]||'Tag '+(sanTagCatalog[f.tag]||f.tag):'Tag':k==='etapa'?f.etapa?ifStages().find(s=>s.id===f.etapa)?.name||'Etapa':'Etapa':k==='comp'?IF_COMP[f.comp]||'Compromisso':
+  f.tempo?(f.tempo.kind==='etapa'?'Na etapa ':'No funil ')+(f.tempo.max==null?'há '+f.tempo.days+' dias ou mais':'de '+f.tempo.days+' a '+f.tempo.max+' dias'):'Tempo';
+}
+const ifStages=(p=ifV.p)=>ifBoards[p]?.stages.length?ifBoards[p].stages:(DS_STAGES[p]||[]).map(([i,name])=>({id:i,name}));
+const ifShown=()=>[...ifSnap().values()].filter(ifMatch).sort(ifByDay);
+function ifMarkAll(parent,list){
+ const m=ifMarks(),on=list.length>0&&list.every(c=>m.has(c.id));if(!list.length)return;
+ ifB(parent,on?'Desmarcar todos':'Marcar todos',()=>ifMark(list.map(c=>c.id),!on),'sec','all');
+}
+function ifClientes(m){
+ const s=el('input',undefined,m);s.type='search';s.placeholder='Buscar cliente';s.setAttribute('aria-label','Buscar cliente');s.dataset.fk='q';s.value=ifV.q;s.oninput=()=>{ifV.q=s.value;ifV.limit=IF_LIST;ifDraw();};
+ const w=ifWrap(m);for(const k of ['dono','tag','tempo','etapa','comp'])ifChip(w,ifFilterText(k),!!ifV.f[k],()=>ifOpen({k:'f:'+k}));
+ const list=ifShown(),h=el('div',undefined,m,'hd line');el('strong',ifS(list.length,'cliente','clientes'),h);ifMarkAll(h,list);
+ for(const c of list.slice(0,ifV.limit))ifRow(m,c);
+ if(list.length>ifV.limit)ifB(ifWrap(m),'Mostrar mais',()=>{ifV.limit+=IF_LIST;ifDrawNow();});
+ if(!list.length)el('p',jnRead.running||ifRead.busy?'Lendo os clientes no CRM…':ifV.q?'Nenhum cliente com esse nome ou número.':'Nenhum cliente com esses filtros.',m);
+}
+function ifCadencia(m){
+ const mine=[...ifSnap().values()].filter(c=>c.mine),L={hoje:mine.filter(c=>c.kind==='hoje'),prox:mine.filter(c=>c.kind==='prox'),conv:mine.filter(c=>c.kind==='conv'),fim:mine.filter(c=>c.kind==='fim'),fora:mine.filter(c=>c.kind==='fora')},w=ifWrap(m);
+ for(const [k,t] of [['hoje','Para hoje'],['prox','Próximos'],['conv','Em conversa'],['fim','Terminaram'],['fora','Fora da cadência']])if(L[k].length||!['conv','fim'].includes(k)||ifV.cad===k)ifChip(w,t+' '+L[k].length,ifV.cad===k,()=>{ifV.cad=k;ifV.limit=IF_LIST;ifUI.main.scrollTop=0;ifDrawNow();});
+ const list=L[ifV.cad].sort(ifV.cad==='fora'?ifByDay:ifByCad),h=el('div',undefined,m,'hd line');el('strong',ifS(list.length,'cliente','clientes'),h);ifMarkAll(h,list);
+ for(const c of list.slice(0,ifV.limit)){
+  const r=el('div',undefined,m,'cad'),t=el('div',undefined,r,'row0');ifTick(t,c);const b=ifB(t,'',()=>ifOpen({k:'cliente',ids:[c.id]}),'nm','n'+c.id);el('strong',c.nome,b);el('small',ifBusyText(c)||(c.kind==='fora'?c.stage||'Fora da cadência':ifStep(c)),b,c.job?.st==='erro'?'late':'');
+  const day=c.kind==='fora'?c.day:c.kind==='conv'?'':c.s.next;if(c.kind!=='conv')el('span',ifWhen(day),t,'when'+(day&&day<followDate(0)?' late':''));
+  if(c.kind!=='fora')ifBarDots(r,c);
+  const off=!!c.job||c.wait,g=el('div',undefined,r,'two'),x=(n,fn,id)=>{const y=ifB(g,n,fn,'sec',id+c.id);y.disabled=off;};
+  if(c.kind==='hoje'||c.kind==='prox'){x('Não respondeu',()=>ifAct([c.id],'nao'),'x');x('Respondeu',()=>ifAct([c.id],'resp'),'y');}
+  else if(c.kind==='conv'){x('Voltar à cadência',()=>ifAct([c.id],'voltar'),'x');x('Mais opções',()=>ifOpen({k:'cliente',ids:[c.id]}),'y');}
+  else if(c.kind==='fim'){x('Recomeçar',()=>ifAct([c.id],'inicio'),'x');x('Perdido',()=>ifOpen({k:'perdido',ids:[c.id],pick:{motivo:'4'}}),'y');}
+  else x('Pôr na cadência',()=>ifStart([c.id]),'x');
+ }
+ if(list.length>ifV.limit)ifB(ifWrap(m),'Mostrar mais',()=>{ifV.limit+=IF_LIST;ifDrawNow();});
+ if(!list.length)el('p',jnRead.running?'Lendo a cadência no CRM…':ifV.cad==='hoje'?'Tudo feito por hoje.':'Ninguém aqui agora.',m);
+}
+const ifRes={key:'',at:0,busy:false,v:null,error:''};
+async function ifResRead(key){
+ if(ifRes.busy)return;ifRes.busy=true;
+ try{
+  const now=Date.now(),evs=(await evAll()).filter(e=>e.pipelineId===ifV.p),per=ifV.per==='90'?{from:dsStart(now)-89*864e5,to:now+1,prevFrom:dsStart(now)-179*864e5,prevTo:dsStart(now)-89*864e5}:dsPeriod(ifV.per,now),current={};
+  for(const [k,c] of Object.entries(dsState().cards)){const s=(DS_STAGES[c.p]||[]).find(x=>fold(x[1])===fold(c.stage));if(s)current[c.p+':'+k]=s[0];}
+  const since=evs.filter(e=>!['historico_crm','importacao','evento_crm','leitura_contrato'].includes(e.source)).map(e=>e.recordedAt).sort()[0]||'';
+  Object.assign(ifRes,{v:{x:dsIndicators(evs,{...per,pipe:ifV.p,since:null,current}),loss:lossIndicators(evs,{now,days:(now-per.from)/864e5}),since},error:''});
+ }catch(e){ifRes.error=faultHint(e);ifRes.v=null;}
+ ifRes.key=key;ifRes.at=Date.now();ifRes.busy=false;ifDraw();
+}
+function ifResultados(m){
+ const h=el('div',undefined,m,'hd');el('h2','Pagamentos',h);ifB(h,monState.busy?'Conferindo…':'Conferir agora',()=>{if(!monState.busy){monCheck();ifDrawNow();}});
+ const ago=d=>{const n=monDays(followDate(0),d);return n===0?'hoje':n===1?'ontem':'em '+dm(d);},open=c=>()=>ifOpenCard(c.id,c.p);let shown=0;
+ const pay=(name,v,d,cls,btns)=>{if(++shown>(ifV.morePay?999:8))return;const r=el('div',undefined,m,'row'),b=el('span',undefined,r,'nm');el('strong',name+', '+payMoney(v),b);el('small',d,b,cls);for(const [t,fn] of btns)ifB(r,t,fn);};
+ for(const g of monState.groups){const v=monVerdicts.get(g.key);pay(g.name,g.total,'Pagou '+ago(g.day)+'. '+(v?v.text:'Card ainda não conferido'),'',[...(v?.card?[['Abrir card',open(v.card)]]:[]),['Visto',()=>{monMark(g.ids);monCompute();monRender();ifDrawNow();}]]);}
+ for(const x of monState.late){
+  const n=monDays(followDate(0),x.due),card=monFound.get(x.client),hit=card&&monCard({day:'9999'},card.cards);
+  pay(x.name,x.total,n>0?'Atrasado há '+ifS(n,'dia','dias'):'Vence hoje',n>0?'late':'',[['Cobrar',()=>ifOpen({k:'msg',ids:[],title:x.name,pick:{m:'pagamento'},body:CARD_TEMPLATES.pagamento[1]})],['Abrir card',hit?open(hit):async()=>{ifSay('Procurando o card de '+x.name+'…');monFound.delete(x.client);const c=monCard({day:'9999'},(await monFind(x.client,x.name)).cards);if(!c)throw Error('Não achei o card deste cliente no Kanban.');await ifOpenCard(c.id,c.p);}]]);
+ }
+ if(shown>8)ifB(ifWrap(m),ifV.morePay?'Mostrar menos':'Ver todos os '+shown,()=>{ifV.morePay=!ifV.morePay;ifDrawNow();});
+ if(!shown)el('p',monState.err?'Não conferido: '+monState.err:monState.pays?'Nenhum pagamento novo nem atrasado.':monState.busy?'Lendo os pagamentos no CRM…':'Ainda não conferido.',m,'mut');
+ const w=ifWrap(m);w.style.marginTop='24px';for(const [k,t] of [['mes','Este mês'],['30','30 dias'],['90','90 dias']])ifChip(w,t,ifV.per===k,()=>{ifV.per=k;ifDrawNow();});
+ const key=[ifV.p,ifV.per].join();if(ifRes.key!==key||Date.now()-ifRes.at>60000)ifResRead(key);
+ if(ifRes.key!==key||!ifRes.v){el('p',ifRes.error||'Somando…',m,'mut');return;}
+ const {x,loss,since}=ifRes.v,bars=(rows,cls)=>{const top=Math.max(1,...rows.map(r=>r[1]));for(const [t,n] of rows){const b=el('div',undefined,m,'brow'),l=el('div',undefined,b,'row0');el('span',t,l,'nm');el('strong',String(n),l);const k=el('div',undefined,b,'track');el('div',undefined,k,cls).style.width=Math.round(100*n/top)+'%';}};
+ el('h2','Do contato até a venda',m);bars([['Clientes que você procurou',x.cohort.tried.length],['Responderam',x.cohort.replied.length],['Receberam proposta',x.cohort.proposal.length],['Vendas',x.closes.won.length]],'fill');
+ el('p',since?'Tentativas e respostas contam desde '+new Date(since).toLocaleDateString('pt-BR')+', neste navegador.':'Ainda não há atendimento registrado pelo Gerenciador neste navegador.',m,'mut');
+ el('h2','Por que você perdeu',m);const cats=Object.entries(loss.cats).map(([k,c])=>[LOSS_CATS[k],c.total]).filter(r=>r[1]).sort((a,b)=>b[1]-a[1]).slice(0,6);
+ if(cats.length)bars(cats,'fill red');else el('p','Nenhuma perda registrada neste período.',m);
+ if(loss.noReply){const n=loss.noReply-loss.noReplyCadence;if(n>0)el('p','Dos '+loss.noReply+' sem retorno, '+ifS(n,'não passou','não passaram')+' pela cadência.',m,'note');}
+ const g=ifWrap(m);ifB(g,dsImport.running?'Parar leitura':'Trazer vendas e perdas do CRM',()=>{const p=dsImportRun();p?.finally?.(()=>{ifRes.at=0;ifDraw();});ifDraw();});if(dsImport.running)el('p',dsImport.text,m,'mut');
+}
+// Card com gravação parada: os da fila nova e as pendências do sistema antigo.
+function ifChecks(){
+ const out=jnQueue().filter(j=>j.st==='erro').map(j=>({id:j.id,p:j.p,job:j,text:j.err||'Não gravou.'}));
+ try{for(const e of holdEntries())if(e.blocked)out.push({id:e.item.id,p:e.pipeline,old:true,text:e.item.error||'O CRM não confirmou uma gravação antiga.'});}catch{}
+ return out;
+}
+function ifIssue(){const t=compatibilityProblem();return t&&!/^Aguardando/.test(t)?t:sentinel.missing.length?'O CRM mudou alguma coisa na tela. Se algo não funcionar, baixe o diagnóstico em Ajustes.':'';}
+function ifAjustes(m){
+ const n=ifChecks().length,row=(t,d,go,right)=>{const r=ifB(m,'',go,'row'),b=el('span',undefined,r,'nm');el('strong',t,b);el('small',d,b);if(typeof right==='boolean'){el('span',undefined,r,'sw'+(right?' on':''));r.setAttribute('role','switch');r.setAttribute('aria-checked',String(right));}else if(right)el('strong',right,r);};
+ const L=profiles[ifV.p],sil=silentModule.enabled;
+ row('Para conferir','Gravações que o CRM não confirmou',()=>ifOpen({k:'conferir'}),String(n));
+ row('Dias da cadência','Quando cai cada tentativa',()=>ifOpen({k:'dias',pick:{c:ifV.p==='2'?'renovacao':'novo'}}));
+ row('Quando sugerir perdido',L.days+' dias sem retorno e '+ifS(L.attempts,'tentativa','tentativas')+', no '+(ifV.p==='2'?'Renovações':'Comercial'),()=>ifOpen({k:'crit',crit:{days:L.days,attempts:L.attempts}}));
+ row('Silenciar avisos do CRM','Adia ou fecha os avisos que atrapalham',()=>{silentSelect.value=sil?'off':'snooze';silentSelect.dispatchEvent(new Event('change'));ifDrawNow();},sil);
+ row('Conferir pagamentos sozinho','A cada 15 minutos, com o Kanban aberto',()=>{localStorage.setItem(MON_AUTO,monAuto()?'off':'on');const c=monUI.box.querySelector('input[type=checkbox]');if(c)c.checked=monAuto();ifDrawNow();},monAuto());
+ row('Baixar diagnóstico','O arquivo que você manda quando algo dá errado',()=>{exportReport();ifSay('Diagnóstico baixado.');});
+ row('Voltar ao painel antigo','A interface nova fica guardada e volta por um botão no painel',()=>ifSwitch('antiga'));
+ el('p','Versão '+VERSION,m,'mut');
+}
+// 0.11.0.0: as fichas que sobem na janela nova. Cada ação pede só o que precisa, diz quem fica de fora e grava com um botão.
+function ifOpen(s){ifV.sheet={ids:[],pick:{},...s};if(ifV.min){ifV.min=false;ifV.back=true;}ifSheet();ifDrawNow();ifUI.sheet.querySelector('button.chip,input,button.go')?.focus({preventScroll:true});}
+function ifCloseSheet(){if(!ifV.sheet)return;ifV.sheet=null;ifUI.cover.hidden=true;ifUI.sheet.replaceChildren();if(ifV.back){ifV.back=false;ifV.min=true;}ifFoot();}
+function ifSheet(){
+ const s=ifV.sheet,u=ifUI,box=u.sheet;if(!s){u.cover.hidden=true;return;}
+ const top=box.scrollTop,fk=u.sh.activeElement?.dataset?.fk||'';u.cover.hidden=false;box.replaceChildren();
+ const h=el('div',undefined,box,'hd'),title=el('h2','',h);ifB(h,'Voltar',ifCloseSheet,'back');const text=el('p','',box,'mut');
+ const x={box,head:(t,d='')=>{title.textContent=t;box.setAttribute('aria-label',t);text.textContent=d;text.hidden=!d;},
+  group(name,opts,cur,pick){const g=el('div',undefined,box,'grp');if(name)el('div',name,g,'gn');const w=ifWrap(g);for(const [k,t] of opts)ifChip(w,t,cur===k,()=>{pick(k);ifSheet();}).dataset.fk='c'+name+k;return g;},
+  input(label,type,value,on){const l=el('label',undefined,box,'fld');el('span',label,l);const e=el(type==='area'?'textarea':'input',undefined,l);if(type!=='area')e.type=type;else e.rows=6;e.value=value;e.dataset.fk='i'+label;e.setAttribute('aria-label',label);e.oninput=()=>on(e.value,e);return e;},
+  out(list){if(!list.length)return;const by=new Map();for(const [c,w] of list)by.set(w,[...(by.get(w)||[]),c.nome]);el('p',(list.length===1?'Fica 1 de fora: ':'Ficam '+list.length+' de fora: ')+[...by].slice(0,4).map(([w,l])=>(l.length===1?l[0]+' ':l.length+' ')+(l.length>1?w.replace(/^é de/,'são de').replace(/^tem/,'têm').replace(/^está/,'estão').replace(/^ainda não foi lido/,'ainda não foram lidos'):w)).join('; ')+'.',box,'note');},
+  go(t,ready,fn,cls=''){const b=ifB(box,t,()=>ready?fn():null,'go '+cls+(ready?'':' off'),'go');b.disabled=!ready;return b;},
+  row(t,d,cls=''){const r=el('div',undefined,box,'row'),b=el('span',undefined,r,'nm');el('strong',t,b);el('small',d,b,cls);return r;}};
+ (IF_SHEETS[s.k]||(s.k.startsWith('f:')?IF_SHEETS.filtro:IF_SHEETS.cliente))(x,s);
+ box.scrollTop=top;if(fk)[...box.querySelectorAll('[data-fk]')].find(e=>e.dataset.fk===fk)?.focus({preventScroll:true});
+}
+const ifWhom=n=>'Vale para '+ifS(n,'cliente','clientes')+'.';
+const IF_SHEETS={
+ cliente(x,s){
+  const c=ifFind(s.ids[0]),h=c.s?.hist||[];
+  x.head(c.nome,['Card nº '+c.id,ifWho(c.ownerId),c.stage,ifTagText(c),c.valor,ifWhen(c.day)].filter(Boolean).join(', ')+'.');
+  if(c.mine)el('p',ifStep(c)+(c.s&&c.s.next&&c.kind!=='conv'&&c.kind!=='fora'?', '+ifWhen(c.s.next).toLowerCase():'')+'.'+(h.length?' Já feitas em '+h.map(dm).join(', ')+'.':''),x.box);
+  if(ifBusyText(c))el('p',ifBusyText(c)+'.',x.box,'note');
+  else{const w=c.mine?jnBlock(c.r):'';if(w)el('p','Este card '+w+'.',x.box,'note');}
+  ifGroupsDraw(x.box,c);x.go('Abrir card no CRM',true,()=>ifOpenCard(c.id,c.p));
+ },
+ reagendar(x,s){
+  const {ok,out}=ifSplit(s.ids,ifWhyNot),p=s.pick;x.head('Reagendar para quando?',ifWhom(s.ids.length)+' Fim de semana e feriado já ficam de fora.');
+  const days=[];let d=jnUtil(followDate(1));while(days.length<4){days.push([d,ifWeek(d)+' '+dm(d)]);d=jnUtil(rbAddDays(d,1));}
+  x.group('',days,p.date,k=>{p.date=k;p.other='';});
+  const btn=()=>{const day=p.date&&jnUtil(p.date);b.disabled=!(ok.length&&day);b.className='go'+(b.disabled?' off':'');b.textContent=!ok.length?'Nenhum pode ser reagendado':day?'Reagendar '+ok.length+' para '+ifWeek(day)+' '+dm(day):'Escolha a data';};
+  const i=x.input('Outra data','date',p.other||'',v=>{p.other=v;p.date=validDay(v)&&v>=followDate(1)&&v<=followDate(FOLLOW_MAX_DAYS)?v:'';for(const c of x.box.querySelectorAll('.chip'))c.className='chip';btn();});i.min=followDate(1);i.max=followDate(FOLLOW_MAX_DAYS);
+  x.out(out);const b=x.go('',true,()=>ifAct(ok.map(c=>c.id),'mudar',{date:jnUtil(p.date)}));btn();
+ },
+ cadencia(x,s){
+  const {ok,out}=ifSplit(s.ids,ifWhyNot),p=s.pick,cfg=cadCfg(),P=cfg[p.c],one=s.ids.length===1;
+  x.head('Pôr na cadência',ifWhom(s.ids.length)+' A próxima tentativa já fica agendada.');
+  x.group('Qual cadência',Object.entries(cfg).map(([c,Q])=>[c,Q.rot]),p.c,k=>{p.c=k;p.n=Math.min(p.n,cfg[k].passos.length-1);if(one&&k==='renovacao'&&!p.n&&s.last)Object.assign(p,{n:1,day:s.last});});
+  x.group('Última tentativa que você já fez',[[0,one||p.c!=='renovacao'?'Nenhuma':'Só a abertura, se já houve contato'],...P.passos.slice(0,-1).map((_,i)=>[i+1,(i+1)+'ª'])],p.n,k=>{p.n=k;if(k&&!p.day)p.day=s.last||followDate(0);});
+  let next='';if(one&&p.n){const d=x.input('Feita em','date',p.day,v=>{p.day=v;show();});d.max=followDate(0);}
+  if(s.note)el('p',s.note,x.box,'mut');else if(!one&&(p.n||p.c==='renovacao'))el('p','A data da última tentativa vem do último contato no histórico de cada cliente. Quem não tem contato começa na 1ª.',x.box,'mut');
+  x.out(out);const line=one?el('p','',x.box):null,b=x.go('',true,()=>ifInclude(ok.map(c=>c.id),{...p}));
+  const show=()=>{next='';if(one&&ok[0])try{next=JN_ACTS.incluir(ok[0].r,{c:p.c,n:p.n,day:p.day}).next.next;}catch{}if(line)line.textContent=next?(p.n+1)+'ª tentativa em '+dm(next)+'.':ok.length?'Informe a data da última tentativa, até hoje.':'';const ready=ok.length>0&&(!one||!!next)&&!s.busy;b.disabled=!ready;b.className='go'+(ready?'':' off');b.textContent=ok.length?'Pôr '+ifS(ok.length,'cliente','clientes')+' na cadência':'Nenhum pode entrar na cadência';};show();
+ },
+ tag(x,s){
+  const p=s.pick,opt={owner:p.dono||'',tag:p.tag||''},R=ifRule(),pick=opt.owner||opt.tag;
+  const {ok,out}=ifSplit(s.ids,c=>{if(c.unread||c.tags==null)return 'ainda não foi lido no CRM';if(c.job||c.wait)return 'está gravando';if(!pick)return '';try{return ifSteps({owner:c.ownerId,tags:c.tags,stage:c.stageId},opt,R).length?'':'já está assim';}catch(e){return c.ownerId!==ME_ID?'é de '+ifWho(c.ownerId):e.message;}});
+  x.head('Tag e responsável',ifWhom(s.ids.length)+' Mude um dos dois ou os dois.');
+  x.group('Tag',[['','Não mudar'],['sync','Igual ao responsável'],...Object.entries(SAN_OWNER_TAG).slice().sort((a,b)=>(b[0]===ME_ID)-(a[0]===ME_ID)).filter(([o])=>!IF_LEFT.includes(o)).map(([,t])=>[t,sanTagCatalog[t]])],opt.tag,k=>{p.tag=k;});
+  x.group('Responsável',[['','Não mudar'],...[ME_ID,'1'].map(k=>[k,ifWho(k)])],opt.owner,k=>{p.dono=k;});
+  x.out(out);x.go(!pick?'Escolha o que mudar':ok.length?'Mudar '+ifS(ok.length,'cliente','clientes'):'Nenhum precisa ou pode mudar',!!pick&&ok.length>0,()=>ifSend(ok,()=>({how:'dados',opt}),[opt.owner&&'responsável '+ifWho(opt.owner),opt.tag&&(opt.tag==='sync'?'tag do responsável':'tag '+sanTagCatalog[opt.tag])].filter(Boolean).join(' e ')));
+ },
+ etapa(x,s){
+  const p=s.pick,S=ifStages(),to=S.find(e=>e.id===p.etapa),{ok,out}=ifSplit(s.ids,c=>c.unread?'ainda não foi lido no CRM':c.ownerId!==ME_ID?'é de '+ifWho(c.ownerId):c.job||c.wait?'está gravando':to&&c.stageId===to.id?'já está nesta etapa':'');
+  x.head('Mover para qual etapa?',ifWhom(s.ids.length));x.group('',S.map(e=>[e.id,e.name]),p.etapa,k=>{p.etapa=k;});
+  x.out(out);x.go(!to?'Escolha a etapa':ok.length?'Mover '+ifS(ok.length,'cliente','clientes')+' para '+to.name:'Nenhum pode mudar',!!to&&ok.length>0,()=>ifSend(ok,()=>({how:'dados',opt:{owner:'',tag:'',stage:to.id,stageName:to.name}}),'vai para '+to.name));
+ },
+ perdido(x,s){
+  const p=s.pick,{ok,out}=ifSplit(s.ids,c=>c.unread?'ainda não foi lido no CRM':c.job||c.wait?'está gravando':''),name=PL_REASONS.find(r=>r[0]===p.motivo)?.[1]||'',other=(p.outro||'').trim();
+  x.head('Marcar como perdido','Confira a lista. Os compromissos abertos são encerrados. Depois de gravado, só reabrindo um por um no CRM.');
+  x.group('Motivo',PL_REASONS,p.motivo,k=>{p.motivo=k;});
+  let b;const ready=()=>ok.length>0&&!!name&&(p.motivo!=='9'||(p.outro||'').trim().length>2),sync=()=>{b.disabled=!ready();b.className='go red'+(b.disabled?' off':'');b.textContent=!ok.length?'Nenhum cliente na lista':!name?'Escolha o motivo':!ready()?'Descreva o motivo':'Marcar '+ifS(ok.length,'cliente','clientes')+' como '+(ok.length===1?'perdido':'perdidos');};
+  if(p.motivo==='9')x.input('Qual motivo?','text',p.outro||'',v=>{p.outro=v;sync();});
+  const l=el('div',undefined,x.box,'grp'),max=s.all?ok.length:30;for(const c of ok.slice(0,max)){const r=el('div',undefined,l,'row');const n=el('span',undefined,r,'nm');el('strong',c.nome,n);el('small',[ifWho(c.ownerId),c.stage,ifWhen(c.day)].filter(Boolean).join(', '),n);ifB(r,'Tirar',()=>{s.ids=s.ids.filter(k=>k!==c.id);ifMarks().delete(c.id);try{syncBoardMarks();}catch{}ifSheet();},'back');}
+  if(ok.length>max)ifB(l,'Ver todos os '+ok.length,()=>{s.all=true;ifSheet();});
+  x.out(out);b=x.go('',true,()=>{const o=p.motivo==='9'?(p.outro||'').trim():'';ifSend(ok,()=>({how:'perder',reason:{id:p.motivo,name,other:o}}),(ok.length===1?'perdido':'perdidos')+', motivo '+name.toLowerCase());},'red');sync();
+ },
+ msg(x,s){
+  const p=s.pick,c=s.ids[0]&&ifFind(s.ids[0]);x.head('Mensagem pronta',(c?c.nome:s.title)+'. Já escolhi a que combina com o momento. Nada é enviado sozinho.');
+  x.group('',Object.entries(CARD_TEMPLATES).map(([k,t])=>[k,t[0]]),p.m,k=>{p.m=k;s.body=CARD_TEMPLATES[k][1];});
+  x.input('Texto (pode mudar se quiser)','area',s.body,v=>{s.body=v;});
+  x.go('Copiar mensagem',true,async()=>{if(!await copyPhoneText(s.body))throw Error('O navegador não deixou copiar. Selecione o texto e copie.');ifCloseSheet();ifSay('Mensagem copiada. Cole no WhatsApp.');});
+ },
+ conferir(x){
+  const l=ifChecks();x.head('Para conferir',l.length?'Veja o card no CRM antes de repetir.':'Nada para conferir.');
+  for(const e of l){
+   const r=x.row(ifFind(e.id).nome,e.text,'late'),w=ifWrap(x.box);r.style.borderBottom='0';ifB(w,'Abrir card',()=>ifOpenCard(e.id,e.p));
+   if(e.job){ifB(w,'Tentar de novo',()=>{jnRetry(e.job.jid);ifSheet();});ifB(w,'Descartar',()=>{jnJobDrop(e.job.jid);if(jnInfo.has(e.id))jnTimeline(e.id).then(z=>{jnStore(e.p,e.id,z);jnSaveCards();ifDraw();}).catch(()=>{});ifSheet();ifDraw();});}
+   else ifB(w,'Resolver no painel antigo',()=>{ifCloseSheet();ifSwitch('antiga');showTab('holds');});
+  }
+  x.go('Pronto',true,ifCloseSheet);
+ },
+ dias(x,s){
+  const p=s.pick,cfg=s.cfg=s.cfg||Object.fromEntries(Object.entries(cadCfg()).map(([c,P])=>[c,{dias:P.passos.map(q=>q[0]),perdido:P.perdido}])),D=cfg[p.c],P=cadCfg()[p.c];
+  x.head('Dias da cadência','Quantos dias depois do início cai cada tentativa.');x.group('',Object.entries(cadCfg()).map(([c,Q])=>[c,Q.rot]),p.c,k=>{p.c=k;});
+  const line=(t,d,v,min,max,set)=>{const r=x.row(t,d),m=ifB(r,'−',()=>{set(v-1);ifSheet();},'chip','m'+t),n=el('strong',String(v),r,'n'),a=ifB(r,'+',()=>{set(v+1);ifSheet();},'chip','a'+t);m.setAttribute('aria-label','Menos um dia, '+t);a.setAttribute('aria-label','Mais um dia, '+t);m.disabled=v<=min;a.disabled=v>=max;};
+  D.dias.forEach((v,i)=>line((i+1)+'ª tentativa',P.passos[i][3],v,i?D.dias[i-1]+1:0,i<D.dias.length-1?D.dias[i+1]-1:D.perdido-1,n=>{D.dias[i]=n;}));
+  line('Sugerir perdido','Sem resposta até aqui',D.perdido,D.dias.at(-1)+1,150,n=>{D.perdido=n;});
+  x.go('Salvar',true,()=>{persistChecked(localStorage,CAD_CFG_KEY,cfg);ifCloseSheet();ifSay('Dias salvos. Valem para as próximas datas.');ifDrawNow();});
+ },
+ crit(x,s){
+  const C=s.crit;x.head('Quando sugerir perdido','Vale para '+(ifV.p==='2'?'Renovações':'Comercial')+'. O Gerenciador só sugere. Quem decide é você.');
+  const line=(t,k,by,min,max)=>{const r=x.row(t,'No mínimo'),set=d=>()=>{C[k]=Math.min(max,Math.max(min,C[k]+d));ifSheet();};ifB(r,'−',set(-by),'chip').setAttribute('aria-label','Menos, '+t);el('strong',String(C[k]),r,'n');ifB(r,'+',set(by),'chip').setAttribute('aria-label','Mais, '+t);};
+  line('Dias sem retorno','days',5,5,365);line('Tentativas feitas','attempts',1,1,20);
+  x.go('Salvar',true,()=>{const next={...profiles,[ifV.p]:{...profiles[ifV.p],...C}};localStorage.setItem(PKEY,JSON.stringify(next));profiles=next;for(const k of ['days','attempts'])inputs[ifV.p][k].value=C[k];ifCloseSheet();ifSay('Critério salvo.');ifDrawNow();});
+ },
+ ganho(x,s){
+  const v=s.pv;x.head('Conferir ganho',ifFind(s.ids[0]).nome);el('p',v?v.text:'Conferindo contrato e fatura no CRM…',x.box,v&&!v.ok?'note':'');
+  if(v?.ok)x.go('Abrir o Ganho com '+payMoney(v.value),true,async()=>{const ctx=quickContext();if(ctx?.r.id!==s.ids[0])throw Error('Abra o card desta venda no Kanban.');ifCloseSheet();await wonConfirm(ctx,v);ifSay(msg.textContent,9000);});
+  else x.go(v?'Voltar':'Conferindo…',!!v,ifCloseSheet);
+ },
+ filtro(x,s){
+  const k=s.k.slice(2),f=ifV.f,snap=[...ifSnap().values()],n=ifShown().length;
+  const name={dono:'De quem',tag:'Tag',etapa:'Etapa',comp:'Compromisso',tempo:'Tempo'}[k];x.head(name,k==='tempo'?'O CRM conta há quantos dias o card está no funil ou parado na etapa.':'A lista muda na hora.');
+  const set=(key,v)=>{f[key]=v;if(f.tempo&&key==='dono')f.tempo=null;ifV.limit=IF_LIST;ifDraw();};
+  if(k==='dono'){const who=new Map([[ME_ID,0]]);for(const c of snap)who.set(c.ownerId,(who.get(c.ownerId)||0)+1);x.group('',[['','Todos ('+snap.length+')'],...[...who].sort((a,b)=>(b[0]===ME_ID)-(a[0]===ME_ID)||b[1]-a[1]).map(([o,q])=>[o||'livre',ifWho(o)+' ('+q+')'])],f.dono,v=>set('dono',v));if(!ifBoards[ifV.p])el('p',ifRead.busy?'Lendo os cards de todos…':'Só os seus foram lidos até agora.',x.box,'mut');}
+  if(k==='tag'){const has=new Set(snap.flatMap(c=>c.tags||[]));x.group('',[['','Todas'],['nenhuma','Sem tag'],['sem','Sem a minha tag'],...Object.entries(sanTagCatalog).filter(([t])=>has.has(t)).map(([t,l])=>[t,l])],f.tag,v=>set('tag',v));}
+  if(k==='etapa')x.group('',[['','Todas'],...ifStages().map(e=>[e.id,e.name])],f.etapa,v=>set('etapa',v));
+  if(k==='comp')x.group('',[['','Todos'],...Object.entries(IF_COMP)],f.comp,v=>set('comp',v));
+  if(k!=='tempo'){x.go('Ver '+ifS(n,'cliente','clientes'),true,()=>{ifCloseSheet();ifDrawNow();});return;}
+  const p=s.pick;if(!p.kind)Object.assign(p,f.tempo?{kind:f.tempo.kind,de:String(f.tempo.days),ate:f.tempo.max==null?'':String(f.tempo.max)}:{kind:'livre',de:'30',ate:'60'});
+  x.group('',[['livre','Qualquer tempo'],['funil','No funil'],['etapa','Parado na etapa']],p.kind,v=>{p.kind=v;});
+  if(p.kind!=='livre'){const g=el('div',undefined,x.box,'two');for(const [l,q] of [['De quantos dias','de'],['Até quantos dias (vazio = sem limite)','ate']]){const i=x.input(l,'number',p[q],v=>{p[q]=v;});i.min='0';g.append(i.parentElement);}}
+  if(s.note)el('p',s.note,x.box,'note');
+  x.go(s.busy?'Contando no CRM…':'Ver clientes',!s.busy,async()=>{
+   if(p.kind==='livre'){f.tempo=null;ifCloseSheet();ifDrawNow();return;}
+   const d=ffDays(p.de,p.ate,FF_DAYS_MAX);if(d.error){s.note=d.error;ifSheet();return;}
+   s.busy=true;s.note='';ifSheet();
+   try{const o={owner:f.dono==='livre'?'':f.dono,tag:'',time:p.kind,days:d.days,max:d.max,stage:''},plan=await ffRead(ifV.p,o);if(ifV.sheet!==s)return;f.tempo={kind:p.kind,days:d.days,max:d.max,ids:plan.ids};ifCloseSheet();ifV.limit=IF_LIST;ifDrawNow();}
+   catch(e){s.note=e.message;}finally{s.busy=false;if(ifV.sheet===s)ifSheet();}
+  });
+ }
+};
+// 0.11.0.0: montagem da janela nova (lugar na tela, Mover, Abrir e Recolher), a ligação com as marcas do Kanban e os botões dentro do card aberto.
+const IF_BASE=`*{box-sizing:border-box;margin:0}[hidden]{display:none!important}
+button,input,textarea{font:inherit;color:inherit}button{border:0;background:none;cursor:pointer;text-align:left;padding:0}button:disabled{cursor:default;opacity:.55}
+button:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid #f2a516;outline-offset:2px}
+.wrap{display:flex;flex-wrap:wrap;gap:8px}.chip{min-height:40px;padding:0 14px;border-radius:20px;background:#eef2f1;font-weight:600}.chip.on{background:#0b5d52;color:#fff}
+.sec{min-height:44px;border-radius:12px;background:#e3efed;color:#0b4a42;font-weight:700;text-align:center;padding:0 14px}.sec:hover:not(:disabled),.chip:hover:not(.on):not(:disabled){background:#d3e6e2}
+.grp{margin:0 0 14px}.gn{font-weight:700;margin-bottom:8px}.mut,small{color:#55615f;font-size:14.5px}.note{background:#fdf0d3;border-radius:12px;padding:10px 14px;margin:0 0 12px}.late,small.late{color:#b3261e}
+.dots{display:flex;gap:5px;margin:8px 0 10px}.dot{flex:1;max-width:70px;height:8px;border-radius:4px;background:#dfe5e4}.dot.ok{background:#0b5d52}.dot.now{background:#f2a516}`;
+const IF_CSS=IF_BASE+`
+.tool{position:fixed;display:flex;flex-direction:column;background:#fff;color:#14211f;font:16px/1.4 Figtree,system-ui,"Segoe UI",Arial,sans-serif;border-radius:18px;overflow:hidden;box-shadow:0 10px 34px rgba(15,35,45,.32)}
+.grip{display:flex;align-items:center;background:#14211f;color:#fff;padding-left:20px;flex:none;height:44px}.grip strong{flex:1}.grip button{height:44px;padding:0 14px;font-weight:700;display:flex;align-items:center;gap:8px}.mv{cursor:grab;touch-action:none;user-select:none}.mv:active{cursor:grabbing}
+header{display:flex;align-items:center;gap:8px;padding:10px 12px 2px 20px;flex:none}h1{font-size:26px;line-height:1.15;flex:1}h2{font-size:18px;line-height:1.25}.cfg{width:44px;height:44px;display:grid;place-items:center}
+.read{display:flex;align-items:center;gap:8px;padding:0 20px;flex:none;min-height:32px}.read span{flex:1}.lk{min-height:32px;text-decoration:underline;text-underline-offset:3px;font-weight:600}
+main{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;padding:6px 20px 24px}main>h2{margin:24px 0 4px}main>.wrap{margin:12px 0}
+.hd{display:flex;align-items:center;gap:10px;margin:22px 0 2px}.hd:first-child{margin-top:4px}.hd>h2,.hd>strong{flex:1}.line{margin:4px 0 0;padding-bottom:8px;border-bottom:2px solid #14211f}
+.row{display:flex;align-items:center;gap:12px;width:100%;min-height:62px;padding:9px 0;border-bottom:1px solid #e6ebea}.tight{gap:4px}.row0{display:flex;align-items:center;gap:6px}.nm{flex:1;min-width:0;min-height:44px;display:flex;flex-direction:column;justify-content:center;overflow-wrap:anywhere}.nm strong{display:block}.num{font-size:28px;width:46px;flex:none;text-align:center}.go1{font-size:26px;color:#55615f;line-height:1}
+.when{font-size:14.5px;text-align:right;max-width:112px;flex:none}.n{width:34px;text-align:center}
+.tick{flex:none;width:44px;height:44px;display:grid;place-items:center;margin-left:-9px}.tick i{width:26px;height:26px;border-radius:8px;border:2px solid #7d8b88;display:grid;place-items:center;color:transparent;font-style:normal}.tick.on i{background:#0b5d52;border-color:#0b5d52;color:#fff}
+.hero{background:#0b3f39;color:#fff;border-radius:20px;padding:18px}.soft{color:#bfe0da}.big{font-size:23px;font-weight:700;line-height:1.2;margin:2px 0 4px;overflow-wrap:anywhere}.hero .two{margin-top:14px}.links{display:flex;flex-wrap:wrap;gap:0 15px;margin-top:6px;font-size:15px}.links .lk{min-height:42px;color:#fff}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:8px}.cad{padding:12px 0 14px;border-bottom:1px solid #e6ebea}.calm{background:#e9f4f2;border-radius:14px;padding:14px 16px}
+.brow{margin:10px 0}.track{height:12px;border-radius:6px;background:#e9eeed}.fill{height:12px;border-radius:6px;background:#0b5d52}.fill.red{background:#b3261e}.brow .nm{min-height:0}
+.sw{width:52px;height:30px;border-radius:15px;background:#8a9794;position:relative;flex:none}.sw::after{content:'';position:absolute;top:3px;left:3px;width:24px;height:24px;border-radius:12px;background:#fff}.sw.on{background:#0b5d52}.sw.on::after{left:25px}
+input[type=search],input[type=date],input[type=number],input[type=text],textarea{width:100%;min-width:0;min-height:46px;border:1.5px solid #9aa8a5;border-radius:12px;padding:0 12px;background:#fff}textarea{padding:12px;resize:vertical}
+nav{display:flex;border-top:1px solid #dfe5e4;flex:none}.nav{flex:1;min-height:58px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font-size:13px;font-weight:600;color:#55615f}.nav b{display:grid;place-items:center;width:52px;height:28px;border-radius:14px}.nav.on{color:#0b5d52}.nav.on b{background:#cfe6e1}
+.show{flex:none}.dark{background:#14211f;color:#fff;padding:9px 12px 9px 20px;display:flex;align-items:center;gap:10px;min-height:56px}.dark span{flex:1;overflow-wrap:anywhere}.dark button{min-height:42px;padding:0 14px;border-radius:21px;background:#f2a516;color:#14211f;font-weight:700;flex:none}.dark button.plain{background:none;color:#fff;text-decoration:underline;padding:0 6px}
+.strip{background:#e3efed;color:#0b3f39;padding:6px 12px 6px 20px;display:flex;align-items:center;gap:10px;min-height:40px;font-size:14.5px}.strip span{flex:1}.strip button{min-height:34px;font-weight:700;text-decoration:underline;padding:0 8px}
+.bar{background:#0b3f39;color:#fff;padding:8px 14px 14px}.bar>div:first-child{display:flex;align-items:center;min-height:42px}.bar strong{flex:1;font-size:16.5px}.bar .lk{color:#fff;padding:0 6px}.acts{display:grid;grid-template-columns:1fr 1fr;gap:8px}.act{min-height:58px;border-radius:14px;background:#fff;color:#14211f;padding:7px 12px;font-weight:700;line-height:1.2}.act small{display:block;font-weight:500;font-size:13px;margin-top:2px}.act.red{color:#b3261e}
+.cover{position:absolute;inset:0;background:rgba(10,25,23,.5);display:flex;flex-direction:column;justify-content:flex-end;z-index:5}.cover>button{flex:1;min-height:36px}.sheet{background:#fff;border-radius:20px 20px 0 0;padding:16px 20px 20px;max-height:90%;overflow:auto;overscroll-behavior:contain}.sheet>.hd{margin:0;align-items:flex-start}.sheet .hd h2{font-size:22px;padding-top:7px;overflow-wrap:anywhere}.sheet>p{margin:0 0 12px}.back{min-height:44px;padding:0 4px;font-weight:700;color:#0b5d52}.fld{display:block;margin:0 0 14px}.fld span{display:block;margin-bottom:4px}.sheet .wrap{margin-bottom:4px}
+.go{min-height:52px;width:100%;border-radius:14px;background:#0b5d52;color:#fff;font-weight:700;font-size:17px;text-align:center;padding:6px 16px;margin-top:4px}.go.red{background:#b3261e}.go.off{background:#dfe5e4;color:#55615f;opacity:1}
+.tool.min>*:not(.grip):not(.show){display:none!important}`;
+const IF_ICON={hoje:'M4 6h16v14H4zM4 10h16M8 3v4M16 3v4',clientes:'M4 6h16M4 12h16M4 18h10',cadencia:'M20 11a8 8 0 1 0-2 6M20 5v6h-6',resultados:'M5 20V11M12 20V4M19 20v-6',mover:'M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3',ajustes:'M4 7h9M19 7h1M4 17h1M11 17h9M13 7a3 3 0 1 0 6 0a3 3 0 1 0-6 0M5 17a3 3 0 1 0 6 0a3 3 0 1 0-6 0'};
+function ifIcon(parent,k,size=22){const N='http://www.w3.org/2000/svg',s=document.createElementNS(N,'svg'),d=document.createElementNS(N,'path');for(const [a,v] of Object.entries({width:size,height:size,viewBox:'0 0 24 24',fill:'none',stroke:'currentColor','stroke-width':2,'stroke-linecap':'round','stroke-linejoin':'round','aria-hidden':'true'}))s.setAttribute(a,v);d.setAttribute('d',IF_ICON[k]);s.append(d);parent.prepend(s);return s;}
+function ifTab(k){ifV.tab=k;ifV.limit=IF_LIST;ifCloseSheet();ifUI.main.scrollTop=0;ifDrawNow();ifFeed();}
+function ifFunil(p){if(ifV.p===p)return;ifV.p=p;ifOwnMarks.clear();ifV.f={...ifV.f,etapa:'',tempo:null};ifV.limit=IF_LIST;ifV.more=false;if(ifUI){ifCloseSheet();ifDrawNow();ifFeed();}}
+// Lê o que falta: a cadência dos seus cards e, depois, os cards de todos do funil escolhido.
+async function ifFeed(force=false){
+ if(!ifOn()||ifV.min&&!force||!DEFAULTS[ifV.p]||ifV.feeding)return;ifV.feeding=true;
+ try{
+  jnRead.stop=false;if(force||!jnRead.at||Date.now()-jnRead.at>9e5)await jnReadAll(force);
+  const b=ifBoards[ifV.p];if(!jnRead.stop&&(force||!b||Date.now()-b.at>9e5)&&!traffic.paused('batch'))await ifReadBoard(ifV.p);
+ }catch(e){fault('interface','leitura','geral','operacional',e,{recoverable:true});}finally{ifV.feeding=false;ifDraw();}
+}
+function ifBar(){
+ const u=ifUI,ids=[...ifMarks()],can=ifSplit(ids,ifWhyNot).ok.length,sig=[ids.length,can,ifV.p].join();if(u.barSig===sig)return;u.barSig=sig;
+ ifText(u.barText,ifS(ids.length,'cliente marcado. O que fazer?','clientes marcados. O que fazer?'));u.acts.replaceChildren();
+ const act=(t,d,fn,cls='act')=>{const b=ifB(u.acts,t,()=>fn([...ifMarks()]),cls);el('small',d,b);},some=can===ids.length?'':can+' de '+ids.length+' podem';
+ act('Reagendar',some||'Escolher a data',k=>ifOpen({k:'reagendar',ids:k}));act('Pôr na cadência',some||'Agenda as tentativas',ifStart);act('Tag e responsável','Mudar um ou os dois',k=>ifOpen({k:'tag',ids:k}));act('Mudar etapa','Mover no funil',k=>ifOpen({k:'etapa',ids:k}));
+ act('Atender um por um','Abre o próximo card',async k=>{ifV.round={ids:k,i:-1,p:ifV.p};ifClear();try{await ifRoundGo(0);}catch(e){ifV.round=null;for(const x of k)ifMarks().add(x);throw e;}});act('Perdido','Escolher o motivo',k=>ifOpen({k:'perdido',ids:k}),'act red');
+}
+const ifTall=()=>ifV.pos?620:760;
+function ifLayout(){
+ const u=ifUI,t=u.tool,W=innerWidth,H=innerHeight,w=Math.min(IF_W,W-16);t.classList.toggle('min',ifV.min);ifText(u.foldText,ifV.min?'Abrir':'Recolher');u.fold.setAttribute('aria-expanded',String(!ifV.min));
+ t.style.width=w+'px';let h=ifTall(),pos=ifV.pos;
+ if(ifV.min){t.style.height='auto';h=t.offsetHeight||IF_BAR;if(pos)pos={...pos,up:h>IF_BAR&&pos.y+22>H/2};}
+ const a=ifPlaceAt({pos,dock:ifV.dock,w,h,bar:IF_BAR,W,H});t.style.left=a.x+'px';t.style.top=a.y+'px';t.style.height=ifV.min?'auto':a.h+'px';
+}
+function ifFold(){
+ ifCloseSheet();ifV.auto=false;ifV.back=false;
+ if(ifV.min&&ifV.pos)ifV.pos={...ifV.pos,up:ifOpensUp(ifV.pos.y,{h:620,bar:IF_BAR,H:innerHeight})};
+ ifV.min=!ifV.min;ifSave();ifDrawNow();ifFeed();
+}
+function ifMoveOn(b){
+ let moved=false;
+ b.onpointerdown=e=>{moved=false;if(e.button)return;const r=ifUI.tool.getBoundingClientRect();b.setPointerCapture(e.pointerId);ifDrag={x:e.clientX,y:e.clientY,l:r.left,t:r.top,h:r.height};};
+ b.onpointermove=e=>{
+  const d=ifDrag;if(!d)return;const dx=e.clientX-d.x,dy=e.clientY-d.y;if(!moved&&Math.hypot(dx,dy)<6)return;moved=true;
+  const H=innerHeight,h=Math.min(ifV.min?d.h:620,H-16),top=Math.max(8,Math.min(H-h-8,d.t+dy)),up=h>IF_BAR&&top+h/2>H/2;
+  ifV.pos={x:d.l+dx,y:up?top+h-IF_BAR:top,up};ifLayout();
+ };
+ b.onpointerup=b.onpointercancel=()=>{if(ifDrag&&moved){const r=ifUI.tool.getBoundingClientRect();ifV.pos={...ifV.pos,x:r.left};ifSave();}ifDrag=null;};
+ // Clique simples troca de lado; depois de solta no meio, volta para o lado mais perto.
+ b.onclick=()=>{if(moved){moved=false;return;}if(ifV.pos){ifV.dock=ifV.pos.x+IF_W/2<innerWidth/2?'left':'right';ifV.pos=null;}else ifV.dock=ifV.dock==='right'?'left':'right';ifSave();ifLayout();};
+}
+function ifBuild(){
+ const host=el('div',undefined,document.body);host.id='sphubs-interface-v1';host.style.cssText='position:fixed;left:0;top:0;width:0;height:0;z-index:2147483600';
+ const sh=host.attachShadow({mode:'open'}),u=ifUI={host,sh};el('style',IF_CSS,sh);
+ // O CRM escuta teclas e foco na página inteira; o que acontece aqui não pode chegar nele.
+ for(const t of ['keydown','keyup','keypress','focusin'])host.addEventListener(t,e=>{if(t==='keydown'&&e.key==='Escape'&&ifV.sheet)ifCloseSheet();e.stopPropagation();});
+ const t=u.tool=el('section',undefined,sh,'tool');t.setAttribute('aria-label','Gerenciador');
+ const g=el('div',undefined,t,'grip');el('strong','Gerenciador',g);const mv=el('button',undefined,g,'mv');mv.type='button';el('span','Mover',mv);ifIcon(mv,'mover',18);mv.title='Clique para trocar de lado. Segure e arraste para pôr onde quiser.';ifMoveOn(mv);
+ u.fold=ifB(g,'',ifFold,'');u.foldText=el('span','',u.fold);
+ const h=el('header',undefined,t);u.title=el('h1','',h);u.funil=ifB(h,'',()=>ifFunil(ifV.p==='2'?'1':'2'),'chip');u.funil.title='Trocar entre Comercial e Renovações';const c=ifB(h,'',()=>ifTab('ajustes'),'cfg');ifIcon(c,'ajustes',24);c.setAttribute('aria-label','Ajustes');
+ const r=el('div',undefined,t,'read');u.read=el('span','',r,'mut');u.reload=ifB(r,'Atualizar',()=>{if(jnRead.running){jnRead.stop=true;return;}ifFeed(true);},'lk');
+ u.main=el('main',undefined,t);
+ u.strip=el('div',undefined,t,'strip show');u.stripText=el('span','',u.strip);u.stripGo=ifB(u.strip,'',()=>u.stripFn?.(),'');u.strip.setAttribute('role','status');
+ u.round=el('div',undefined,t,'dark show');u.roundText=el('span','',u.round);ifB(u.round,'Parar',()=>{ifV.round=null;ifDrawNow();},'plain');u.roundNext=ifB(u.round,'',()=>ifRoundGo(ifV.round.i+1),'');
+ const nav=el('nav',undefined,t);nav.setAttribute('aria-label','Áreas do Gerenciador');u.tabs=[['hoje','Hoje'],['clientes','Clientes'],['cadencia','Cadência'],['resultados','Resultados']].map(([k,l])=>{const b=ifB(nav,'',()=>ifTab(k),'nav'),i=el('b',undefined,b);ifIcon(i,k);el('span',l,b);return [k,b];});
+ u.bar=el('div',undefined,t,'bar show');u.bar.setAttribute('role','region');u.bar.setAttribute('aria-label','O que fazer com os marcados');const l=el('div',undefined,u.bar);u.barText=el('strong','',l);ifB(l,'Desmarcar',()=>{ifClear();ifDrawNow();},'lk');u.acts=el('div',undefined,u.bar,'acts');
+ u.toast=el('div',undefined,t,'dark show');u.toast.setAttribute('role','status');u.toastText=el('span','',u.toast);u.undo=ifB(u.toast,'Desfazer',ifUndo,'');
+ u.cover=el('div',undefined,t,'cover');u.cover.hidden=true;const out=ifB(u.cover,'',ifCloseSheet,'');out.setAttribute('aria-label','Fechar');u.sheet=el('div',undefined,u.cover,'sheet');u.sheet.setAttribute('role','dialog');
+ window.addEventListener('resize',()=>{if(ifOn())ifLayout();});ifSeen=jnView.msg;
+}
+// ---------- Botões dentro do card aberto ----------
+// A faixa antiga continua montada (contrato, cadastro e Preparar venda usam ela), só com o que ainda faz sentido à vista.
+const ifCardStyle=el('style',`html.sphubs-nova ${'[data-sphubs-quick-claim]'}>*:not(.sphubs-ctr):not([data-sphubs-company-link]){display:none!important}html.sphubs-nova .sphubs-quick-head,html.sphubs-nova .sr-won,html.sphubs-nova .sr-sale{display:none!important}`,document.head);
+let ifCard=null; // {id,p,host,sh,sig}
+function ifCardDraw(){
+ const ctx=ifOn()?quickContext():null,header=ctx&&one('header.crm360-center-header',ctx.d),old=document.querySelector('[data-sphubs-card]');
+ if(!ctx||!header){old?.remove();ifCard=null;return;}
+ if(!ifCard||ifCard.id!==ctx.r.id||!ifCard.host.isConnected||!ctx.d.contains(ifCard.host)){
+  old?.remove();const host=document.createElement('div');host.dataset.sphubsCard=ctx.r.id;header.after(host);const sh=host.attachShadow({mode:'open'});
+  el('style',IF_BASE+`.k{font:15px/1.4 Figtree,system-ui,"Segoe UI",Arial,sans-serif;color:#14211f;background:#eef5f3;border-bottom:1px solid #cfe0dc;padding:12px 16px}.top{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center}.top strong{font-size:17px}.push{margin-left:auto;display:flex;gap:8px}.sec{min-height:36px;background:#fff;border:1px solid #b9d3cd}.dots{max-width:460px;margin:8px 0 2px}.al{display:flex;align-items:center;gap:12px;background:#fdf0d3;border-radius:12px;padding:7px 8px 7px 14px;margin-bottom:10px}.al span{flex:1}.lines{display:grid;gap:8px;margin-top:10px}.grp{margin:0;display:flex;gap:10px;align-items:baseline}.gn{flex:0 0 118px;margin:0}.grp .wrap{gap:6px}`,sh);
+  for(const t of ['pointerdown','mousedown','click','dblclick','keydown','keyup'])host.addEventListener(t,e=>e.stopPropagation());
+  ifCard={id:ctx.r.id,p:ctx.p,host,sh,sig:'',box:el('div',undefined,sh,'k')};ifNames.set(ctx.r.id,ctx.r.name);
+  if(!jnRead.running)ifEnsure(ctx.r.id,ctx.p).catch(e=>{if(ifCard?.id===ctx.r.id){ifCard.error=e.message;ifCardDraw();}});
+ }
+ const c=ifFind(ctx.r.id,ifSnap(ctx.p)),bt=window.crm360CenterState?.bootstrap,owner=ifOwnerNow?.k===ctx.r.id&&ifOwnerNow.boot===bt?ifOwnerNow.owner:id(bt?.opportunity?.owner_id),who=owner||c.ownerId,sig=JSON.stringify([c.s,c.kind,c.day,c.tags,who,ifBusyText(c),c.unread,ifCard.error,jnRead.running]);
+ if(ifCard.sig===sig)return;ifCard.sig=sig;const b=ifCard.box;b.replaceChildren();c.p=ctx.p;
+ const alert=(t,l,opt)=>{const a=el('div',undefined,b,'al');el('span',t,a);ifB(a,l,()=>ifSend([{...c,nome:ctx.r.name,ownerId:who}],()=>({how:'dados',opt}),l==='Assumir'?'agora é seu, com a sua tag':'tag '+sanTagCatalog[ifMyTag()]));};
+ if(who&&who!==ME_ID&&!c.job&&!c.wait)alert('Este card é de '+ifWho(who)+'.','Assumir',{owner:ME_ID,tag:'sync'});
+ else if(c.mine&&c.tags&&!c.tags.includes(ifMyTag())&&!c.job&&!c.wait)alert('Este card está sem a sua tag.','Pôr a tag',{owner:'',tag:'sync'});
+ const t=el('div',undefined,b,'top');el('strong',ifBusyText(c)||(c.unread?ifCard.error?'Não consegui ler este card':who&&who!==ME_ID?'Card de outra pessoa':'Lendo a cadência deste card…':ifStep(c)),t);const day=c.s&&!['conv','fora'].includes(c.kind)?c.s.next:c.day;if(!c.unread&&c.kind!=='conv')el('span',ifWhen(day),t,day&&day<followDate(0)?'late':'');
+ const r=el('div',undefined,t,'push');ifB(r,'Conferir ganho',async()=>{const ctx=quickContext();ifOpen({k:'ganho',ids:[ctx.r.id]});const s=ifV.sheet;try{s.pv=await wonPreview(ctx);}catch(e){s.pv={ok:false,text:e.message};}if(ifV.sheet===s)ifSheet();});
+ ifB(r,'Preparar venda',()=>{const ctx=quickContext(),h=ctx&&one(quickSelector,ctx.d)?.querySelector('.sphubs-result');if(!h)throw Error('O card ainda está carregando. Tente de novo.');const before=msg.textContent;openSale(ctx,h);if(msg.textContent!==before)ifSay(msg.textContent);});
+ if(c.s&&c.P&&['hoje','prox','fim'].includes(c.kind))ifBarDots(b,c);
+ if(!c.unread)ifGroupsDraw(el('div',undefined,b,'lines'),c,'sec');
+}
+// ---------- Ligar, desligar e acompanhar a tela ----------
+function ifSwitch(mode){
+ ifV.mode=mode;ifSave();const on=ifOn();document.documentElement.classList.toggle('sphubs-nova',on);root.style.display=on?'none':'';
+ if(on){if(jnView.open)jnToggle(false);if(!ifUI)ifBuild();ifUI.host.hidden=false;ifV.p=activePipeline()||ifV.p||'1';ifDrawNow();ifFeed();jnWork();return;}
+ if(ifUI){ifCloseSheet();ifUI.host.hidden=true;}ifCardDraw();ifClear();if(boardMode){boardMode=false;try{syncBoardMarks();}catch{}}
+ if(body.hidden)toggle.click();
+}
+let ifPipe='',ifDrawerOn=false;
+function ifTickNow(){
+ if(!ifOn()||!ifUI||document.hidden)return;
+ const p=activePipeline(),d=drawer();
+ if(p!==ifPipe){ifPipe=p;if(DEFAULTS[p])ifFunil(p);}
+ // Seleção no Kanban sempre ligada, sem botão de ativar.
+ if(DEFAULTS[p]&&one('#crm360-kanban-board')&&(!boardMode||boardPid!==p)&&!scanning&&!busy){if(ifV.p===p)for(const k of ifOwnMarks)boardSelection.add(k);ifOwnMarks.clear();boardMode=true;boardPid=p;try{syncBoardMarks();}catch{}}
+ if(!!d!==ifDrawerOn){
+  ifDrawerOn=!!d;
+  // Card aberto por cima do lugar da janela: ela recolhe sozinha e volta quando o card fecha.
+  if(d&&!ifV.min&&!ifV.sheet){const a=ifUI.tool.getBoundingClientRect(),b=d.getBoundingClientRect();if(a.right>b.left&&a.left<b.right){ifV.min=true;ifV.auto=true;}}
+  if(!d&&ifV.auto){ifV.auto=false;ifV.min=false;}
+  ifDrawNow();
+ }else if(d)ifCardDraw();else if(ifCard)ifCardDraw();
+ const sig=[ifMarks().size,[...ifMarks()].at(-1),boardMode].join();if(sig!==ifV.sig){ifV.sig=sig;ifDrawNow();}
+ if(ifV.listen>Date.now()&&driveBusy!==ifV.driving){ifV.driving=driveBusy;ifDraw();}else if(driveBusy&&ifV.tab==='hoje')ifDraw();
+ if(ifV.tab==='resultados'&&ifV.monAt!==monState.at+monState.note){ifV.monAt=monState.at+monState.note;ifDraw();}
+ ifFoot();
+ if(!ifV.min&&!d&&!jnRead.running&&jnRead.at&&Date.now()-jnRead.at>9e5&&!jnPending&&!ifV.sheet)ifFeed();
+}
+const ifNewBtn=el('button','Interface nova',head);ifNewBtn.type='button';ifNewBtn.style.cssText='flex:0 0 auto;background:#0b5a54;border-color:#7fc4bd;font-weight:700';ifNewBtn.title='Voltar para a janela nova';ifNewBtn.onclick=()=>ifSwitch('nova');head.insertBefore(ifNewBtn,jnOpenBtn);
+setTimeout(()=>{if(ifOn())try{ifSwitch('nova');}catch(e){fault('interface','abrir','montar','critica',e);root.style.display='';}setInterval(()=>{try{ifTickNow();}catch(e){fault('interface','tela','acompanhar','visual',e);}},400);},0);
 // 0.8.13.0: painéis novos do card (Atendimento WhatsApp à esquerda e Assistente Comercial à direita) começam recolhidos,
 // para o card ficar como antes. Só clica nos botões de recolher do próprio CRM; nada é gravado. Se você abrir um deles
 // (Atender pelo WhatsApp, Expandir, a seta do assistente), ele fica aberto até trocar de card. Por alguns segundos depois

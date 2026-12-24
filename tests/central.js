@@ -3,7 +3,7 @@
 String.prototype.matchAll=function(){return null;};
 function montarCentral(){
  const $=jQuery;
- localStorage.setItem('sphubs-silent-alerts-v058','off');
+ localStorage.setItem('sphubs-silent-alerts-v058','off');localStorage.setItem('sphubs-interface-v1','{"mode":"antiga"}');
  localStorage.setItem('sphubs-monitor-auto-v1','off');// a conferência automática do monitor tem testes próprios (tests/monitor.cjs)
  window.CRM360_JS_BUILD='occ-kanban-no-dom-autopen-fix-20260828';
  window.abertos=[];window.gravados=[];window.copias=[];
