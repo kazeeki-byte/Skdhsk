@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         SPHubs - Gerenciador de Carteira
 // @namespace    caio-sp-segmed
-// @version      0.11.0.1
+// @version      0.11.0.2
 // @description  Atendimento por card com cadência de retomadas, retomada de marcados, preservação do retorno, rascunhos e conferência financeira
 // @match        https://app.crmsphubs.com.br/admin/*
 // @run-at       document-idle
@@ -12,6 +12,7 @@
 // ==/UserScript==
 (() => {
 'use strict';
+// 0.11.0.2: os botões do Gerenciador aparecem também no card aberto em outra aba, que o Kanban dela não carregou.
 // 0.11.0.1: junta a 0.10.15.0: a interface nova também usa o nome, os cards e a tag de quem está logado.
 // 0.11.0.0: Interface nova. Uma janela com 4 abas (Hoje, Clientes, Cadência, Resultados) e Ajustes no ícone, no lugar do painel e da janela Cadência. Marcar clientes, na lista ou no Kanban, mostra as 6 ações: Reagendar, Pôr na cadência, Tag e responsável, Mudar etapa, Atender um por um e Perdido. Um botão grava, com 6 segundos para desfazer, e a gravação segue por trás. Os mesmos botões ficam dentro do card. Mover, Abrir e Recolher nunca deixam a janela sair da tela. O painel antigo volta em Ajustes.
 // 0.10.15.0: o Gerenciador reconhece quem está logado no CRM. Filtros, Assumir card, tag e mensagens prontas passam a ser de quem está usando, e cada usuário tem os próprios dados salvos. Liberados: Caio e Paulo.
@@ -184,7 +185,7 @@ const storageKey=e=>ownKey(ME_ID,e.key);
 // Se alguém trocou de login em outra aba, esta página ainda é do usuário anterior: não grava.
 function assertSameUser(b){if(b?.current_staff_id!=null&&String(b.current_staff_id)!==ME_ID)throw Error('O login do CRM mudou. Recarregue a página.');}
 // 0.9.1.0: configuração central. Versão num lugar só (a identidade do usuário fica em 09-usuario.js); as conferências de identidade continuam onde estavam.
-const VERSION='0.11.0.1';
+const VERSION='0.11.0.2';
 // 0.9.1.0: registro central de falhas. Guarda só o que ajuda a diagnosticar: quando, versão, módulo, operação, etapa,
 // categoria (critica | operacional | visual), um código técnico, se a operação pode ser recuperada e quantas vezes repetiu.
 // Não guarda nomes, telefones, valores, respostas do CRM nem tokens: o texto do erro perde números, aspas e trechos longos.
@@ -2976,7 +2977,13 @@ for(const type of ['beforeinput','input','change','paste','drop'])document.addEv
 function quickContext(){
  const p=activePipeline(),d=drawer();if(!d||!DEFAULTS[p])return null;
  const ids=drawerIdentity(d);if(ids.length!==1)return null;
- const r={id:ids[0]};const a=liveCard(r);if(!a)return null;
+ const r={id:ids[0]};const a=liveCard(r);
+ if(!a){
+  // 0.11.0.2: card aberto pelo link, que o Kanban desta aba não carregou. Na interface nova, vale a identidade informada pelo próprio card.
+  const s=window.crm360CenterState,o=s?.bootstrap?.opportunity;
+  if(!document.documentElement.classList.contains('sphubs-nova')||String(s?.oppId)!==r.id||id(o?.id??o?.opportunity_id)!==r.id||id(o.pipeline_id)!==p)return null;
+  r.name=norm(o.title)||'#'+r.id;return {p,d,r};
+ }
  r.name=norm(a.textContent)||'#'+r.id;return {p,d,r};
 }
 function quickMessage(r,p,text,kind=''){quickFeedback={id:r.id,p,text,kind};quickSync();say(text);}
