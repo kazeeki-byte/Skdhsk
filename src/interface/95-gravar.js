@@ -144,7 +144,8 @@ async function ifLose(job,step){
  const res=await crmPost(CRM_CENTER+'mark_lost/'+job.id,plFields({lock:before.lock,reason:R,note:'',date:followDate(0,now),time,owner:before.mine?ME_ID:before.closer,cancel:true,key:job.idem}),
   ()=>jnJobSet(job,{sent:Date.now(),before:{mine:before.mine,stageName:before.stageName}}));
  // A resposta traz o card já perdido, com o motivo: é a prova. Sem isso, relê.
- const back=jnCardOf(res.json);if(res.reply==='ok'&&at(back)==='lost')return {card:back,json:res.json,before};
+ const back=jnCardOf(res.json),proof=c=>at(c)==='lost'?{card:c,json:{success:true,card:c},before}:null;if(res.reply==='ok'&&at(back)==='lost')return {card:back,json:res.json,before};
+ if(res.reply==='ok'&&before.mine)jnDefer(job,proof);
  step('conferindo');
  const x={id:job.id,sent:{name:R.name}};
  // Card de outra pessoa recusado e ainda aberto: falta de permissão, não sessão vencida. Os outros iguais param junto.
@@ -161,13 +162,21 @@ async function ifLose(job,step){
  if(refused&&got.state==='open'){jnJobSet(job,{sent:0});throw jnStop('O CRM não aceitou'+(ifWhy(res.json)||(res.status===409?': o card mudou':''))+'. O card continua aberto.');}
  jnPre.clear();throw jnStop('O CRM ainda não mostra a perda.',{lost:true});
 }
+// Lote de etapa ou tag: a leitura em bloco diz como cada card está agora, e as listas de etapas e tags do CRM, conferidas no primeiro card do funil, servem
+// para os outros. Trocar de responsável precisa do formulário inteiro do card, então lê um por um.
+const ifModel={}; // funil → {at,ts,ss,os,can}
+function ifFromPre(job){
+ const c=jnPreCard(job),m=ifModel[job.p],v=c&&!job.opt.owner&&sanFromBlock(c,job.p,job.id);
+ if(!v||!m||Date.now()-m.at>6e5||c.lock_version==null||!Number.isFinite(Number(c.lock_version)))return null;
+ return {...m,view:{...v,ownerName:SAN_OWNERS[v.owner]||''},opp:c,lock:Number(c.lock_version),form:null};
+}
 // Tag, responsável e etapa. Cada passo confere o card e refaz a conta do que falta, então repetir depois de uma queda é seguro. Quando a resposta do CRM já
 // mostra o card como ficou, ela é a conferência; sem ela, relê. Trocar de responsável muda as permissões: aí relê, a não ser que seja o último passo.
 async function ifChange(job,step){
- const live=async()=>{try{return await sanReadRetry(job.id,job.p);}catch(e){if(e.rbPause)throw ifReload(traffic.snapshot().reload);throw e;}};
+ const live=async()=>{try{const x=await sanReadRetry(job.id,job.p);if(x.view.owner===ME_ID)ifModel[job.p]={at:Date.now(),ts:x.ts,ss:x.ss,os:x.os,can:x.can};return x;}catch(e){if(e.rbPause)throw ifReload(traffic.snapshot().reload);throw e;}};
  let prev=null,base=null,json=null,now=null,sure=false;
  for(let n=0;n<6;n++){
-  if(!sure){step('conferindo');now=await live();}
+  if(!sure){step('conferindo');now=n?await live():ifFromPre(job)||await live();}
   if(sure)sure=false;
   else if(prev){
    for(const ms of [1500,3000,6000]){if(sanEqual(now.view,prev.after))break;await wait(ms);now=await live();}
@@ -181,6 +190,7 @@ async function ifChange(job,step){
   if(res.reply==='refused')throw jnStop('O CRM não aceitou a alteração'+ifWhy(res.json)+'.');
   const after=res.reply==='ok'&&sanFromReply(now,prev,jnCardOf(res.json));
   if(after&&(prev.kind!=='owner'||!ifSteps(after.view,job.opt,ifRule()).length)){now=after;sure=true;}
+  else if(res.reply==='ok'&&todo.length===1&&prev.after.owner===ME_ID){const was=now,did=prev;jnDefer(job,c=>{const a=sanFromReply(was,did,c);return a?{view:a.view,json:{success:true,card:c}}:null;});}
  }
  throw jnStop('O CRM não concluiu a alteração. Confira o card.');
 }

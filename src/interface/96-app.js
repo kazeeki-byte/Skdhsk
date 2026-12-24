@@ -4,7 +4,7 @@
 const IF_KEY='sphubs-interface-v1',IF_W=410,IF_BAR=44,IF_LIST=150;
 const ifSaved=read(localStorage,IF_KEY)||{};
 const ifV={mode:ifSaved.mode==='antiga'?'antiga':'nova',dock:ifSaved.dock==='left'?'left':'right',pos:ifSaved.pos&&Number.isFinite(ifSaved.pos.x)&&Number.isFinite(ifSaved.pos.y)?ifSaved.pos:null,min:ifSaved.min===true||!/\/crm_kanban360\/kanban/.test(location.pathname),
- tab:'hoje',p:'',q:'',f:{dono:ME_ID,tag:'',etapa:'',comp:'',tempo:null},cad:'hoje',per:'mes',sheet:null,limit:IF_LIST,msg:'',until:0,done:0,auto:false,round:null,undo:null,listen:0,sig:''};
+ tab:'hoje',p:'',q:'',f:{dono:ME_ID,tag:'',etapa:'',comp:'',tempo:null},cad:'hoje',per:'mes',sheet:null,limit:IF_LIST,msg:'',until:0,auto:false,round:null,undo:null,listen:0,sig:''};
 let ifUI=null,ifTimer=0,ifDrag=null;
 const ifOwnMarks=new Set(); // marcas do funil que não está no Kanban da tela
 const ifOn=()=>ifV.mode==='nova';
@@ -63,17 +63,19 @@ function ifSay(t,ms=5000){ifV.msg=t;ifV.until=Date.now()+ms;ifFoot();}
 let ifSeen='';
 function ifFoot(){
  const u=ifUI;if(!u||!ifOn())return;
+ const q=jnQueue(),err=q.filter(j=>j.st==='erro').length,n=q.length-err,late=q.filter(j=>j.later).length,cur=q.find(j=>j.jid===jnRun.job);
  if(jnView.msg!==ifSeen){
   ifSeen=jnView.msg;
-  // Vários cards gravando: um aviso no fim, não um por card.
-  if(/gravado e conferido no CRM\.$/.test(ifSeen)){ifV.done++;if(!jnQueue().some(j=>j.st!=='erro')){ifV.msg=ifV.done===1?ifSeen:'Gravado no CRM: '+ifV.done+' clientes.';ifV.until=Date.now()+5000;ifV.done=0;}}
-  else{ifV.msg=ifSeen;ifV.until=Date.now()+(jnPending?JN_UNDO_MS:5000);}
+  if(!/gravado e conferido no CRM\.$/.test(ifSeen)){ifV.msg=ifSeen;ifV.until=Date.now()+(jnPending?JN_UNDO_MS:5000);}
  }
- const q=jnQueue(),err=q.filter(j=>j.st==='erro').length,n=q.length-err,cur=q.find(j=>j.jid===jnRun.job),toast=Date.now()<ifV.until||!!jnPending;
+ // Vários cards gravando: um aviso no fim, não um por card.
+ if(jnView.saved&&!n){ifV.msg=jnView.saved===1?jnView.last:'Gravado no CRM: '+jnView.saved+' clientes.';ifV.until=Date.now()+5000;jnView.saved=0;}
+ const toast=Date.now()<ifV.until||!!jnPending;
  u.toast.hidden=!toast;ifText(u.toastText,ifV.msg);u.undo.hidden=!jnPending;
  let t='',go='',fn=null;
  if(jnRun.pause&&n){t=jnRun.pause+' Nada se perdeu: '+ifS(n,'gravação espera.','gravações esperam.');go=jnRun.reload?'Recarregar e continuar':'Continuar';fn=()=>{if(jnRun.reload){jnRun.leaving=true;location.reload();}else jnWork();};}
- else if(cur)t='Gravando '+jnName(cur.id)+(n>1?', faltam '+(n-1):'')+'…';
+ else if(cur)t='Gravando '+jnName(cur.id)+(n-late>1?', faltam '+(n-late-1):'')+'…';
+ else if(n&&n===late)t='Conferindo '+ifS(n,'gravação','gravações')+' no CRM…';
  else if(n)t=ifS(n,'gravação','gravações')+' na fila'+(jnRun.step?', '+jnRun.step:'')+'…';
  if(!fn&&err){t+=(t?' ':'')+ifS(err,'gravação precisa','gravações precisam')+' de conferência.';go='Ver';fn=()=>ifOpen({k:'conferir'});}
  u.strip.hidden=!t;ifText(u.stripText,t);u.stripGo.hidden=!go;ifText(u.stripGo,go);u.stripFn=fn;

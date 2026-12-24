@@ -71,7 +71,8 @@ async function contexto(browser,s,{w=1366,h=860}={}){
   const q=r.request(),u=new URL(q.url());if(u.pathname==='/jq.js')return r.fulfill({contentType:'text/javascript',body:jq});
   const rota=u.pathname.match(/\/opportunity_center\/(\w+)\/\d+$/)?.[1]||u.pathname.match(/\/kanban\/([\w-]+)$/)?.[1]||u.pathname.match(/\/task_alerts\/(\w+)$/)?.[1]||(u.pathname.endsWith('/kanban')?'pagina':u.pathname),reg={m:q.method(),rota,id:u.pathname.match(/\/(\d+)$/)?.[1]||'',url:u.pathname+u.search,auto:u.searchParams.has('auto'),t0:Date.now(),...deOnde(q)};s.log.push(reg);
   let solta=()=>{};if(s.tempo){const antes=vez;vez=new Promise(z=>solta=z);await antes;reg.t1=Date.now();const t=TEMPO[rota];await new Promise(z=>setTimeout(z,typeof t==='function'?t(new URLSearchParams(q.postData()||'').getAll('opportunity_ids[]').length):t||0));}
-  // s.le(rota,card) → código de erro para uma leitura.
+  // s.le(rota,card) → código de erro para uma leitura. s.espera(rota,card) → promessa que segura a resposta. s.bloco(card) → como a leitura em bloco mostra o card.
+  await s.espera?.(rota,reg.id);
   const erro=q.method()==='GET'&&!s.fora&&s.le?.(rota,reg.id);
   try{if(erro)await r.fulfill({status:erro,json:{success:false}}).catch(()=>{});else await responder(s,r,q,u);}finally{reg.t2=Date.now();solta();}
  });
@@ -90,7 +91,7 @@ async function responder(s,r,q,u){
    if(u.pathname.endsWith('data'))return r.fulfill({json:{data:{board:{pipeline:{id:g('pipeline_id')},stages:st},filters:{applied:{owner_id:g('owner_id'),no_interaction_days:quiet,created_days_ago:old}}}}});
    const from=+g('offset'),x=l.filter(c=>String(c.stage)===g('stage_id'));return r.fulfill({json:{data:{stage_id:g('stage_id'),cards:x.slice(from,from+100).map(J),has_more:x.length>from+100,next_offset:from+100}}});
   }
-  if(u.pathname.endsWith('/kanban/cards-status')){const ids=new URLSearchParams(q.postData()).getAll('opportunity_ids[]');return r.fulfill({json:{data:{changed:ids.map(k=>s.cards.get(k)).filter(c=>c?.owner===(s.eu||137)).map(c=>({id:c.id,card:inteiro(c,s)}))}}});}
+  if(u.pathname.endsWith('/kanban/cards-status')){const ids=new URLSearchParams(q.postData()).getAll('opportunity_ids[]');return r.fulfill({json:{data:{changed:ids.map(k=>s.cards.get(k)).filter(c=>c?.owner===(s.eu||137)).map(c=>({id:c.id,card:s.bloco?s.bloco(inteiro(c,s)):inteiro(c,s)}))}}});}
   const m=u.pathname.match(/\/opportunity_center\/(\w+)\/(\d+)$/);if(!m||!s.cards.has(m[2]))return r.abort().catch(()=>{});
   const c=s.cards.get(m[2]),f=campos(q),ok=j=>r.fulfill({json:j}).catch(()=>{});
   if(m[1]==='bootstrap'){s.leves=(s.leves||0)+1;return ok({success:true,data:{bootstrap:boot(c,s)}});}
@@ -100,6 +101,7 @@ async function responder(s,r,q,u){
   s.posts.push({r:m[1],id:m[2],tags:f.getAll('tag_ids[]'),...Object.fromEntries(f)});const act=s.on?.(m[1],m[2],s.posts.length);
   if(typeof act==='number')return r.fulfill({status:act,json:{success:false,...(act===422?{message:'Campo inválido'}:{})}}).catch(()=>{});
   if(act==='sumiu')return r.abort().catch(()=>{}); // não chegou: o CRM não gravou
+  if(act==='fingiu')return ok({success:true,card:{id:c.id}}); // respondeu que salvou e não salvou
   if(m[1]==='save_interaction'){const i=++seq;c.inter.push({kind:'interaction',id:i,activity_id:0,opportunity_id:c.id,created_at:now(),body:f.get('body')});if(f.get('schedule_enabled')==='1'&&act!=='sem_data')c.acts.push({kind:'activity',activity_id:++seq,interaction_id:i,opportunity_id:c.id,owner_id:s.eu||137,status:'pending',completed_at:null,due_at:f.get('next_date')+' '+f.get('next_time')+':00',created_at:now()});}
   if(m[1]==='complete_activity')Object.assign(c.acts.find(a=>String(a.activity_id)===f.get('activity_id')),{status:'completed',completed_at:now()});
   if(m[1]==='postpone_activity')c.acts.find(a=>String(a.activity_id)===f.get('activity_id')).due_at=f.get('next_date')+' '+f.get('next_time')+':00';

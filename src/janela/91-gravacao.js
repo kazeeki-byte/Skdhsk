@@ -5,7 +5,8 @@
 // Cada pedido tem o próprio registro no navegador: na lista única, duas abas gravando ao mesmo tempo podiam apagar o pedido uma da outra (medido: 10 de 200).
 const JN_QUEUE_KEY='sphubs-janela-fila-v1',JN_JOB_KEY='sphubs-janela-pedido-',JN_DIRECT_KEY='sphubs-janela-direta-v1';
 const JN_WAITS=[2000,5000,10000,20000,40000]; // repetições depois de queda de rede ou CRM fora do ar, sempre conferindo antes
-const JN_PRE_MIN=6,JN_PRE_MS=120000; // lote: a partir de quantos pedidos vale a leitura em bloco, e por quanto tempo ela serve
+const JN_PRE_MIN=6,JN_PRE_MS=60000; // lote: a partir de quantos pedidos vale a leitura em bloco, e por quanto tempo ela serve
+const JN_LOT=4,JN_PROOF=25; // conferência em bloco: a partir de quantos no lote, e a cada quantos gravados
 const jnRun={running:false,mine:false,job:'',pause:'',step:'',leaving:false};
 const jnJobOk=j=>!!j&&typeof j.jid==='string'&&!!id(j.id)&&!!DEFAULTS[j.p]&&['registrar','adiar','perder','dados'].includes(j.how)&&['fila','gravando','erro'].includes(j.st)&&typeof j.note==='string'&&(!j.date||validDay(j.date)&&/^\d{2}:\d{2}$/.test(j.time));
 const jnOldQueue=()=>{const v=localStorage.getItem(JN_QUEUE_KEY)===null?{}:read(localStorage,JN_QUEUE_KEY);return Array.isArray(v.jobs)?v.jobs.filter(jnJobOk):[];};
@@ -17,7 +18,7 @@ function jnQueue(){
  return out.sort((a,b)=>at(a)-at(b)||(a.n||0)-(b.n||0));
 }
 const jnJobPut=job=>persistChecked(localStorage,JN_JOB_KEY+job.jid,job);
-function jnQueueAdd(jobs){const at=Date.now();jobs.forEach((j,n)=>jnJobPut(Object.assign(j,{at,n})));}
+function jnQueueAdd(jobs){const at=Date.now(),lote=jobs.length>1?jobs.length:0;jobs.forEach((j,n)=>jnJobPut(Object.assign(j,{at,n,lote})));}
 function jnJobSet(job,patch){
  if(localStorage.getItem(JN_JOB_KEY+job.jid)===null&&!jnOldQueue().some(x=>x.jid===job.jid))throw Error('Pedido saiu da fila em outra aba.');
  Object.assign(job,patch);jnJobPut(job);jnDraw();
@@ -41,28 +42,62 @@ async function jnSnap(job){
  return jnFromBoot(job.id,b)||jnTimeline(job.id,'proof');
 }
 // Lote: uma leitura em bloco diz de uma vez quais cards continuam como a janela mostra. Esses não são relidos um a um antes de gravar.
-const jnPre=new Map(); // card → {c,at}
-async function jnPreload(){
- const jobs=jnQueue().filter(j=>j.st==='fila'&&!j.sent&&(j.how==='registrar'||j.how==='adiar'||j.how==='perder'&&j.owner===ME_ID)),now=Date.now();
- if(jobs.length<JN_PRE_MIN||now-(jnPre.get(jobs[0].id)?.at||0)<JN_PRE_MS)return;
- jnRun.step='conferindo o lote';jnDrawFoot();jnPre.clear();const ids=jobs.slice(0,BLOCK_MAX).map(j=>j.id);
- let got=new Map();try{got=await crmBlock('1',ids,'proof');}catch(e){if(traffic.snapshot().reload)throw e;fault('janela','gravar','bloco','operacional',e,{recoverable:true});}
- for(const k of ids)jnPre.set(k,{c:got.get(k)||null,at:Date.now()});
+const jnPre=new Map(); // pedido → {c,at}
+const jnQueued=()=>jnQueue().filter(j=>j.st==='fila');
+async function jnPreload(list=jnQueued()){
+ const jobs=list.filter(j=>!j.sent&&(j.how==='registrar'||j.how==='adiar'||j.how==='perder'&&j.owner===ME_ID||j.how==='dados'&&!j.opt.owner&&j.owner===ME_ID)),now=Date.now();
+ if(jobs.length<JN_PRE_MIN||now-(jnPre.get(jobs[0].jid)?.at||0)<JN_PRE_MS)return;
+ jnRun.step='conferindo o lote';jnDrawFoot();const some=jobs.slice(0,BLOCK_MAX);
+ for(const [k,x] of jnPre)if(now-x.at>JN_PRE_MS)jnPre.delete(k);
+ let got=new Map();try{got=await crmBlock('1',some.map(j=>j.id),'proof');}catch(e){if(traffic.snapshot().reload)throw e;fault('janela','gravar','bloco','operacional',e,{recoverable:true});}
+ for(const j of some)jnPre.set(j.jid,{c:got.get(j.id)||null,at:Date.now()});
 }
-function jnPreCard(job){
- const x=jnPre.get(job.id);if(!x)return null;
- // Serve uma vez só. O registro fica, vazio, para o bloco não ser repetido por causa dele.
- jnPre.set(job.id,{c:null,at:x.at});const c=x.c;
+// keep = só olhar. Senão, serve uma vez só: o registro fica, vazio, para o bloco não ser repetido por causa dele.
+function jnPreCard(job,keep=false){
+ const x=jnPre.get(job.jid),c=x?.c;if(!x)return null;
+ if(!keep)jnPre.set(job.jid,{c:null,at:x.at});
  return !job.sent&&c&&Date.now()-x.at<JN_PRE_MS&&String(c.id)===job.id&&String(c.pipeline_id)===job.p&&String(c.owner_id)===ME_ID&&c.status==='open'&&!c.won_at&&!c.lost_at?c:null;
 }
-function jnBefore(job){
- const c=jnPreCard(job),old=c&&jnCards()[job.id];
- return old&&!old.lite&&old.sig&&old.sig===blockSign(c)?{...old,inter:[]}:jnSnap(job);
+function jnSame(job,c){const old=c&&jnCards()[job.id];return old&&!old.lite&&old.sig&&old.sig===blockSign(c)?{...old,inter:[]}:null;}
+// Os segundos do Desfazer adiantam a leitura dos cards do lote que a janela ainda não conhece por dentro. Só leitura; desfeito, ela para.
+const jnWarmed=new Map(); // pedido → {snap,at}
+async function jnWarm(w){
+ const on=()=>jnPending===w;jnWarmed.clear();
+ try{
+  await wait(300);if(!on())return;
+  const jobs=w.items.map(x=>x.job).filter(Boolean);await jnPreload(jobs);
+  for(const j of jobs)if(['adiar','registrar'].includes(j.how)&&!jnSame(j,jnPreCard(j,true))){
+   if(!on())return;
+   const snap=await traffic.first(()=>jnSnap(j));jnWarmed.set(j.jid,{snap,at:Date.now()});
+  }
+ }catch{} // sem efeito nenhum: a fila lê de novo e diz o que houve
+ finally{if(!jnRun.job){jnRun.step='';jnDrawFoot();}}
 }
-async function jnSettle(job,want){
- jnPre.clear(); // resposta perdida: os próximos do lote também conferem o CRM antes de enviar
+function jnBefore(job){
+ const w=jnWarmed.get(job.jid);jnWarmed.delete(job.jid);
+ return jnSame(job,jnPreCard(job))||(w&&!job.sent&&Date.now()-w.at<JN_PRE_MS?w.snap:jnSnap(job));
+}
+async function jnSettle(job,want,lost=true){
+ if(lost)jnPre.clear(); // resposta perdida: os próximos do lote também conferem o CRM antes de enviar
  let snap;for(const ms of [0,700,1500,2000,3000,4000]){if(ms)await wait(ms);snap=await jnSnap(job);if(want.includes(jnJobState(job,snap)))return snap;}
  throw jnStop('A gravação foi enviada, mas o CRM ainda não a mostra.',{lost:true});
+}
+// Lote, e o CRM respondeu "salvo" sem mostrar o card como ficou: em vez de reler um por um, o pedido espera no fim da fila e uma leitura em bloco confere
+// todos juntos. proof(card) devolve o que a gravação daria, ou null se o card não mostra o que foi pedido. Vive só na memória desta aba: se ela for fechada
+// ou a prova não vier, o card é relido sozinho, como sempre.
+const jnProofs=new Map(); // pedido → proof
+function jnDefer(job,proof){if(!(job.lote>=JN_LOT)||job.alone)return;jnProofs.set(job.jid,proof);throw jnStop('',{later:true});}
+async function jnProve(list){
+ jnRun.step='conferindo o lote';jnDrawFoot();let got=new Map();
+ for(const ms of [0,3000]){
+  if(ms)await wait(ms);
+  try{got=await traffic.first(()=>crmBlock('1',list.map(j=>j.id),'proof'));break;}catch(e){fault('janela','gravar','bloco_final','operacional',e,{recoverable:true});if(!e.transient)break;}
+ }
+ for(const job of list){
+  let out=null;try{const c=got.get(job.id),proof=jnProofs.get(job.jid);out=c&&proof?proof(c):null;}catch(e){fault('janela','gravar','prova','operacional',e,{recoverable:true});}
+  jnProofs.delete(job.jid);
+  if(out)jnDone(job,out);else jnJobSet(job,{later:0,alone:1});
+ }
 }
 // Enviado e ainda sem aparecer no CRM. Até 90 s depois do envio, volta para a fila e os outros passam na frente. Passado isso, o pedido não chegou: vai mais uma
 // vez, com a mesma chave. Se acontecer de novo, espera a pessoa.
@@ -112,7 +147,7 @@ async function jnRegister(job,snap,step){
  rbBoardCard(job.id,res.json);
  if(out.verdict==='confirmed')return jnNext(job,snap,{inter:replyId(res.json.interaction_id),newKey:out.key,card:jnCardOf(res.json)});
  // Resposta que chegou é o fim da gravação: se o próximo contato não entrou, não adianta esperar por ele.
- step('conferindo');return jnSettle(job,res.json?.success===true?['concluir','feito','semdata']:['concluir','feito']);
+ step('conferindo');const ok=res.json?.success===true;return jnSettle(job,ok?['concluir','feito','semdata']:['concluir','feito'],!ok);
 }
 async function jnComplete(job,snap,step){
  step('concluindo o anterior');
@@ -124,18 +159,17 @@ async function jnComplete(job,snap,step){
  if(out.verdict==='refused')throw jnStop('O atendimento entrou, mas o CRM não aceitou concluir o compromisso anterior'+jnWhy(res.json)+'.');
  rbBoardCard(job.id,res.json);
  if(out.verdict==='confirmed')return jnNext(job,snap,{oldKey:job.key,card:jnCardOf(res.json)});
- step('conferindo');return jnSettle(job,['feito']);
+ step('conferindo');return jnSettle(job,['feito'],res.json?.success!==true);
 }
 // Adiar usa o mesmo envio direto do lote. O pedido é marcado como enviado antes de sair.
 async function jnPostpone(job,snap,step){
  step('gravando');const res=await rbPost(job.id,{key:job.key,date:job.date,time:job.time,note:job.note},null,()=>jnJobSet(job,{sent:Date.now()}));
  if(res.reply==='reload'||res.status===429)jnRefused(job,res.status);
  if(res.reply==='refused'){jnJobSet(job,{sent:0});throw jnStop('O CRM não aceitou a nova data'+jnWhy(res.json)+'.');}
- if(res.reply==='ok'){
-  const card=jnCardOf(res.json);rbBoardCard(job.id,res.json);
-  if(blockSaved(card,{opp:job.id,key:job.key,desired:jnDue(job),me:ME_ID}))return jnNext(job,snap,{oldKey:job.key,newKey:job.key,card});
- }
- step('conferindo');return jnSettle(job,['feito']);
+ const ok=res.reply==='ok',proof=card=>{if(!blockSaved(card,{opp:job.id,key:job.key,desired:jnDue(job),me:ME_ID}))return null;rbBoardCard(job.id,{card});return jnNext(job,snap,{oldKey:job.key,newKey:job.key,card});};
+ const done=ok&&proof(jnCardOf(res.json));if(done)return done;
+ if(ok){jnDefer(job,proof);rbBoardCard(job.id,res.json);}
+ step('conferindo');return jnSettle(job,['feito'],!ok);
 }
 // ---------- Reserva: o formulário do próprio CRM, num quadro escondido ----------
 // 0.11.1.0: no quadro escondido só interessa o card. Os outros pedidos da página (quadro, avisos, textos rápidos, WhatsApp) ficavam na frente
@@ -248,9 +282,10 @@ function jnFinish(job,snap){
  jnTell('card',{k:job.id,card:snap.card||null});
 }
 // O próximo que pode ir agora. Quem espera uma nova tentativa não segura os outros. Devolve também quanto falta para o primeiro da espera.
+// Um cliente só passa na frente do lote: é o que a pessoa está olhando. later = gravados que esperam a conferência em bloco.
 function jnNextJob(){
- const list=jnQueue().filter(j=>j.st!=='erro'),now=Date.now(),job=list.find(j=>!(j.after>now));
- return {job,left:job||!list.length?0:Math.min(...list.map(j=>j.after))-now};
+ const all=jnQueue().filter(j=>j.st!=='erro'),later=all.filter(j=>j.later),list=all.filter(j=>!j.later),now=Date.now(),ready=list.filter(j=>!(j.after>now)),job=ready.find(j=>!j.lote)||ready[0];
+ return {job,later,left:job||!list.length?0:Math.min(...list.map(j=>j.after))-now};
 }
 // Espera que termina antes se a internet voltar. Só a aba que está gravando mexe nos pedidos.
 let jnWake=()=>{};
@@ -263,6 +298,7 @@ async function jnRunOne(job){
  }catch(e){
   if(!began){jnRun.step='esperando outra operação terminar';jnDrawFoot();await wait(2000);return;}
   if(!got){
+   if(e.later){jnJobSet(job,{st:'fila',later:1});return;}
    fault('janela','gravar',job.how,'operacional',e,{recoverable:true});const tries=job.tries||0;
    if(!jnQueue().some(x=>x.jid===job.jid))return;
    if(e.pause||traffic.snapshot().reload){jnJobSet(job,{st:'fila'});jnRun.pause=e.message;jnRun.reload=!!e.reload||!!traffic.snapshot().reload;}
@@ -275,9 +311,12 @@ async function jnRunOne(job){
    return;
   }
  }finally{jnRun.job='';jnRun.step='';}
- // Daqui em diante o CRM já confirmou. Um problema neste navegador não pode aparecer como "não gravou".
+ jnDone(job,got.snap);
+}
+// Daqui em diante o CRM já confirmou. Um problema neste navegador não pode aparecer como "não gravou".
+function jnDone(job,snap){
  const nome=jnName(job.id);
- try{jnFinish(job,got.snap);jnSay(nome+': gravado e conferido no CRM.');}
+ try{jnFinish(job,snap);if(ifOn())jnView.saved=(jnView.saved||0)+1;jnView.last=nome+': gravado e conferido no CRM.';jnSay(jnView.last);}
  catch(e){fault('janela','gravar','guardar','critica',e,{recoverable:true});jnJobDrop(job.jid);jnSay(nome+': gravado no CRM, mas não consegui guardar neste navegador. '+e.message);}
 }
 async function jnWork(){
@@ -289,10 +328,11 @@ async function jnWork(){
  try{await navigator.locks.request('sphubs-janela-fila',async()=>{
   jnRun.mine=true;jnRun.step='';jnQueueMove();
   while(!jnRun.pause){
-   const {job,left}=jnNextJob();if(!job&&!left)break;
+   const {job,left,later}=jnNextJob();if(!job&&!left&&!later.length)break;
    if(traffic.snapshot().reload){jnRun.pause='A sessão do CRM expirou.';jnRun.reload=true;break;}
    const off=navigator.onLine===false;
-   if(off||!job||traffic.paused('proof')){jnRun.step=off?'sem internet, esperando voltar':job?'esperando o CRM voltar':'esperando para tentar de novo';jnDrawFoot();await jnRest(off?5000:job?2000:Math.min(left,5000));continue;}
+   if(!off&&!traffic.paused('proof')&&later.length&&(!job||later.length>=JN_PROOF)){await jnProve(later);jnRun.step='';jnDraw();continue;}
+   if(off||!job||traffic.paused('proof')){jnRun.step=off?'sem internet, esperando voltar':job?'esperando o CRM voltar':'esperando para tentar de novo';jnDrawFoot();await jnRest(off?5000:job||!left?2000:Math.min(left,5000));continue;}
    await jnPreload();await jnRunOne(job);jnDraw();
   }
  });}catch(e){jnRun.pause=e.message;fault('janela','fila','rodar','critica',e,{recoverable:true});}
