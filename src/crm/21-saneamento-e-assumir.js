@@ -539,7 +539,13 @@ for(const type of ['beforeinput','input','change','paste','drop'])document.addEv
 function quickContext(){
  const p=activePipeline(),d=drawer();if(!d||!DEFAULTS[p])return null;
  const ids=drawerIdentity(d);if(ids.length!==1)return null;
- const r={id:ids[0]};const a=liveCard(r);if(!a)return null;
+ const r={id:ids[0]};const a=liveCard(r);
+ if(!a){
+  // 0.11.0.2: card aberto pelo link, que o Kanban desta aba não carregou. Na interface nova, vale a identidade informada pelo próprio card.
+  const s=window.crm360CenterState,o=s?.bootstrap?.opportunity;
+  if(!document.documentElement.classList.contains('sphubs-nova')||String(s?.oppId)!==r.id||id(o?.id??o?.opportunity_id)!==r.id||id(o.pipeline_id)!==p)return null;
+  r.name=norm(o.title)||'#'+r.id;return {p,d,r};
+ }
  r.name=norm(a.textContent)||'#'+r.id;return {p,d,r};
 }
 function quickMessage(r,p,text,kind=''){quickFeedback={id:r.id,p,text,kind};quickSync();say(text);}

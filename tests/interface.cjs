@@ -154,6 +154,11 @@ const dentro=async p=>{const a=await p.j.locator('.tool').boundingBox(),v=p.view
   await p.b('Marcar Hotel Beira Rio').click();await p.b(/^Perdido/).click();await p.ficha.getByRole('button',{name:'Preço'}).click();await p.ficha.getByRole('button',{name:/^Marcar 1/}).click();await p.gravou(7);assert.equal(s.cards.get('204').status,'lost');
   for(const n of ['Padaria Dois Irmãos','Escola Pingo'])await p.b('Marcar '+n).click();const [n]=await Promise.all([p.context().waitForEvent('page'),p.b(/^Atender um por um/).click()]);assert.match(n.url(),/opportunity_id=20[27]/);
  });
+ await test('Card aberto pelo link, fora do Kanban da aba: botões, venda, assumir e cadência',{s:crm([card(205,'Mercado Boa Praça','1',0,'',{owner:24,tags:[4]})])},async(p,s)=>{
+  await p.locator('a[data-crm360-open-opportunity="205"]').click();await p.evaluate(()=>{const c=document.querySelector('.crm360-card');c.style.display='none';});await p.waitForTimeout(1200);const k=p.locator('[data-sphubs-card]');
+  await k.getByRole('button',{name:'Preparar venda'}).click();await p.locator('dialog.sphubs-sale').waitFor();await p.keyboard.press('Escape');await k.getByRole('button',{name:'Conferir ganho'}).click();await p.ficha.getByText('Conferir ganho').first().waitFor();await p.ficha.getByRole('button',{name:'Voltar'}).first().click();
+  await k.getByRole('button',{name:'Assumir'}).click();await p.gravou(2);assert.equal(s.cards.get('205').owner,137);await k.getByRole('button',{name:'Pôr na cadência'}).click();await p.ficha.getByText('Nenhum contato no histórico').waitFor();await p.ficha.getByRole('button',{name:'Pôr 1 cliente na cadência'}).click();await p.gravou(3);assert.match((await cad(p,'205')).c,/novo|proposta/);await k.locator('.dots').waitFor();await print(p,'12-card-pelo-link');
+ });
  await test('Atender um por um passa pelos marcados',{},async(p,s)=>{
   for(const k of ['201','203'])await p.getByLabel('Marcar oportunidade '+k+' no SPHubs').check();await p.b(/^Atender um por um/).click();await p.t('Atendendo 1 de 2: Clínica Vale Verde');await p.locator('[data-sphubs-card="201"]').waitFor();await p.b('Próximo card').click();await p.locator('[data-sphubs-card="203"]').waitFor();await p.t('Atendendo 2 de 2');await p.b('Terminar').click();await p.t('Você passou por todos');
  });
