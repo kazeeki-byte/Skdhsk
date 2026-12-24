@@ -93,6 +93,26 @@ async function ifEnsure(k,p){
  if(!jnInfo.has(k))jnInfo.set(k,{...ifCardInfo(k,p,b),owner:ME_NAME});
  jnStore(p,k,t);jnSaveCards();ifDraw();
 }
+// O card como o CRM acabou de mostrar, aberto na tela ou relido: acerta a janela e as outras abas. O que já foi mudado depois dessa leitura não volta atrás.
+let ifTakeBoot=null;const ifTakeAt=new Map(),ifSoon=new Map();
+async function ifTake(b,at){
+ const o=b?.opportunity,k=id(o?.id??o?.opportunity_id),p=id(o?.pipeline_id);
+ if(!k||!DEFAULTS[p]||id(b.current_staff_id)!==ME_ID||jnBusyCard(k)||jnNewer(k,at))return;
+ ifTakeAt.set(k,at);const was=jnInfo.get(k)||ifBoards[p]?.cards.get(k)||null;
+ if(o.won_at||o.lost_at||!['open','aberto'].includes(fold(o.status))){if(was){ifGone(k);jnTell('card',{k,lost:true});ifDraw();}return;}
+ const x=ifCardInfo(k,p,b),now={ownerId:x.ownerId,tags:x.tags,stage:x.stage,stageId:x.stageId},sign=c=>JSON.stringify([c.ownerId,c.tags,c.stageId]);
+ if(was&&sign(was)!==sign(now)){ifMoved(k,was,now);jnTell('card',{k,was,now});ifDraw();}
+ if(x.ownerId!==ME_ID||!jnInfo.has(k))return;
+ const c=plFromLoad(b),had=jnCards()[k],sig=blockSign(c);if(had?.sig&&had.sig===sig)return;
+ const t=jnFromBoot(k,b)||await jnTimeline(k,'due');if(jnBusyCard(k)||jnNewer(k,at)||had?.sig&&had.sig===jnSignOf(t))return;
+ jnStore(p,k,t,{sig,u:jnListSign(c)});jnSaveCards();ifDraw();
+}
+// Relê só este card. Depois de um botão do CRM, dá tempo de a própria tela do CRM se atualizar: se ela trouxe o card de novo, não há o que pedir.
+async function ifRefresh(k){const at=performance.now();await ifTake(await crmCard(k,'','due'),at);}
+function ifTakeSoon(k){
+ clearTimeout(ifSoon.get(k));
+ ifSoon.set(k,setTimeout(()=>{ifSoon.delete(k);if(!(ifTakeAt.get(k)>=jnChanged.get(k)?.from))ifRefresh(k).catch(e=>fault('interface','card','reler','operacional',e,{recoverable:true}));},2500));
+}
 // O card aberto na tela mostra o que o CRM tinha antes: relê a Central depois de uma gravação por trás, se não houver nada digitado.
 function ifCardStale(k){
  setTimeout(()=>{try{
@@ -160,7 +180,7 @@ async function ifLose(job,step){
  if(got.state==='lost')return {card:got.card,json:res.json,before};
  if(got.state==='reason')throw jnStop('O CRM marcou como perdido com outro motivo. Confira o card.');
  if(refused&&got.state==='open'){jnJobSet(job,{sent:0});throw jnStop('O CRM não aceitou'+(ifWhy(res.json)||(res.status===409?': o card mudou':''))+'. O card continua aberto.');}
- jnPre.clear();throw jnStop('O CRM ainda não mostra a perda.',{lost:true});
+ jnAllForget();throw jnStop('O CRM ainda não mostra a perda.',{lost:true});
 }
 // Lote de etapa ou tag: a leitura em bloco diz como cada card está agora, e as listas de etapas e tags do CRM, conferidas no primeiro card do funil, servem
 // para os outros. Trocar de responsável precisa do formulário inteiro do card, então lê um por um.

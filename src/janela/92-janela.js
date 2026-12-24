@@ -7,6 +7,11 @@ const jnName=k=>jnInfo.get(k)?.nome||ifNames.get(k)||'Card #'+k;
 const jnUtil=day=>{while(rbOff(day))day=rbAddDays(day,1);return day;};
 const jnDays=(c,i)=>{const P=cadCfg()[c];return i<P.passos.length?P.passos[i][0]:P.perdido;};
 function jnSay(t){jnView.msg=t;jnDrawFoot();}
+// 0.12.0.0: ao gravar, o cliente seguinte aparece no mesmo lugar, com o mesmo botão. O segundo clique de um clique duplo, ou a tecla Enter segurada, caía
+// nele e gravava um atendimento que não houve. uiTwice só vale durante o próprio clique; as ações que gravam olham antes de começar.
+let uiRepeat=false,uiTwice=false;
+window.addEventListener('keydown',e=>{uiRepeat=e.repeat;},true);window.addEventListener('keyup',()=>{uiRepeat=false;},true);
+window.addEventListener('click',e=>{uiTwice=e.detail>1||uiRepeat;if(uiTwice)setTimeout(()=>{uiTwice=false;},0);},true);
 // Situação de um card na tela: o que está na espera do desfazer ou na fila vale mais que o gravado.
 // queue e held: pedidos da fila e do Desfazer por número do card, montados uma vez por desenho.
 const jnJobs=()=>new Map(jnQueue().map(j=>[j.id,j])),jnHeld=()=>new Map((jnPending?.items||[]).map(x=>[x.id,x]));
@@ -46,7 +51,7 @@ function jnJob(r,o,used){
   for(let n=0;n<30&&!time;n++){time=jnFreeTime(date,used,how==='adiar'?old.due.slice(11):'');if(!time&&o.fixo)time=old?.due.slice(11)||'09:00';if(!time)date=jnUtil(rbAddDays(date,1));}
   if(!time)throw Error('Sem horário livre.');used.add(date+' '+time);
  }
- return {jid:Date.now().toString(36)+'-'+r.id+'-'+Math.random().toString(36).slice(2,7),p:r.p,id:r.id,how,ch,note:o.note,date,time,key:old?.key||'',...(r.c.lite?{lite:true,due:old?.due||''}:{}),outcome:o.outcome||'',st:'fila',base:null,sent:0};
+ return {jid:Date.now().toString(36)+'-'+r.id+'-'+Math.random().toString(36).slice(2,7),p:r.p,id:r.id,how,ch,note:o.note,date,time,key:old?.key||'',due:old?.due||'',...(r.c.lite?{lite:true}:{}),outcome:o.outcome||'',st:'fila',base:null,sent:0};
 }
 const jnGap=(s,from,to)=>jnUtil(rbAddDays(followDate(0),Math.max(1,jnDays(s.c,to)-jnDays(s.c,from))));
 const JN_ACTS={
@@ -102,6 +107,7 @@ function jnBlock(r){
 }
 // opts: ajustes de cada card ({número: {…}}), somados a opt.
 function jnAct(ids,name,opt={},opts={}){
+ if(uiTwice)return false;
  jnCommit();
  const rows=jnRows(),before=jnShown(rows),used=jnUsed(),items=[],bad=[];let what='';
  for(const k of ids){

@@ -208,7 +208,7 @@ function monRender(day=true){
    el('p','Pagou '+ago(g.day)+(g.late>0?', '+g.late+' dia'+s(g.late)+' após o vencimento':'')+(g.ids.length>1?' · '+g.ids.length+' pagamentos':''),c,g.late>0?'warn':'muted');
    el('p',v?v.text:'Card ainda não conferido',c,v?.kind==='warn'?'warn':v?.kind==='ok'?'good':'muted');
    const row=el('div',undefined,c,'row');if(v?.card)btn(row,'Abrir card #'+v.card.id,()=>monOpen(v.card));
-   btn(row,'Visto',()=>{monMark(g.ids);st.undo=g;monCompute();monRender();});
+   btn(row,'Visto',()=>{if(uiTwice)return;monMark(g.ids);st.undo=g;monCompute();monRender();});
   }
   const total=st.late.reduce((a,x)=>a+x.total,0);
   monUI.lateHead.textContent='Ainda não pagou ('+st.late.length+')'+(st.late.length?' · '+payMoney(total):'');

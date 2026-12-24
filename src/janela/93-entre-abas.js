@@ -25,9 +25,16 @@ if(jnBus)jnBus.onmessage=({data:m})=>{
    ifBoards[m.p]={at:m.at,stages:m.stages,cards:new Map(m.cards)};for(const [k,c] of m.cards)ifNames.set(k,c.nome);ifRetouch(m.at);jnDraw();
   }else if(m.t==='pagamentos')monHear(m);
   else if(m.t==='card'){
+   jnForget(m.k,m.touch==='fim');if(m.touch)return;
    if(m.lost)ifGone(m.k);else if(m.now)ifMoved(m.k,m.was,m.now);
    if(m.card)rbBoardCard(m.k,{card:m.card});ifCardStale(m.k);jnDraw();
   }
  }catch(e){fault('janela','abas',String(m.t),'operacional',e,{recoverable:true});}
 };
 window.addEventListener('storage',e=>{const k=storageKey(e);if((k===null||k===JN_CARDS_KEY)&&jnCache){jnMerge();jnDraw();}});
+// O que a pessoa faz pelos botões do próprio CRM. Antes só chegava à janela na leitura seguinte, até 15 min depois. Chamada quando o pedido sai (done nulo) e quando volta.
+const jnShownAt=new Map(); // card → começo do último pedido que trouxe o card para a tela
+function jnCrmDid(k,write,done){
+ if(!write){jnShownAt.set(k,performance.now());return;}
+ jnForget(k,done!==null);jnTell('card',{k,touch:done===null?'saiu':'fim'});if(done&&ifOn())ifTakeSoon(k);
+}

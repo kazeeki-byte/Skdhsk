@@ -1,6 +1,6 @@
 // node tests/interface.cjs · Interface nova de ponta a ponta contra um CRM fictício (servidor no Node). Sem acesso ao CRM; nomes inventados.
 // FILTRO=texto roda só os cenários com esse texto; PRINTS=pasta salva as telas; PARTE=1/3 roda um terço deles.
-const {chromium}=require('playwright'),assert=require('node:assert/strict'),{day,util,now,card,base,crm,pend,open,mais}=require('./crm-ficticio.cjs');
+const {chromium}=require('playwright'),assert=require('node:assert/strict'),{day,util,now,card,base,crm,pend,nativo,open,mais}=require('./crm-ficticio.cjs');
 const cad=(p,k,f='1')=>p.evaluate(([k,f])=>JSON.parse(localStorage.getItem('sphubs-cadencia-v085')||'{}')[f]?.[k],[k,f]);
 const dentro=async p=>{const a=await p.j.locator('.tool').boundingBox(),v=p.viewportSize();assert.ok(a.x>=0&&a.y>=0&&a.x+a.width<=v.width&&a.y+a.height<=v.height,'fora da tela: '+JSON.stringify(a));return a;};
 (async()=>{
@@ -18,6 +18,38 @@ const dentro=async p=>{const a=await p.j.locator('.tool').boundingBox(),v=p.view
  await test('Não respondeu em um cliente grava na hora, sem Desfazer',{},async(p,s)=>{
   const t0=Date.now();await p.b('Não respondeu').first().click();await p.waitForTimeout(150);assert.equal(await p.b('Desfazer').isVisible(),false);await p.gravou(1);assert.ok(Date.now()-t0<5500,'esperou '+(Date.now()-t0));await p.gravou(2);
   assert.deepEqual(s.posts.map(x=>[x.r,x.id]),[['save_interaction','201'],['complete_activity','201']]);assert.equal((await cad(p,'201')).n,2);await p.t('Padaria Dois Irmãos');
+ });
+ // Ao gravar, o cliente seguinte aparece no mesmo lugar com o mesmo botão: o segundo clique não pode cair nele.
+ const duplo=async(p,b,ms=110)=>{const {x,y,width:w,height:h}=await b.boundingBox();await p.mouse.move(x+w/2,y+h/2);await p.mouse.down();await p.waitForTimeout(50);await p.mouse.up();await p.waitForTimeout(ms);await p.mouse.down({clickCount:2});await p.waitForTimeout(50);await p.mouse.up({clickCount:2});};
+ const seis=()=>crm(Array.from({length:6},(_,i)=>card(300+i,'Empresa '+(300+i),'1',1,day(0))));
+ await test('Clique duplo grava só no cliente clicado: Hoje, Cadência e ficha',{s:seis()},async(p,s)=>{
+  const quem=()=>[...new Set(s.posts.map(x=>x.id))];
+  await duplo(p,p.b('Não respondeu').first());await p.gravou(2);await p.waitForTimeout(1500);assert.equal(quem().length,1,'Hoje: '+quem());
+  await p.aba('Cadência');await duplo(p,p.b('Não respondeu').first());await p.gravou(4);await p.waitForTimeout(1500);assert.equal(quem().length,2,'Cadência: '+quem());
+  await p.aba('Hoje');await p.b('Mais opções').first().click();await duplo(p,p.ficha.getByRole('button',{name:'Não respondeu',exact:true}));await p.gravou(6);await p.waitForTimeout(1500);assert.equal(quem().length,3,'ficha: '+quem());
+  await p.aba('Cadência');await p.j.locator('main .cad .nm').first().click();await duplo(p,p.ficha.getByRole('button',{name:'Respondeu',exact:true}));await p.waitForTimeout(1200);
+  assert.equal(await p.evaluate(()=>Object.values(JSON.parse(localStorage.getItem('sphubs-cadencia-v085'))['1']).filter(x=>x.st==='respondeu').length),1);assert.equal(s.posts.length,6);
+ });
+ await test('Enter segurado grava um cliente, não a fila inteira',{s:seis()},async(p,s)=>{
+  await p.b('Não respondeu').first().focus();await p.keyboard.down('Enter');for(let i=0;i<25;i++){await p.waitForTimeout(35);await p.keyboard.down('Enter');}await p.keyboard.up('Enter');
+  await p.gravou(2);await p.waitForTimeout(1500);assert.deepEqual([...new Set(s.posts.map(x=>x.id))].length,1);
+  // Um toque novo na tecla é uma decisão nova.
+  await p.b('Não respondeu').first().focus();await p.keyboard.press('Enter');await p.gravou(4);assert.equal(new Set(s.posts.map(x=>x.id)).size,2);
+ });
+ await test('Clique duplo em Visto tira só um pagamento',{},async(p,s)=>{
+  const br=d=>d.split('-').reverse().join('/'),N={1:'ALFA',2:'BETA',3:'GAMA'},link=c=>'<a href="https://teste.invalid/admin/clients/client/'+c+'">'+N[c]+'</a>',tab=rows=>({json:{recordsFiltered:rows.length,data:rows}});
+  await p.context().route(/\/admin\/(payments|invoices)\/table|\/crm_kanban360\/opportunities\?/,r=>{const u=r.request().url();if(/opportunities/.test(u))return r.fulfill({contentType:'text/html',body:'<table><tbody></tbody></table>'});return r.fulfill(/payments/.test(u)?tab([[90,1,900],[91,2,450],[92,3,300]].map(([k,c,v])=>['<a href="/admin/payments/payment/'+k+'">'+k+'</a>','<a href="/admin/invoices/list_invoices/'+(500+c)+'">F</a>','PIX','E',link(c),'R$'+v+',00',br(day(0))])):tab([1,2,3].map(c=>['x','<a href="/admin/invoices/list_invoices/'+(500+c)+'">F</a>','R$100,00','R$0,00','2026',br(day(-1)),link(c),'','',br(day(0)),'<span>Pago</span>'])));});
+  await p.aba('Resultados');await p.b('Conferir agora').click();await p.t(/ALFA/);const v=p.b('Visto',{exact:true});await v.nth(2).waitFor();await duplo(p,v.first());await p.waitForTimeout(700);assert.equal(await v.count(),2);
+ });
+ await test('O que é feito pelos botões do CRM aparece na janela na hora',{},async(p,s)=>{
+  const c=s.cards.get('201');await p.t('Clínica Vale Verde');const lidos=()=>s.log.filter(x=>x.id==='201'&&['bootstrap','timeline','load'].includes(x.rota)).length;
+  // Card aberto, atendido no próprio CRM: a tela do CRM relê o card, e a janela aproveita, sem pedido a mais.
+  await p.evaluate(()=>document.querySelector('a[data-crm360-open-opportunity="201"]').click());await p.waitForTimeout(900);const de=lidos();
+  await nativo(p,'201','save_interaction',{channel:'note',body:'Falei com a Ana, quer a proposta na semana que vem.',schedule_enabled:1,next_date:util(day(6)),next_time:'10:00'});await nativo(p,'201','complete_activity',{activity_id:pend(c)[0].activity_id});await p.waitForTimeout(3200);
+  assert.equal(lidos()-de,2,'só as leituras da tela do CRM');await p.evaluate(()=>document.querySelector('.crm360-occ-close').click());await p.waitForTimeout(700);
+  assert.equal(await p.j.getByText('Clínica Vale Verde').count(),0,'saiu de Hoje');await p.aba('Clientes');await p.linha('Clínica Vale Verde').getByText(new RegExp(util(day(6)).slice(8)+'/'+util(day(6)).slice(5,7))).first().waitFor();
+  // Ganho pela janela do CRM, que não relê o card: a janela relê só ele.
+  s.cards.get('202').status='won';await nativo(p,'202','mark_won',{},false);await p.waitForTimeout(3600);assert.equal(await p.j.getByText('Padaria Dois Irmãos').count(),0,'saiu da lista');
  });
  await test('Marcar no Kanban e na lista dá no mesmo; reagendar só os seus, com quem fica de fora',{},async(p,s)=>{
   await p.getByLabel('Marcar oportunidade 203 no SPHubs').check();await p.t('1 cliente marcado');await p.aba('Clientes');await p.b('Caio',{exact:true}).click();await p.ficha.getByRole('button',{name:/^Todos/}).click();await p.ficha.getByRole('button',{name:/^Ver/}).click();

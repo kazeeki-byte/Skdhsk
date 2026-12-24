@@ -89,6 +89,7 @@ function ifBuild(){
  // O CRM escuta teclas e foco na página inteira; o que acontece aqui não pode chegar nele.
  for(const t of ['keydown','keyup','keypress','focusin'])host.addEventListener(t,e=>{if(t==='keydown'&&e.key==='Escape'&&ifV.sheet)ifCloseSheet();e.stopPropagation();});
  const t=u.tool=el('section',undefined,sh,'tool');t.setAttribute('aria-label','Gerenciador');
+ t.addEventListener('pointerdown',()=>{ifV.press=true;});for(const n of ['pointerup','pointercancel','blur'])window.addEventListener(n,()=>{ifV.press=false;},true);
  const g=el('div',undefined,t,'grip');el('strong','Gerenciador',g);const mv=el('button',undefined,g,'mv');mv.type='button';el('span','Mover',mv);ifIcon(mv,'mover',18);mv.title='Clique para trocar de lado. Segure e arraste para pôr onde quiser.';ifMoveOn(mv);
  u.fold=ifB(g,'',ifFold,'');u.foldText=el('span','',u.fold);
  const h=el('header',undefined,t);u.title=el('h1','',h);u.funil=ifB(h,'',()=>ifFunil(ifV.p==='2'?'1':'2'),'chip');u.funil.title='Trocar entre Comercial e Renovações';const c=ifB(h,'',()=>ifTab('ajustes'),'cfg');ifIcon(c,'ajustes',24);c.setAttribute('aria-label','Ajustes');
@@ -136,8 +137,10 @@ function ifSwitch(mode){
 }
 let ifPipe='',ifDrawerOn=false;
 function ifTickNow(){
- if(!ifOn()||!ifUI||document.hidden)return;
- const p=activePipeline(),d=drawer();
+ if(!ifOn()||!ifUI||document.hidden||ifV.press)return;
+ const p=activePipeline(),d=drawer(),bt=window.crm360CenterState?.bootstrap;
+ // Todo card que a pessoa abre chega com os dados do momento: a janela aproveita.
+ if(bt&&bt!==ifTakeBoot){ifTakeBoot=bt;const k=id(bt.opportunity?.id??bt.opportunity?.opportunity_id);ifTake(bt,jnShownAt.get(k)||0).catch(e=>fault('interface','card','aberto','operacional',e,{recoverable:true}));}
  if(p!==ifPipe){ifPipe=p;if(DEFAULTS[p])ifFunil(p);}
  // Seleção no Kanban sempre ligada, sem botão de ativar.
  if(DEFAULTS[p]&&one('#crm360-kanban-board')&&(!boardMode||boardPid!==p)&&!scanning&&!busy){if(ifV.p===p)for(const k of ifOwnMarks)boardSelection.add(k);ifOwnMarks.clear();boardMode=true;boardPid=p;try{syncBoardMarks();}catch{}}

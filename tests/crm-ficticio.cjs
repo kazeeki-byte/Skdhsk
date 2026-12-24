@@ -31,7 +31,7 @@ const opp=c=>({id:c.id,title:c.nome,pipeline_id:+c.p,stage_id:c.stage,owner_id:c
 // Card como o CRM devolve na resposta de uma gravação e na leitura em bloco.
 const inteiro=(c,s)=>({...opp(c),stage_name:etapas(s,c.p)[c.stage],tags:c.tags.map(id=>({id,name:TAGS[id]}))});
 const linha=(c,ate)=>historico(c.id,[...c.inter,...c.acts].reverse().map(x=>x.status==='pending'&&x.due_at<now()?{...x,status:'overdue'}:x),ate,pend(c).length);
-const boot=(c,s)=>({current_staff_id:s.eu||137,staff:Object.entries(OWNERS).map(([id,name])=>({id,name})),permissions:{can_change_owner:true,can_move:true,mark_lost:s.perm},loss_reasons:Object.entries(REASONS).map(([id,name])=>({id,name})),timeline:linha(c,15),stages:Object.entries(etapas(s,c.p)).map(([id,name])=>({id:+id,name})),opportunity:opp(c),tags:c.tags.map(id=>({id,name:TAGS[id]})),next_activity:c.owner===(s.eu||137)&&pend(c)[0]?{id:pend(c)[0].activity_id,due_at:pend(c)[0].due_at,owner_id:c.owner}:null});
+const boot=(c,s)=>({current_staff_id:s.eu||137,staff:Object.entries(OWNERS).map(([id,name])=>({id,name})),permissions:{can_change_owner:true,can_move:!c.travado,mark_lost:s.perm},loss_reasons:Object.entries(REASONS).map(([id,name])=>({id,name})),timeline:linha(c,15),stages:Object.entries(etapas(s,c.p)).map(([id,name])=>({id:+id,name})),opportunity:opp(c),tags:c.tags.map(id=>({id,name:TAGS[id]})),next_activity:c.owner===(s.eu||137)&&pend(c)[0]?{id:pend(c)[0].activity_id,due_at:pend(c)[0].due_at,owner_id:c.owner}:null});
 // Card aberto no quadro escondido: mesmos botões do CRM.
 function quadro(){
  const $=jQuery,id=new URLSearchParams(location.search).get('opportunity_id'),B='/admin/crm_kanban360/opportunity_center/',st=window.crm360CenterState={oppId:Number(id),bootstrap:null};let eu='137';
@@ -69,7 +69,7 @@ async function contexto(browser,s,{w=1366,h=860}={}){
  const cx=await browser.newContext({timezoneId:'America/Sao_Paulo',viewport:{width:w,height:h},deviceScaleFactor:process.env.PRINTS?2:1});let vez=Promise.resolve();
  await cx.route('**/*',async r=>{
   const q=r.request(),u=new URL(q.url());if(u.pathname==='/jq.js')return r.fulfill({contentType:'text/javascript',body:jq});
-  const rota=u.pathname.match(/\/opportunity_center\/(\w+)\/\d+$/)?.[1]||u.pathname.match(/\/kanban\/([\w-]+)$/)?.[1]||u.pathname.match(/\/task_alerts\/(\w+)$/)?.[1]||(u.pathname.endsWith('/kanban')?'pagina':u.pathname),reg={m:q.method(),rota,id:u.pathname.match(/\/(\d+)$/)?.[1]||'',url:u.pathname+u.search,auto:u.searchParams.has('auto'),t0:Date.now(),...deOnde(q)};s.log.push(reg);
+  const rota=u.pathname.match(/\/opportunity_center\/(\w+)\/\d+$/)?.[1]||u.pathname.match(/\/kanban\/([\w-]+)$/)?.[1]||u.pathname.match(/\/task_alerts\/(\w+)$/)?.[1]||(u.pathname.endsWith('/kanban')?'pagina':u.pathname),reg={m:q.method(),rota,id:u.pathname.match(/\/(\d+)$/)?.[1]||'',url:u.pathname+u.search,auto:u.searchParams.has('auto'),t0:Date.now(),ids:rota==='cards-status'?new URLSearchParams(q.postData()||'').getAll('opportunity_ids[]'):null,...deOnde(q)};s.log.push(reg);
   let solta=()=>{};if(s.tempo){const antes=vez;vez=new Promise(z=>solta=z);await antes;reg.t1=Date.now();const t=TEMPO[rota];await new Promise(z=>setTimeout(z,typeof t==='function'?t(new URLSearchParams(q.postData()||'').getAll('opportunity_ids[]').length):t||0));}
   // s.le(rota,card) → código de erro para uma leitura. s.espera(rota,card) → promessa que segura a resposta. s.bloco(card) → como a leitura em bloco mostra o card.
   await s.espera?.(rota,reg.id);
@@ -101,6 +101,7 @@ async function responder(s,r,q,u){
   s.posts.push({r:m[1],id:m[2],tags:f.getAll('tag_ids[]'),...Object.fromEntries(f)});const act=s.on?.(m[1],m[2],s.posts.length);
   if(typeof act==='number')return r.fulfill({status:act,json:{success:false,...(act===422?{message:'Campo inválido'}:{})}}).catch(()=>{});
   if(act==='sumiu')return r.abort().catch(()=>{}); // não chegou: o CRM não gravou
+  if(act==='recusa')return ok({success:false,message:'Campo inválido'}); // recusa clara, nada gravado
   if(act==='fingiu')return ok({success:true,card:{id:c.id}}); // respondeu que salvou e não salvou
   if(m[1]==='save_interaction'){const i=++seq;c.inter.push({kind:'interaction',id:i,activity_id:0,opportunity_id:c.id,created_at:now(),body:f.get('body')});if(f.get('schedule_enabled')==='1'&&act!=='sem_data')c.acts.push({kind:'activity',activity_id:++seq,interaction_id:i,opportunity_id:c.id,owner_id:s.eu||137,status:'pending',completed_at:null,due_at:f.get('next_date')+' '+f.get('next_time')+':00',created_at:now()});}
   if(m[1]==='complete_activity')Object.assign(c.acts.find(a=>String(a.activity_id)===f.get('activity_id')),{status:'completed',completed_at:now()});
@@ -108,6 +109,8 @@ async function responder(s,r,q,u){
   if(m[1]==='mark_lost')Object.assign(c,{status:'lost',lost_at:now(),reason:REASONS[f.get('loss_reason_id')],acts:[]});
   if(m[1]==='update_opportunity')c.owner=+f.get('owner_id');if(m[1]==='sync_tags')c.tags=f.getAll('tag_ids[]').map(Number);if(m[1]==='move_stage')c.stage=+f.get('stage_id');
   c.lock++;c.mudou=now();if(act==='perdida')return r.abort().catch(()=>{});
+  if(act==='salvou500')return r.fulfill({status:500,json:{success:false,message:'Erro interno'}}).catch(()=>{}); // gravou e depois falhou
+  if(act==='salvouhtml')return r.fulfill({status:500,contentType:'text/html',body:'<h1>Internal Server Error</h1>'}).catch(()=>{});
   // Respostas conferidas no CRM real em 23/12/2026 (3 cards): registrar e concluir trazem os números, a data e o card inteiro. As outras não foram vistas:
   // aqui elas vêm só com o número do card, e o Gerenciador precisa conferir relendo. s.cheia = todas trazem o card inteiro. 'seca' = resposta sem nada.
   const ac=a=>a?{id:a.activity_id,opportunity_id:c.id,owner_id:a.owner_id,due_at:a.due_at}:null,novo=c.acts.at(-1);
@@ -130,4 +133,10 @@ async function aba(cx,s,{p:funil='1',eu=137,ligar=true}={}){
  if(ligar&&!s.lento)await p.lido();return p;
 }
 const open=async(browser,s,o)=>aba(await contexto(browser,s,o),s,o);
-module.exports={day,util,dm,now,card,base,crm,pend,contexto,aba,open,mais:()=>++seq,TEMPO};
+// Outra pessoa atende o card: registra um contato e marca outro compromisso. Muda o CRM sem passar por nenhuma aba.
+function porFora(c,texto,due){const a=pend(c)[0];if(a)Object.assign(a,{status:'completed',completed_at:now()});c.inter.push({kind:'interaction',id:++seq,activity_id:0,opportunity_id:c.id,created_at:now(),body:texto});c.acts.push({kind:'activity',activity_id:++seq,interaction_id:0,opportunity_id:c.id,owner_id:c.owner,status:'pending',completed_at:null,due_at:due+' 15:00:00',created_at:now()});c.lock++;c.mudou=now();}
+// O botão do próprio CRM: o mesmo pedido, feito pelo jQuery da página. rele = a tela do CRM busca o card de novo em seguida, como faz depois de salvar.
+const nativo=(p,k,rota,dados,rele=true)=>p.evaluate(([k,rota,dados,rele])=>new Promise(z=>{const B='/admin/crm_kanban360/opportunity_center/';jQuery.ajax({url:B+rota+'/'+k,type:'POST',data:dados,success:()=>{if(rele)jQuery.ajax({url:B+'load/'+k,success:j=>{const st=window.crm360CenterState;if(String(st.oppId)===String(k))st.bootstrap=j.data.bootstrap;}});},complete:z});}),[k,rota,dados,rele]).then(()=>{});
+// Relógio que anda por ordem do teste: p.evaluate(()=>window.__pula(ms)). Ligar com cx.addInitScript(relogio).
+const relogio=()=>{const R=Date;let k=0;window.__pula=ms=>{k+=ms;};class D extends R{constructor(...a){if(a.length)super(...a);else super(R.now()+k);}static now(){return R.now()+k;}}window.Date=D;};
+module.exports={day,util,dm,now,card,base,crm,pend,porFora,nativo,relogio,contexto,aba,open,mais:()=>++seq,TEMPO};

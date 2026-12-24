@@ -59,6 +59,8 @@ const traffic=(()=>{
  // descobrem sozinhas. Antes valia para todas: uma aba esquecida desde a véspera derrubava, a cada 30 s, a aba recém-aberta.
  const loadedAt=Date.now();
  const SESSION=[401,419];
+ // Marca "do futuro": o relógio do computador foi acertado para trás depois dela. Sem apagar, toda página nova nasceria com a sessão expirada.
+ if(get('reload')>loadedAt)put('reload',0);
  const expired=()=>get('reload')>=loadedAt;
  const reloadText=()=>'Sessão do CRM expirou (HTTP '+(get('reload-status')||419)+'). Recarregue a página (F5) para continuar. Nenhuma ação foi repetida.';
  // Pausas com contador gravadas por versões anteriores para 401/419 não servem para nada: apagar.
@@ -186,14 +188,18 @@ if(typeof window.jQuery==='function'){
     if(IGNORED_PATHS.test(u.pathname)){ignored.add(x);return;}
     const scope=/commitment|snooze|overdue/i.test(u.pathname)?'alerts':/load_more|load_stage|load_column|\/kanban\/(?:data|stage_cards)$/i.test(u.pathname)?'board':/\/kanban\/(?:cards-status|new_opportunities)$|\/task_alerts\//.test(u.pathname)?'auto':'native';
     const write=scope==='native'&&u.pathname.includes('/opportunity_center/')&&!/^GET$/i.test(opts.type||opts.method||'GET');
-    started.set(x,{at:performance.now(),scope,operation:write?currentExecution:null,url:u.pathname,method:opts.type||opts.method||'GET'});
+    // Número do card: gravação pelos botões do CRM avisa a janela e as outras abas; leitura do card diz de quando é o que está na tela.
+    const card=scope==='native'&&/\/opportunity_center\/\w+\/(\d+)\/?$/.exec(u.pathname)?.[1]||'';
+    started.set(x,{at:performance.now(),scope,operation:write?currentExecution:null,url:u.pathname,method:opts.type||opts.method||'GET',write,card});
+    if(card)jnCrmDid(card,write,null);
     if(!/^GET$/i.test(opts.type||opts.method||'GET'))recentHistory.clear();
    }
   }catch{}
  }).on('ajaxComplete.sphubsTraffic',(_e,x)=>{
   if(ignored.has(x)){ignored.delete(x);if(x.status===403)traffic.stats.ignoredDenied++;return;}
   if(!started.has(x))return;
-  const {at,scope,operation,url,method}=started.get(x),ms=performance.now()-at;started.delete(x);
+  const {at,scope,operation,url,method,write,card}=started.get(x),ms=performance.now()-at;started.delete(x);
+  if(card&&write)try{jnCrmDid(card,true,x.status>=200&&x.status<300);}catch{}
   if(operation&&x.status===403)operation.denied=true;
   if(ms>=traffic.SLOW_MS)traffic.caution(scope);
   if(x.status===429||x.status>=500||[401,403,419].includes(x.status)){
