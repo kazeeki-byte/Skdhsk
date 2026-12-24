@@ -27,7 +27,7 @@ if(jnBus)jnBus.onmessage=({data:m})=>{
   else if(m.t==='card'){
    jnForget(m.k,m.touch==='fim');if(m.touch)return;
    if(m.lost)ifGone(m.k);else if(m.now)ifMoved(m.k,m.was,m.now);
-   if(m.card)rbBoardCard(m.k,{card:m.card});ifCardStale(m.k);jnDraw();
+   if(m.card)rbBoardCard(m.k,{card:m.card});ifCardStale(m.k);if(jnMine.delete(m.jid))jnSaved(m.k);jnDraw();
   }
  }catch(e){fault('janela','abas',String(m.t),'operacional',e,{recoverable:true});}
 };

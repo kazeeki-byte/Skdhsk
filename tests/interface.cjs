@@ -130,11 +130,11 @@ const dentro=async p=>{const a=await p.j.locator('.tool').boundingBox(),v=p.view
  });
  // ---------- Quando o CRM recusa, demora, muda ou some (0.12.0.0) ----------
  const enviado=s=>s.posts.map(x=>[x.r,x.id,x.pelo_quadro?'formulário':'direto']);
- await test('CRM recusa o envio direto: grava pelo formulário do próprio CRM e segue só por ele',{},async(p,s)=>{
-  const notas=k=>s.cards.get(k).inter.length,a=notas('201'),b=notas('202');s.on=r=>r==='save_interaction'&&!s.posts.at(-1).pelo_quadro?422:null;
-  await p.b('Não respondeu').first().click();await p.gravou(3);assert.deepEqual(enviado(s),[['save_interaction','201','direto'],['save_interaction','201','formulário'],['complete_activity','201','direto']]);
-  await p.t('Padaria Dois Irmãos');await p.b('Não respondeu').first().click();await p.gravou(5);assert.deepEqual(enviado(s).slice(3),[['save_interaction','202','formulário'],['complete_activity','202','direto']]);
-  assert.deepEqual([notas('201'),notas('202')],[a+1,b+1]);
+ await test('CRM recusa o envio direto: grava pelo formulário do próprio CRM e, depois de 3 cards, segue só por ele',{s:seis()},async(p,s)=>{
+  const total=()=>[...s.cards.values()].reduce((q,c)=>q+c.inter.length,0),antes=total();s.on=r=>r==='save_interaction'&&!s.posts.at(-1).pelo_quadro?422:null;
+  for(let v=1;v<=3;v++){await p.b('Não respondeu').first().click();await p.gravou(3*v);const x=enviado(s).slice(-3);assert.deepEqual(x.map(y=>[y[0],y[2]]),[['save_interaction','direto'],['save_interaction','formulário'],['complete_activity','direto']]);assert.equal(new Set(x.map(y=>y[1])).size,1);}
+  await p.b('Não respondeu').first().click();await p.gravou(11);assert.deepEqual(enviado(s).slice(9).map(y=>[y[0],y[2]]),[['save_interaction','formulário'],['complete_activity','direto']]);
+  assert.equal(total()-antes,4,'uma nota por cliente');
  });
  await test('CRM recusa também pelo formulário: nada fica gravado pela metade e o motivo aparece',{},async(p,s)=>{
   s.on=r=>r==='save_interaction'?422:null;await p.b('Não respondeu').first().click();await p.t(/1 gravação precisa de conferência/);assert.deepEqual(enviado(s),[['save_interaction','201','direto'],['save_interaction','201','formulário']]);
@@ -150,10 +150,9 @@ const dentro=async p=>{const a=await p.j.locator('.tool').boundingBox(),v=p.view
   for(let i=0;s.posts.filter(x=>x.id==='202').length<2&&i<200;i++)await p.waitForTimeout(100);assert.deepEqual(s.posts.map(x=>[x.r,x.id]),[['save_interaction','201'],['save_interaction','202'],['complete_activity','202']]);
   await p.clock.fastForward(95000);await p.gravou(5);const r=s.posts.filter(x=>x.id==='201');assert.deepEqual(r.map(x=>x.r),['save_interaction','save_interaction','complete_activity']);assert.equal(r[0].idempotency_key,r[1].idempotency_key);assert.equal(s.cards.get('201').inter.length,2);
  });
- await test('Recusa por permissão num card: recarrega, põe esse card de lado e grava os outros',{},async(p,s)=>{
-  s.on=(r,k)=>k==='201'?403:null;await p.b('Não respondeu').first().click();await p.t(/O CRM recusou a gravação \(HTTP 403\).*Nada se perdeu/);assert.equal(s.posts.length,1);
-  await p.recarregar(()=>p.b('Recarregar e continuar').click());await p.t(/1 gravação precisa de conferência/);assert.equal(s.posts.length,2);await p.b('Ver',{exact:true}).click();await p.ficha.getByText(/não deixa a sua conta gravar neste card/).waitFor();await p.ficha.getByRole('button',{name:'Voltar'}).first().click();
-  await p.t('Padaria Dois Irmãos');await p.linha('Padaria Dois Irmãos').or(p.j.locator('.hero')).getByRole('button',{name:'Não respondeu'}).first().click();for(let i=0;s.posts.length<4&&i<100;i++)await p.waitForTimeout(100);assert.deepEqual(s.posts.slice(2).map(x=>[x.r,x.id]),[['save_interaction','202'],['complete_activity','202']]);
+ await test('Recusa por permissão num card: põe esse card de lado, sem recarregar, e grava os outros',{},async(p,s)=>{
+  s.on=(r,k)=>k==='201'?403:null;await p.b('Não respondeu').first().click();await p.t(/1 gravação precisa de conferência/);assert.equal(s.posts.length,1);assert.equal(await p.b(/Recarregar/).count(),0);await p.b('Ver',{exact:true}).click();await p.ficha.getByText(/não deixa a sua conta gravar neste card/).waitFor();await p.ficha.getByRole('button',{name:'Voltar'}).first().click();
+  await p.t('Padaria Dois Irmãos');await p.linha('Padaria Dois Irmãos').or(p.j.locator('.hero')).getByRole('button',{name:'Não respondeu'}).first().click();for(let i=0;s.posts.length<3&&i<100;i++)await p.waitForTimeout(100);assert.deepEqual(s.posts.slice(1).map(x=>[x.r,x.id]),[['save_interaction','202'],['complete_activity','202']]);
  });
  await test('Etapa nova ou renomeada no CRM: mover, assumir e pôr a tag funcionam',{s:crm(base(),{etapas:{1:{1:'Novo Lead',5:'Negociação',15:'Janela 24h',2:'Quente (proposta)',3:'AG. ASS./PAG',20:'Reativação'}}})},async(p,s)=>{
   s.cards.get('205').stage=20;s.cards.get('203').stage=2;const marca=k=>p.getByLabel('Marcar oportunidade '+k+' no SPHubs').check();

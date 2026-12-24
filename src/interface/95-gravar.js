@@ -99,13 +99,13 @@ async function ifTake(b,at){
  const o=b?.opportunity,k=id(o?.id??o?.opportunity_id),p=id(o?.pipeline_id);
  if(!k||!DEFAULTS[p]||id(b.current_staff_id)!==ME_ID||jnBusyCard(k)||jnNewer(k,at))return;
  ifTakeAt.set(k,at);const was=jnInfo.get(k)||ifBoards[p]?.cards.get(k)||null;
- if(o.won_at||o.lost_at||!['open','aberto'].includes(fold(o.status))){if(was){ifGone(k);jnTell('card',{k,lost:true});ifDraw();}return;}
+ if(o.won_at||o.lost_at||!['open','aberto'].includes(fold(o.status))){if(was){ifGone(k);jnTell('card',{k,lost:true});jnDraw();}return;}
  const x=ifCardInfo(k,p,b),now={ownerId:x.ownerId,tags:x.tags,stage:x.stage,stageId:x.stageId},sign=c=>JSON.stringify([c.ownerId,c.tags,c.stageId]);
- if(was&&sign(was)!==sign(now)){ifMoved(k,was,now);jnTell('card',{k,was,now});ifDraw();}
+ if(was&&sign(was)!==sign(now)){ifMoved(k,was,now);jnTell('card',{k,was,now});jnDraw();}
  if(x.ownerId!==ME_ID||!jnInfo.has(k))return;
  const c=plFromLoad(b),had=jnCards()[k],sig=blockSign(c);if(had?.sig&&had.sig===sig)return;
  const t=jnFromBoot(k,b)||await jnTimeline(k,'due');if(jnBusyCard(k)||jnNewer(k,at)||had?.sig&&had.sig===jnSignOf(t))return;
- jnStore(p,k,t,{sig,u:jnListSign(c)});jnSaveCards();ifDraw();
+ jnStore(p,k,t,{sig,u:jnListSign(c)});jnSaveCards();jnDraw();
 }
 // Relê só este card. Depois de um botão do CRM, dá tempo de a própria tela do CRM se atualizar: se ela trouxe o card de novo, não há o que pedir.
 async function ifRefresh(k){const at=performance.now();await ifTake(await crmCard(k,'','due'),at);}
@@ -140,8 +140,6 @@ function ifPut(list,make,text){
  jnView.msg=(items.length===1?items[0].id&&jnName(items[0].id):items.length+' clientes')+': '+text+'.'+(bad.length?' Ficou de fora: '+bad.slice(0,2).join('; ')+(bad.length>2?' e mais '+(bad.length-2):'')+'.':'');
  if(items.length===1)jnCommit();else jnDraw();
 }
-const ifReload=status=>jnStop([401,419].includes(status)?'A sessão do CRM expirou.':'O CRM recusou a gravação'+(status?' (HTTP '+status+')':'')+'.',{pause:true,reload:true});
-const ifWhy=jnWhy;
 let ifReasons={at:0,list:[]}; // motivos de perda como o CRM mostrou por último
 const ifReasonIn=(list,R)=>(Array.isArray(list)?list:[]).some(r=>String(r?.id)===R.id&&plFold(r.name)===plFold(R.name));
 async function ifLose(job,step){
@@ -174,12 +172,11 @@ async function ifLose(job,step){
   for(const j of jnQueue())if(j.how==='perder'&&j.owner!==ME_ID&&j.jid!==job.jid)jnJobSet(j,{st:'erro',err:text});
   jnJobSet(job,{sent:0});throw jnStop(text);
  }
- if(res.reply==='reload'){jnJobSet(job,{sent:0});throw ifReload(res.status);}
- if(res.status===429)jnRefused(job,429);
+ if(res.reply==='reload'||res.status===429)await jnRefused(job,res.status,res.json);
  const refused=res.reply==='refused'||res.status===409,got=await plSettle(job.p,x,refused?[0]:[0,1500,3000,6000]);
  if(got.state==='lost')return {card:got.card,json:res.json,before};
  if(got.state==='reason')throw jnStop('O CRM marcou como perdido com outro motivo. Confira o card.');
- if(refused&&got.state==='open'){jnJobSet(job,{sent:0});throw jnStop('O CRM não aceitou'+(ifWhy(res.json)||(res.status===409?': o card mudou':''))+'. O card continua aberto.');}
+ if(refused&&got.state==='open'){jnJobSet(job,{sent:0});throw jnStop('O CRM não aceitou'+(jnWhy(res.json)||(res.status===409?': o card mudou':''))+'. O card continua aberto.');}
  jnAllForget();throw jnStop('O CRM ainda não mostra a perda.',{lost:true});
 }
 // Lote de etapa ou tag: a leitura em bloco diz como cada card está agora, e as listas de etapas e tags do CRM, conferidas no primeiro card do funil, servem
@@ -193,8 +190,8 @@ function ifFromPre(job){
 // Tag, responsável e etapa. Cada passo confere o card e refaz a conta do que falta, então repetir depois de uma queda é seguro. Quando a resposta do CRM já
 // mostra o card como ficou, ela é a conferência; sem ela, relê. Trocar de responsável muda as permissões: aí relê, a não ser que seja o último passo.
 async function ifChange(job,step){
- const live=async()=>{try{const x=await sanReadRetry(job.id,job.p);if(x.view.owner===ME_ID)ifModel[job.p]={at:Date.now(),ts:x.ts,ss:x.ss,os:x.os,can:x.can};return x;}catch(e){if(e.rbPause)throw ifReload(traffic.snapshot().reload);throw e;}};
- let prev=null,base=null,json=null,now=null,sure=false;
+ const live=async()=>{try{const x=await sanReadRetry(job.id,job.p);if(x.view.owner===ME_ID)ifModel[job.p]={at:Date.now(),ts:x.ts,ss:x.ss,os:x.os,can:x.can};return x;}catch(e){if(e.rbPause)throw jnStop('A sessão do CRM expirou.',{pause:true,reload:true});throw e;}};
+ let prev=null,base=null,json=null,now=null,sure=false;const did=[],name={owner:'o responsável',tag:'a tag',stage:'a etapa'};
  for(let n=0;n<6;n++){
   if(!sure){step('conferindo');now=n?await live():ifFromPre(job)||await live();}
   if(sure)sure=false;
@@ -202,12 +199,15 @@ async function ifChange(job,step){
    for(const ms of [1500,3000,6000]){if(sanEqual(now.view,prev.after))break;await wait(ms);now=await live();}
    if(!sanEqual(now.view,prev.after))throw jnStop('O CRM ainda não mostra a alteração.',{lost:true});
    const f=prev.kind==='owner'&&sanFieldChanged(base,now.opp,SAN_KEEP);if(f)throw jnStop('O campo "'+f+'" mudou junto com o responsável. Confira o card.');
-  }else if(!job.sent&&now.view.owner!==job.owner)throw jnStop('O card mudou de responsável no CRM. Descarte e refaça.');
+  // Já com o dono pedido: a vez anterior trocou o responsável e parou antes da tag ou da etapa. Só falta o resto.
+  }else if(!job.sent&&![job.owner,job.opt.owner].includes(now.view.owner))throw jnStop('O card mudou de responsável no CRM. Descarte e refaça.');
   const todo=ifSteps(now.view,job.opt,ifRule());if(!todo.length)return {view:now.view,json};
   prev=todo[0];base=now.opp;const [url,fields]=sanStepRequest(now,prev,job.id);
   step('gravando');const res=await crmPost(url,fields,()=>jnJobSet(job,{sent:Date.now()}));json=res.json;
-  if(res.reply==='reload'){jnJobSet(job,{sent:0});throw ifReload(res.status);}
-  if(res.reply==='refused')throw jnStop('O CRM não aceitou a alteração'+ifWhy(res.json)+'.');
+  const some=did.length?'O CRM já mudou '+did.map(k=>name[k]).join(' e ')+', mas não aceitou mudar '+name[prev.kind]:'';
+  if(res.reply==='reload'||res.status===429)await jnRefused(job,res.status,res.json,some);
+  if(res.reply==='refused'){jnJobSet(job,{sent:0});throw jnStop((some||'O CRM não aceitou mudar '+name[prev.kind])+jnWhy(res.json)+'.',{part:!!some});}
+  did.push(prev.kind);
   const after=res.reply==='ok'&&sanFromReply(now,prev,jnCardOf(res.json));
   if(after&&(prev.kind!=='owner'||!ifSteps(after.view,job.opt,ifRule()).length)){now=after;sure=true;}
   else if(res.reply==='ok'&&todo.length===1&&prev.after.owner===ME_ID){const was=now,did=prev;jnDefer(job,c=>{const a=sanFromReply(was,did,c);return a?{view:a.view,json:{success:true,card:c}}:null;});}
@@ -216,12 +216,12 @@ async function ifChange(job,step){
 }
 function ifFinish(job,got){
  const k=job.id,p=job.p;
- if(job.how==='perder'){plAfter(p,{id:k,before:got.before,sent:{name:job.reason.name,other:job.reason.other,note:''}},got.card,got.json);jnJobDrop(job.jid);ifGone(k);jnTell('card',{k,lost:true});return;}
+ if(job.how==='perder'){plAfter(p,{id:k,before:got.before,sent:{name:job.reason.name,other:job.reason.other,note:''}},got.card,got.json);jnJobDrop(job.jid);ifGone(k);jnTell('card',{k,lost:true,jid:job.jid});return;}
  const v=got.view,was=jnInfo.get(k)||ifBoards[p]?.cards.get(k)||(ifLoose?.c.id===k?{...ifLoose.c}:null);
  ifOwnerNow={k,owner:v.owner,boot:window.crm360CenterState?.bootstrap};
  const now={ownerId:v.owner,tags:v.tags,stage:v.stageName,stageId:v.stage};
  const card=jnCardOf(got.json),had=jnCards()[k],u=jnListSign(card);
- jnJobDrop(job.jid);ifMoved(k,was,now);rbBoardCard(k,got.json);jnTell('card',{k,was,now,card});
+ jnJobDrop(job.jid);ifMoved(k,was,now);rbBoardCard(k,got.json);jnTell('card',{k,was,now,card,jid:job.jid});
  // Mudou o card, não o histórico: a marca nova da lista entra no que já foi lido, e a próxima leitura não abre o card à toa.
  if(u&&had?.sig&&jnCards()[k]===had&&blockSign(card)===had.sig){jnPutCard(k,{...had,u});jnSaveCards();}
  // Passou a ser seu: falta o histórico dele.

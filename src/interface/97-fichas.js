@@ -103,11 +103,13 @@ const IF_SHEETS={
   x.input('Texto (pode mudar se quiser)','area',s.body,v=>{s.body=v;});
   x.go('Copiar mensagem',true,async()=>{if(!await copyPhoneText(s.body))throw Error('O navegador não deixou copiar. Selecione o texto e copie.');ifCloseSheet();ifSay('Mensagem copiada. Cole no WhatsApp.');});
  },
- conferir(x){
-  const l=ifChecks();x.head('Para conferir',l.length?'Veja o card no CRM antes de repetir.':'Nada para conferir.');
+ conferir(x,s){
+  const l=ifChecks(),js=l.filter(e=>e.job).map(e=>e.job.jid);x.head('Para conferir',l.length?'Veja o card no CRM antes de repetir.':'Nada para conferir.');
+  // Muitos de uma vez (sem permissão, CRM fora do ar): resolver um por um seria um clique por card.
+  if(js.length>1){const w=ifWrap(x.box);ifB(w,'Tentar as '+js.length+' de novo',()=>{if(uiTwice)return;jnRetry(...js);ifCloseSheet();});ifB(w,s.all?'Confirmar: descartar as '+js.length:'Descartar as '+js.length,()=>{if(uiTwice)return;if(!s.all){s.all=true;ifSheet();return;}s.all=false;jnDiscard(...js);ifSheet();ifDraw();});}
   for(const e of l){
    const r=x.row(ifFind(e.id).nome,e.text,'late'),w=ifWrap(x.box);r.style.borderBottom='0';ifB(w,'Abrir card',()=>ifOpenCard(e.id,e.p));
-   if(e.job){ifB(w,'Tentar de novo',()=>{jnRetry(e.job.jid);ifSheet();});ifB(w,'Descartar',()=>{jnJobDrop(e.job.jid);if(jnInfo.has(e.id))jnTimeline(e.id).then(z=>{jnStore(e.p,e.id,z);jnSaveCards();ifDraw();}).catch(()=>{});ifSheet();ifDraw();});}
+   if(e.job){ifB(w,'Tentar de novo',()=>{if(uiTwice)return;jnRetry(e.job.jid);ifSheet();});ifB(w,'Descartar',()=>{if(uiTwice)return;jnDiscard(e.job.jid);ifSheet();ifDraw();});}
    else ifB(w,'Resolver no painel antigo',()=>{ifCloseSheet();ifSwitch('antiga');showTab('holds');});
   }
   x.go('Pronto',true,ifCloseSheet);

@@ -312,6 +312,7 @@ function rbFaultKind(message,{transient=false,session=false,denied=false,status=
 // Resposta do POST de reagendamento: 'ok', 'refused' (o CRM respondeu que não aceitou), 'reload' (sessão, token ou permissão) ou 'lost' (não dá para saber).
 function rbReply(status,j){
  if([401,403,419].includes(status))return 'reload';
+ if([400,404,405,409,422].includes(status))return 'refused'; // o CRM disse não com todas as letras: campo, regra ou card mudado
  if(status<200||status>299||!j||typeof j!=='object')return 'lost';
  return j.success===true?'ok':j.success===false?'refused':'lost';
 }

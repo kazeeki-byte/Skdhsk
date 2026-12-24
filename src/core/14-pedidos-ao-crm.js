@@ -17,16 +17,23 @@ async function performRead(url,opts,scope,as='json'){
   if([401,419].includes(response.status))throw Error(traffic.reloadText());
   if(response.redirected)throw Error('Sessão expirada. Entre de novo e recarregue a página (F5).');
   if(!response.ok)throw Object.assign(Error('Falha de leitura no CRM. Código '+response.status+'.'),{status:response.status,transient:[429,500,502,503,504].includes(response.status)});
+  traffic.answered();
   if(as==='text')return await response.text();
   const data=await response.json();
   if(!data||data.error||data.success===false){traffic.failure(6,'',scope);throw Error('Leitura recusada. Confira sua sessão e recarregue a página.');}
   return data;
  }catch(e){
+  if(e.name==='TypeError'&&navigator.onLine!==false&&await crmLoggedOut(url)){traffic.failure(401,'',scope,url,opts.method);throw Error(traffic.reloadText());}
   if(['AbortError','SyntaxError','TypeError'].includes(e.name))traffic.failure(({AbortError:3,SyntaxError:5,TypeError:4})[e.name],'',scope);
   if(e.name==='AbortError')throw Object.assign(Error('O CRM demorou para responder.'),{transient:true});
-  if(e.name==='SyntaxError'||e.name==='TypeError')throw Object.assign(Error('Falha de rede ou sessão expirada. Confira a conexão e recarregue a página.'),{transient:e.name==='TypeError',net:e.name==='TypeError'});
+  if(e.name==='SyntaxError'||e.name==='TypeError')throw Object.assign(Error('Falha de rede ou sessão expirada. Confira a conexão e recarregue a página.'),{transient:e.name==='TypeError'});
   throw e;
  }finally{clearTimeout(timer);}
+}
+// Sessão encerrada pode vir como desvio para a tela de entrada, e aí o navegador só diz "falha de rede": a fila ficava esperando uma internet que não
+// tinha caído. Um pedido que não segue o desvio mostra a diferença. Só leitura, e só depois de uma falha.
+async function crmLoggedOut(url){
+ try{return (await fetch(url,{credentials:'same-origin',redirect:'manual',cache:'no-store',signal:AbortSignal.timeout(8000)})).type==='opaqueredirect';}catch{return false;}
 }
 // Situação de um card, com histórico, permissões e listas. A rota bootstrap devolve os mesmos dados da load, sem o HTML da tela: 10 a 29 KB contra
 // 70 a 117 KB no mesmo tempo (medido em 24/12/2026, só leitura). Se um dia ela deixar de existir, vale a load.
@@ -59,7 +66,7 @@ async function crmPost(url,fields,onSend=()=>{}){
   onSend();
   try{
    const r=await fetch(url,{method:'POST',body,credentials:'same-origin',redirect:'error',signal:abort.signal,headers:{'X-Requested-With':'XMLHttpRequest',Accept:'application/json'}});
-   if(!r.ok)traffic.failure(r.status,r.headers.get('Retry-After')||'','proof',url,'POST');
+   if(r.ok)traffic.answered();else traffic.failure(r.status,r.headers.get('Retry-After')||'','proof',url,'POST');
    let j=null;try{j=await r.json();}catch{}
    return {reply:rbReply(r.status,j),status:r.status,json:j};
   }catch{return {reply:'lost',status:0,json:null};}

@@ -82,9 +82,10 @@ const traffic=(()=>{
   const now=Date.now();
   if(SESSION.includes(status)){put('reload',Math.max(get('reload'),loadedAt));put('reload-status',status);put(key(scope,'failure'),now);put(key(scope,'last'),status);return;}
   if(status===403){deniedLog.push({at:new Date(now).toISOString(),method:String(method||'GET').toUpperCase(),scope,path:safePath(url)});if(deniedLog.length>10)deniedLog.shift();}
-  // Uma recusa isolada afeta só a operação. Várias em um minuto, em qualquer aba, pausam todas as rotinas.
+  // Uma recusa isolada afeta só a operação. Várias em um minuto, em qualquer aba, pausam todas as rotinas. 0.12.0.0: só contam os pedidos do
+  // Gerenciador. O que o próprio CRM pede e recusa (consulta repetida sozinha, tela sem permissão) não diz nada sobre as gravações.
   let denied=false;
-  if(status===403){
+  if(status===403&&!['auto','native'].includes(scope)){
    const fresh=now-get('403-since')>=60000;
    if(fresh)put('403-since',now);
    const n=fresh?1:get('403-count')+1;put('403-count',n);
@@ -173,9 +174,13 @@ const traffic=(()=>{
   if(now-get('alert')<(slow('alerts')?1500:350))return false;
   put('alert',now);recent.set(key,now+60000);handled.set(d,key);stats.alertClicks++;return true;
  }
+ // Recusa provada como só daquele card (a leitura dele veio em seguida): não é bloqueio da conta.
+ const absolve=()=>{put('403-count',0);put('403-since',0);};
+ // Última vez que o CRM respondeu bem a alguma coisa nesta aba, inclusive aos pedidos dele mesmo. Separa "CRM fora do ar" de "problema neste card".
+ let okAt=-1;const answered=()=>{okAt=performance.now();},lastOk=()=>okAt;
  // Quando a pausa deste escopo termina (0 = não há pausa).
  const freeAt=s=>Math.max(until('all'),until(s));
- return {names,reloadText,guard,slow,paused,freeAt,read,first,alertError,allow,caution,failure,snapshot,stats,safePath,SLOW_MS};
+ return {names,reloadText,guard,slow,paused,freeAt,absolve,answered,lastOk,read,first,alertError,allow,caution,failure,snapshot,stats,safePath,SLOW_MS};
 })();
 // Escuta passiva. Nunca cancela cliques manuais nem repete gravações do CRM.
 if(typeof window.jQuery==='function'){
@@ -201,6 +206,7 @@ if(typeof window.jQuery==='function'){
   const {at,scope,operation,url,method,write,card}=started.get(x),ms=performance.now()-at;started.delete(x);
   if(card&&write)try{jnCrmDid(card,true,x.status>=200&&x.status<300);}catch{}
   if(operation&&x.status===403)operation.denied=true;
+  if(x.status>=200&&x.status<300)traffic.answered();
   if(ms>=traffic.SLOW_MS)traffic.caution(scope);
   if(x.status===429||x.status>=500||[401,403,419].includes(x.status)){
    traffic.failure(x.status,x.getResponseHeader?.('Retry-After')||'',scope,url,method);

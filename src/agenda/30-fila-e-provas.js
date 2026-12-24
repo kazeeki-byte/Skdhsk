@@ -97,7 +97,7 @@ function replyDue(a){
 // w: {kind,opp,planned,me,oldKey,newKey,known:[tarefas que já existiam]}
 function writeReply(w,status,j){
  const out=(verdict,reason,key='')=>({verdict,reason,key});
- if([401,403,419,422,429].includes(status))return out('refused','http_refused');
+ if([400,401,403,404,405,409,419,422,429].includes(status))return out('refused','http_refused');
  if(status!==200)return out('unknown',status?'http_error':'connection_lost');
  if(!j||typeof j!=='object'||Array.isArray(j))return out('unknown','unreadable');
  const key=replyId(j.activity_id),next=j.next_activity||null,nextKey=replyId(next?.id??next?.activity_id);

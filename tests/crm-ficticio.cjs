@@ -80,6 +80,8 @@ async function contexto(browser,s,{w=1366,h=860}={}){
 }
 async function responder(s,r,q,u){
   if(s.fora)return r.abort().catch(()=>{}); // sem internet
+  if(s.caiu&&!u.pathname.endsWith('/kanban'))return r.fulfill({status:s.caiu,contentType:'text/html',body:'<html>Bad Gateway</html>'}).catch(()=>{}); // o CRM não responde (502)
+  if(s.saiu&&!u.pathname.endsWith('/kanban'))return r.fulfill({status:302,headers:{location:'https://teste.invalid/admin/authentication'}}).catch(()=>{}); // sessão encerrada: manda para a tela de entrada
   const g=k=>u.searchParams.get(k);
   if(u.pathname.endsWith('/kanban')){const f=!!g('opportunity_id');return r.fulfill({contentType:'text/html',body:'<!doctype html><html><head><meta charset="utf-8"><script src="/jq.js"></script></head><body><script>('+(f?quadro:tela)+')('+(f?'':JSON.stringify([...s.cards.values()].filter(c=>c.p===g('pipeline_id')&&c.status==='open'&&!c.oculto).map(c=>({id:c.id,nome:c.nome})))+(s.consultas?',1':''))+')</script></body></html>'});}
   if(/\/(?:new_opportunities|due)$/.test(u.pathname))return r.fulfill({json:{success:true,data:[]}});

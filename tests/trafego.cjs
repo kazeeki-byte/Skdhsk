@@ -33,11 +33,16 @@ const grava=t=>t.crmPost(C+'postpone_activity/1',{activity_id:'5'});
   await vai(env,a.crm(AUTO));assert.equal(b.traffic.paused('proof'),true);assert.ok((await vai(env,grava(b))).erro.held);
   await env.clock.run(85000);assert.equal(b.traffic.paused('proof'),true);await env.clock.run(6000);assert.equal(b.traffic.paused('proof'),false);
  });
- await test('Uma recusa 403 não para nada; três em um minuto pausam tudo',async env=>{
-  const a=aba(env);env.server.rule=r=>/semperm/.test(r.path)?{status:403,ms:50}:null;
-  await vai(env,a.crm('/admin/crm_kanban360/semperm1'));assert.equal(a.traffic.paused('proof'),false);
-  for(let i=2;i<4;i++){await env.clock.run(10000);await vai(env,a.crm('/admin/crm_kanban360/semperm'+i));}
+ await test('Uma recusa 403 não para nada; três do Gerenciador em um minuto pausam tudo',async env=>{
+  const a=aba(env),url='/admin/crm_kanban360/semperm';env.server.rule=r=>/semperm/.test(r.path)?{status:403,ms:50}:null;
+  await vai(env,a.readFinancialJSON(url,{},'proof'));assert.equal(a.traffic.paused('proof'),false);
+  for(let i=2;i<4;i++){await env.clock.run(10000);await vai(env,a.readFinancialJSON(url,{},'proof'));}
   assert.equal(a.traffic.paused('proof'),true);assert.equal(a.traffic.snapshot().deniedRecent.length,3);
+ });
+ await test('Recusa 403 do que o próprio CRM pede não conta: as gravações seguem',async env=>{
+  const a=aba(env);env.server.rule=r=>/semperm/.test(r.path)||r.path===AUTO?{status:403,ms:50}:null;
+  for(let i=0;i<6;i++){await vai(env,a.crm(i%2?AUTO:'/admin/crm_kanban360/semperm'));await env.clock.run(4000);}
+  assert.equal(a.traffic.paused('proof'),false);assert.equal(a.traffic.paused('all'),false);assert.equal((await vai(env,grava(a))).valor.reply,'ok');
  });
  await test('Aba velha com a sessão vencida não derruba a aba aberta depois dela',async env=>{
   const velha=aba(env,'velha');env.server.rule=r=>r.who==='CRM-velha'?{status:419,ms:50}:null;
