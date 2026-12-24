@@ -24,7 +24,7 @@ async function performRead(url,opts,scope,as='json'){
  }catch(e){
   if(['AbortError','SyntaxError','TypeError'].includes(e.name))traffic.failure(({AbortError:3,SyntaxError:5,TypeError:4})[e.name],'',scope);
   if(e.name==='AbortError')throw Object.assign(Error('O CRM demorou para responder. Atualize a leitura manualmente.'),{transient:true});
-  if(e.name==='SyntaxError'||e.name==='TypeError')throw Object.assign(Error('Falha de rede ou sessão expirada. Confira a conexão e recarregue a página.'),{transient:e.name==='TypeError'});
+  if(e.name==='SyntaxError'||e.name==='TypeError')throw Object.assign(Error('Falha de rede ou sessão expirada. Confira a conexão e recarregue a página.'),{transient:e.name==='TypeError',net:e.name==='TypeError'});
   throw e;
  }finally{clearTimeout(timer);}
 }
@@ -50,9 +50,11 @@ async function crmCard(k,p,scope='proof',timeoutMs=25000){
  return b;
 }
 // Gravação: o mesmo pedido que o botão do CRM envia. fields = pares de campos ou FormData. onSend roda imediatamente antes de sair. Nunca repete.
+// Sem internet nem chega a sair: assim nada fica em dúvida.
 async function crmPost(url,fields,onSend=()=>{}){
  const c=window.csrfData;if(!c?.token_name||!c.hash)throw Error('Token do CRM não encontrado. Recarregue a página.');
  return traffic.read(async()=>{
+  if(navigator.onLine===false)throw Object.assign(Error('Sem internet. Nada foi enviado.'),{held:true});
   const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),CRM_SAVE_MS),body=fields instanceof FormData?fields:new URLSearchParams(fields);body.set(c.token_name,c.hash);
   onSend();
   try{

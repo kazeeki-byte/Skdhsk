@@ -26,20 +26,20 @@ async function main(){
    if(D.erro)return r.fulfill({status:D.erro,body:'erro'});
    const table=rows=>r.fulfill({json:{recordsFiltered:rows.length,data:rows}});
    if(u.pathname==='/admin/payments/table')return table(D.pays.map(([k,i,c,v,d])=>['<a href="/admin/payments/payment/'+k+'">'+k+'</a><div class="row-options">Ver</div>','<a href="/admin/invoices/list_invoices/'+i+'">FAT-'+i+'</a>','PIX','E1',link(c),'<span>'+money(v)+'</span>',br(day(d))]));
-   if(u.pathname==='/admin/invoices/table')return table(D.inv.map(([k,c,v,d,due,st])=>['Não Conciliado','<a href="/admin/invoices/list_invoices/'+k+'">FAT-'+k+'</a>',money(v),'R$0,00','2026',br(day(d)),link(c),'','',br(day(due)),'<span>'+st+'</span>']));
+   if(u.pathname==='/admin/invoices/table')return table([...(D.linhaRuim?[['','sem número','R$1,00','','',br(day(0)),'Cliente removido','','','00/00/0000','<span>Em disputa</span>']]:[]),...D.inv].map(l=>typeof l[0]==='string'?l:(([k,c,v,d,due,st])=>['Não Conciliado','<a href="/admin/invoices/list_invoices/'+k+'">FAT-'+k+'</a>',money(v),'R$0,00','2026',br(day(d)),link(c),'','',br(day(due)),'<span>'+st+'</span>'])(l)));
    const ct=/contracts\/table\/(\d+)/.exec(u.pathname);if(ct)return table([['7'+ct[1],'Contrato',link(ct[1]),'Serviço','R$ 100,00',br(day(-5)),br(day(360)),D.assinado[ct[1]]?'Assinado':'Não assinado','']]);
    if(/\/opportunities$/.test(u.pathname)){const ids=D.busca[u.searchParams.get('q').split(' ')[0]]||[];return r.fulfill({contentType:'text/html',body:'<table><tbody>'+ids.map(k=>'<tr><td><a href="https://teste.invalid/admin/crm_kanban360/opportunities/detail/'+k+'">x</a></td></tr>').join('')+'</tbody></table>'});}
    const l=/opportunity_center\/(?:bootstrap|load)\/(\d+)$/.exec(u.pathname);if(l)return r.fulfill({json:{success:true,data:{bootstrap:{opportunity:{id:+l[1],pipeline_id:1,created_at:day(-10)+' 09:00:00',...D.cards[l[1]]},rnv_panel:{}}}}});
    return r.abort();
   });
-  const boot=async()=>{
+  const boot=async(p0=p)=>{const p=p0;
    await p.goto(url);
    await p.evaluate(a=>{String.prototype.matchAll=function(){return null;};window.app={user_id:'137'};window.csrfData={token_name:'t',hash:'h'};localStorage.setItem('sphubs-silent-alerts-v058','off');localStorage.setItem('sphubs-interface-v1','{"mode":"antiga"}');if(!a)localStorage.setItem('sphubs-monitor-auto-v1','off');},auto);
    await p.addScriptTag({content:jq});await p.addScriptTag({content:script});
    const root=p.locator('#sphubs-carteira-v02');await root.getByText('Abrir',{exact:true}).click();await root.getByRole('button',{name:'Meu dia',exact:true}).click();return root.locator('[data-monitor]');
   };
   try{
-   await fn({p,D,reads,boot,itens:m=>m.locator('.sanItem').allInnerTexts()});
+   await fn({p,D,reads,boot,outra:async()=>{const q=await ctx.newPage();q.setDefaultTimeout(20000);q.on('pageerror',e=>errors.push(e.message));return boot(q);},itens:m=>m.locator('.sanItem').allInnerTexts()});
    assert.deepEqual(errors,[]);
    // 0.10.2.0 registrava "Cannot access … before initialization" a cada abertura do Kanban.
    await p.waitForTimeout(300);assert.doesNotMatch(await p.evaluate(()=>JSON.stringify({...localStorage})),/before initialization/);
@@ -89,6 +89,19 @@ async function main(){
   const [nova]=await Promise.all([p.context().waitForEvent('page'),m.locator('.sanItem',{hasText:'DELTA'}).getByText('Achar e abrir o card').click()]);
   await nova.waitForURL(/pipeline_id=1&opportunity_id=14/);
  });
+ await test('Linha fora do padrão nas listas do CRM fica de fora, com aviso, e o resto aparece',async({D,boot,itens})=>{
+  D.linhaRuim=true;const m=await boot();await m.getByText('Conferir agora').click();await m.getByText(/Uma linha das listas do CRM não pôde ser lida e ficou de fora/).waitFor();
+  const t=await itens(m);assert.ok(t.some(x=>/ALFA/.test(x))&&t.some(x=>/DELTA/.test(x))&&!t.some(x=>/OMEGA[\s\S]*R\$ 160/.test(x)));
+ });
+ await test('Fatura paga em parte: cobra só o que falta',async({D,boot,itens})=>{
+  D.inv.find(x=>x[0]===506)[5]='Parcialmente pago';D.pays.push([96,506,4,30,-1]);const m=await boot();await m.getByText('Conferir agora').click();await pronto(m);
+  assert.match((await itens(m)).find(x=>/DELTA[\s\S]*Vencida/.test(x)),/R\$ 40,00/);
+ });
+ await test('Duas abas: só uma lê as listas do CRM, e as duas mostram o mesmo',async({p,D,reads,boot,itens,outra})=>{
+  const a=await boot();await pronto(a);const n=reads.filter(x=>/table$/.test(x)).length;assert.equal(n,2);
+  const b=await outra();await pronto(b);await p.waitForTimeout(1500);assert.equal(reads.filter(x=>/table$/.test(x)).length,2);assert.deepEqual(await itens(b),await itens(a));
+  await a.locator('.sanItem',{hasText:'ALFA'}).getByText('Visto',{exact:true}).click();await b.locator('.sanItem',{hasText:'ALFA'}).waitFor({state:'detached'});
+ },{auto:true});
  await browser.close();console.log('monitor: '+count+' cenários aprovados');
 }
 main().catch(e=>{console.error(e);process.exit(1);});

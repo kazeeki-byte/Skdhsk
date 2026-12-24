@@ -849,7 +849,7 @@ async function performRead(url,opts,scope,as='json'){
  }catch(e){
   if(['AbortError','SyntaxError','TypeError'].includes(e.name))traffic.failure(({AbortError:3,SyntaxError:5,TypeError:4})[e.name],'',scope);
   if(e.name==='AbortError')throw Object.assign(Error('O CRM demorou para responder. Atualize a leitura manualmente.'),{transient:true});
-  if(e.name==='SyntaxError'||e.name==='TypeError')throw Object.assign(Error('Falha de rede ou sessão expirada. Confira a conexão e recarregue a página.'),{transient:e.name==='TypeError'});
+  if(e.name==='SyntaxError'||e.name==='TypeError')throw Object.assign(Error('Falha de rede ou sessão expirada. Confira a conexão e recarregue a página.'),{transient:e.name==='TypeError',net:e.name==='TypeError'});
   throw e;
  }finally{clearTimeout(timer);}
 }
@@ -875,9 +875,11 @@ async function crmCard(k,p,scope='proof',timeoutMs=25000){
  return b;
 }
 // Gravação: o mesmo pedido que o botão do CRM envia. fields = pares de campos ou FormData. onSend roda imediatamente antes de sair. Nunca repete.
+// Sem internet nem chega a sair: assim nada fica em dúvida.
 async function crmPost(url,fields,onSend=()=>{}){
  const c=window.csrfData;if(!c?.token_name||!c.hash)throw Error('Token do CRM não encontrado. Recarregue a página.');
  return traffic.read(async()=>{
+  if(navigator.onLine===false)throw Object.assign(Error('Sem internet. Nada foi enviado.'),{held:true});
   const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),CRM_SAVE_MS),body=fields instanceof FormData?fields:new URLSearchParams(fields);body.set(c.token_name,c.hash);
   onSend();
   try{
@@ -5815,7 +5817,7 @@ function cadPrefs(){const v=read(localStorage,CAD_PREF_KEY);return v&&typeof v==
 function cadPrefSet(k,v){try{persistChecked(localStorage,CAD_PREF_KEY,{...cadPrefs(),[k]:v});}catch{}}
 const CAD_ICONS={copy:'M9 9h11v12H9z M5 15H3V3h11v2',chat:'M21 11a9 9 0 0 1-13 8l-5 2 2-5a9 9 0 1 1 16-5Z M8 11h8 M8 14h5',call:'M4 3h4l2 5-3 2q2 5 7 7l2-3 5 2v4q-1 3-7 0Q4 16 3 6Z',clock:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0 M12 7v5l4 2',arrow:'M4 12h16m-6-6 6 6-6 6',history:'M3 5v6h6 M3 11a9 9 0 1 1 2 7 M12 7v5l4 2',menu:'M5 12h.5m6 0h.5m6 0h.5',undo:'M9 14 4 9l5-5 M4 9h10a6 6 0 0 1 0 12h-3'};
 function cadIcon(k){const ns='http://www.w3.org/2000/svg',s=document.createElementNS(ns,'svg');s.setAttribute('viewBox','0 0 24 24');s.setAttribute('aria-hidden','true');s.setAttribute('class','sr-cad-ico');const pa=document.createElementNS(ns,'path');pa.setAttribute('d',CAD_ICONS[k]||'');s.append(pa);return s;}
-function cadToast(key,text,kind='ok'){const [p,id]=key.split(':');resultMsg={p,id,kind,text};}
+function cadToast(key,text,kind='ok'){const [p,id]=key.split(':');resultMsg={p,id,kind,text};queueMicrotask(quickSync);}
 // Notas "Retomada N/M" do histórico do CRM, com a data do registro. Só leitura.
 function cadHistNotes(d){
  const out=[],names=Object.entries(cadCfg()),seen=new Set();
@@ -8036,6 +8038,7 @@ async function plExecute(){
 async function plRecheck(){
  const p=sanLog?.pipeline,held=plHeldItems();if(!held.length)throw Error('Nenhuma perda para conferir.');
  if(activePipeline()!==p)throw Error('Abra o funil '+(p==='1'?'Comercial':'Renovações')+' para conferir.');
+ if(pid!==p)scan(); // depois do F5 o Kanban ainda não foi lido
  await sanSession(held,async()=>{
   for(const item of held){
    const x={id:item.id,before:{stageName:'',mine:item.mine!==false},sent:{name:'',other:'',note:''}},{state,card}=await plSettle(p,x,[0,3000]);
@@ -8878,8 +8881,16 @@ function jnBefore(job){
  return old&&!old.lite&&old.sig&&old.sig===blockSign(c)?{...old,inter:[]}:jnSnap(job);
 }
 async function jnSettle(job,want){
+ jnPre.clear(); // resposta perdida: os próximos do lote também conferem o CRM antes de enviar
  let snap;for(const ms of [0,700,1500,2000,3000,4000]){if(ms)await wait(ms);snap=await jnSnap(job);if(want.includes(jnJobState(job,snap)))return snap;}
  throw jnStop('A gravação foi enviada, mas o CRM ainda não a mostra.',{lost:true});
+}
+// Enviado e ainda sem aparecer no CRM. Até 90 s depois do envio, volta para a fila e os outros passam na frente. Passado isso, o pedido não chegou: vai mais uma
+// vez, com a mesma chave. Se acontecer de novo, espera a pessoa.
+function jnDoubt(job){
+ const left=job.sent+90000-Date.now();if(left>0)throw jnStop('O CRM ainda não mostra a gravação.',{lost:true,left});
+ if(job.again)throw jnStop('O CRM não mostra esta gravação. Confira o card e tente de novo.');
+ jnJobSet(job,{sent:0,again:1,tries:0});
 }
 // ---------- Envio direto ----------
 const jnWhy=j=>{const t=norm(String(j?.message||j?.error||'')).slice(0,140).replace(/\.$/,'');return t?': '+t:'';};
@@ -8892,6 +8903,7 @@ function jnRefused(job,status){
  if(status===403){if(job.denied)throw jnStop('O CRM não deixa a sua conta gravar neste card.');jnJobSet(job,{denied:1});}
  throw jnStop([401,419].includes(status)?'A sessão do CRM expirou.':'O CRM recusou a gravação'+(status?' (HTTP '+status+')':'')+'.',{pause:true,reload:true});
 }
+const jnKey=k=>'occ_'+k+'_'+Date.now()+'_'+Math.random().toString(36).slice(2,10);
 // Os campos são os do formulário do CRM (conferidos no código da página em 24/12/2026), inclusive o anexo vazio. A chave do pedido não muda se ele for repetido.
 function jnForm(job){
  const f=new FormData();
@@ -8905,7 +8917,7 @@ const jnCardOf=j=>j?.card||j?.data?.card||null;
 function jnNext(job,snap,w){return {...jnAdvance(snap,{note:job.note,at:jnNow(),due:jnDue(job),...w},cadCfg(),ME_ID,{text:payText,dayOf:cadHistDay}),card:w.card};}
 async function jnRegister(job,snap,step){
  const w={kind:'save_interaction',opp:job.id,planned:jnDue(job),me:ME_ID,oldKey:job.key,known:snap.pend.map(x=>x.key)};
- if(!job.idem)jnJobSet(job,{idem:'occ_'+job.id+'_'+Date.now()+'_'+Math.random().toString(36).slice(2,10)});
+ if(!job.idem)jnJobSet(job,{idem:jnKey(job.id)});
  let res=null,refused='';
  if(jnDirectOn()){
   step('gravando');res=await crmPost(CRM_CENTER+'save_interaction/'+job.id,jnForm(job),()=>jnJobSet(job,{sent:Date.now()}));
@@ -8920,7 +8932,8 @@ async function jnRegister(job,snap,step){
  if(refused){persistChecked(localStorage,JN_DIRECT_KEY,{off:VERSION});fault('janela','gravar','envio_direto','operacional',Error(refused),{recoverable:true});}
  rbBoardCard(job.id,res.json);
  if(out.verdict==='confirmed')return jnNext(job,snap,{inter:replyId(res.json.interaction_id),newKey:out.key,card:jnCardOf(res.json)});
- step('conferindo');return jnSettle(job,['concluir','feito']);
+ // Resposta que chegou é o fim da gravação: se o próximo contato não entrou, não adianta esperar por ele.
+ step('conferindo');return jnSettle(job,res.json?.success===true?['concluir','feito','semdata']:['concluir','feito']);
 }
 async function jnComplete(job,snap,step){
  step('concluindo o anterior');
@@ -9027,9 +9040,7 @@ async function jnExec(job){
   jnJobSet(job,{lite:false,key:own?.key||''});
  }
  let state=jnJobState(job,snap);
- // Envio anterior sem resposta: dá até 90 s para o CRM terminar antes de concluir qualquer coisa.
- while(job.sent&&state==='novo'&&Date.now()-job.sent<90000){step('esperando o CRM confirmar');await wait(4000);snap=await jnSnap(job);state=jnJobState(job,snap);}
- if(job.sent&&state==='novo')throw jnStop('O CRM não mostra esta gravação. Confira o card e tente de novo.',{retry:true});
+ if(job.sent&&state==='novo')jnDoubt(job);
  if(state==='mudou')throw jnStop('O compromisso do card mudou no CRM. Descarte e refaça.');
  if(state==='novo'){
   if((pending()?.key||'')!==(job.key||''))throw jnStop('O compromisso do card mudou no CRM. Descarte e refaça.');
@@ -9076,8 +9087,10 @@ async function jnRunOne(job){
    fault('janela','gravar',job.how,'operacional',e,{recoverable:true});const tries=job.tries||0;
    if(!jnQueue().some(x=>x.jid===job.jid))return;
    if(e.pause||traffic.snapshot().reload){jnJobSet(job,{st:'fila'});jnRun.pause=e.message;jnRun.reload=!!e.reload||!!traffic.snapshot().reload;}
-   // Pausa pedida pelo CRM ou internet fora do ar: não conta como tentativa. O resto volta para a fila com espera crescente; cada volta começa conferindo.
+   // Cada volta à fila começa conferindo o card no CRM. Pausa pedida pelo CRM e falta de conexão não são problema do card: não contam como tentativa.
    else if(e.held||navigator.onLine===false)jnJobSet(job,{st:'fila',after:Date.now()+5000});
+   else if(e.net){const away=(job.away||0)+1;jnJobSet(job,{st:'fila',away,after:Date.now()+JN_WAITS[Math.min(away,JN_WAITS.length)-1]});}
+   else if(e.left)jnJobSet(job,{st:'fila',tries:tries+1,after:Date.now()+Math.min(e.left+200,JN_WAITS[Math.min(tries,JN_WAITS.length-1)])});
    else if((e.lost||e.transient)&&tries<JN_WAITS.length)jnJobSet(job,{st:'fila',tries:tries+1,after:Date.now()+JN_WAITS[tries]});
    else{jnJobSet(job,{st:'erro',err:e.message});jnSay(jnName(job.id)+': não gravou. '+e.message);}
    return;
@@ -9099,16 +9112,17 @@ async function jnWork(){
   while(!jnRun.pause){
    const {job,left}=jnNextJob();if(!job&&!left)break;
    if(traffic.snapshot().reload){jnRun.pause='A sessão do CRM expirou.';jnRun.reload=true;break;}
-   if(!job||traffic.paused('proof')){jnRun.step=job?'esperando o CRM voltar':navigator.onLine===false?'sem internet, esperando voltar':'esperando para tentar de novo';jnDrawFoot();await jnRest(job?2000:Math.min(left,5000));continue;}
+   const off=navigator.onLine===false;
+   if(off||!job||traffic.paused('proof')){jnRun.step=off?'sem internet, esperando voltar':job?'esperando o CRM voltar':'esperando para tentar de novo';jnDrawFoot();await jnRest(off?5000:job?2000:Math.min(left,5000));continue;}
    await jnPreload();await jnRunOne(job);jnDraw();
   }
  });}catch(e){jnRun.pause=e.message;fault('janela','fila','rodar','critica',e,{recoverable:true});}
  finally{jnRun.running=jnRun.mine=false;jnRun.job='';jnRun.step='';jnDraw();}
 }
-function jnRetry(jid){const j=jnQueue().find(x=>x.jid===jid);if(!j)return;jnJobSet(j,{st:'fila',err:'',sent:0,tries:0,after:0});jnWork();}
+function jnRetry(jid){const j=jnQueue().find(x=>x.jid===jid);if(!j)return;jnJobSet(j,{st:'fila',err:'',sent:0,again:0,tries:0,after:0});jnWork();}
 window.addEventListener('beforeunload',e=>{if(!jnRun.leaving&&(jnRun.job||jnPending)){e.preventDefault();e.returnValue='';}});
-// Pedido novo em outra aba: esta entra na espera da trava, para continuar se a outra for fechada. Também atualiza o que aparece como "gravando".
-window.addEventListener('storage',e=>{const k=storageKey(e);if(k===null||k.startsWith(JN_JOB_KEY)){if(e.oldValue===null&&e.newValue!==null)jnWork();jnDraw();}});
+// Pedido novo em outra aba: quem grava é ela, onde a pessoa está. Esta entra na espera da trava pouco depois, para continuar se a outra for fechada.
+window.addEventListener('storage',e=>{const k=storageKey(e);if(k===null||k.startsWith(JN_JOB_KEY)){if(e.oldValue===null&&e.newValue!==null)wait(1500).then(jnWork);jnDraw();}});
 // 0.10.0.0: Janela nova, aba Cadência. Uma tabela cliente × tentativas, um clique por ação, sem confirmação: a ação aparece na hora, fica
 // 6 segundos esperando um Desfazer quando é em lote (um cliente só grava na hora, pedido do Caio em 24/12/2026) e só então entra na fila de gravação (91-gravacao.js). Nada aqui envia mensagem a cliente.
 const JN_UNDO_MS=6000;
@@ -9453,17 +9467,20 @@ let jnHeard=null;
 function jnTell(t,data={}){try{jnBus?.postMessage({v:VERSION,t,...data});}catch{}}
 function jnTellList(){jnTell('lista',{at:jnRead.at,info:[...jnInfo]});}
 function jnTellBoard(p){const b=ifBoards[p];if(b)jnTell('quadro',{p,at:b.at,stages:b.stages,cards:[...b.cards]});}
+// Pergunta às outras abas o que já leram. Quem tem a carteira manda tudo e termina com 'fim'; sem resposta em 250 ms, ninguém tem.
 async function jnAsk(){if(!jnBus)return;jnTell('oi');await Promise.race([wait(250),new Promise(r=>{jnHeard=r;})]);jnHeard=null;}
 if(jnBus)jnBus.onmessage=({data:m})=>{
  if(m?.v!==VERSION)return;
  try{
   if(m.t==='oi'){
-   if(jnRead.complete&&!jnRead.running&&Date.now()-jnRead.at<JN_FRESH)jnTellList();
+   const ready=jnRead.complete&&!jnRead.running&&Date.now()-jnRead.at<JN_FRESH;if(ready)jnTellList();
    for(const p of Object.keys(ifBoards))if(ifBoards[p]&&Date.now()-ifBoards[p].at<JN_FRESH)jnTellBoard(p);
    if(monState.pays&&Date.now()<monState.next)monShare(true);
-  }else if(m.t==='lista'){
+   if(ready)jnTell('fim');
+  }else if(m.t==='fim')jnHeard?.();
+  else if(m.t==='lista'){
    if(jnRead.running||!(m.at>jnRead.at))return;
-   jnInfo.clear();for(const [k,x] of m.info)jnInfo.set(k,x);ifRetouch(m.at);jnRead.complete=true;jnRead.at=m.at;jnHeard?.();jnDraw();
+   jnInfo.clear();for(const [k,x] of m.info)jnInfo.set(k,x);ifRetouch(m.at);jnRead.complete=true;jnRead.at=m.at;jnDraw();
   }else if(m.t==='quadro'){
    if(!DEFAULTS[m.p]||!(m.at>(ifBoards[m.p]?.at||0)))return;
    ifBoards[m.p]={at:m.at,stages:m.stages,cards:new Map(m.cards)};for(const [k,c] of m.cards)ifNames.set(k,c.nome);ifRetouch(m.at);jnDraw();
@@ -9606,22 +9623,19 @@ async function ifLose(job,step){
  // Em lote, a leitura em bloco e a lista de motivos já conferida valem por um card inteiro.
  step('conferindo');let c=jnPreCard(job),b=null;
  if(!c||Date.now()-ifReasons.at>6e5||!ifReasonIn(ifReasons.list,R)){b=await plLoad(job.id,job.p);c=b.opportunity;ifReasons={at:Date.now(),list:b.loss_reasons};}
- let state=at(c);
- // Envio anterior sem resposta: espera o CRM por até 90 s e nunca manda a perda de novo.
- while(job.sent&&state==='open'&&Date.now()-job.sent<90000){step('esperando o CRM confirmar');await wait(4000);b=await plLoad(job.id,job.p);c=b.opportunity;state=at(c);}
- const seen=job.before||{mine:id(c.owner_id)===ME_ID,stageName:''};
+ const state=at(c),seen=job.before||{mine:id(c.owner_id)===ME_ID,stageName:''};
  if(state==='lost')return {card:c,json:null,before:seen};
  if(state==='reason')throw jnStop(job.sent?'O CRM marcou como perdido com outro motivo. Confira o card.':'O card já estava perdido, com outro motivo.');
  if(state!=='open')throw jnStop('O card já foi encerrado no CRM.');
- if(job.sent)throw jnStop('O CRM não mostra esta perda. Confira o card antes de repetir.');
+ if(job.sent)jnDoubt(job);
  const before=plBefore(b?plFromLoad(b):c,{k:job.id,p:job.p,me:ME_ID});
  if(before.reason)throw jnStop(before.reason);
  if(before.owner!==(job.owner||''))throw jnStop('O card mudou de responsável no CRM. Descarte e refaça.');
  if(b&&b.permissions?.mark_lost!==true)throw jnStop('Sua conta não tem permissão para marcar perdido neste card.');
  if(!ifReasonIn(ifReasons.list,R))throw jnStop('A lista de motivos do CRM mudou. Nada foi gravado.');
  const now=new Date(),time=String(now.getHours()).padStart(2,'0')+':'+String(now.getMinutes()).padStart(2,'0');
- step('gravando');
- const res=await crmPost('/admin/crm_kanban360/opportunity_center/mark_lost/'+job.id,plFields({lock:before.lock,reason:R,note:'',date:followDate(0,now),time,owner:before.mine?ME_ID:before.closer,cancel:true,key:'occ_'+job.id+'_'+Date.now()+'_'+Math.random().toString(36).slice(2,10)}),
+ step('gravando');if(!job.idem)jnJobSet(job,{idem:jnKey(job.id)});
+ const res=await crmPost(CRM_CENTER+'mark_lost/'+job.id,plFields({lock:before.lock,reason:R,note:'',date:followDate(0,now),time,owner:before.mine?ME_ID:before.closer,cancel:true,key:job.idem}),
   ()=>jnJobSet(job,{sent:Date.now(),before:{mine:before.mine,stageName:before.stageName}}));
  // A resposta traz o card já perdido, com o motivo: é a prova. Sem isso, relê.
  const back=jnCardOf(res.json);if(res.reply==='ok'&&at(back)==='lost')return {card:back,json:res.json,before};
@@ -9638,7 +9652,7 @@ async function ifLose(job,step){
  if(got.state==='lost')return {card:got.card,json:res.json,before};
  if(got.state==='reason')throw jnStop('O CRM marcou como perdido com outro motivo. Confira o card.');
  if(refused&&got.state==='open'){jnJobSet(job,{sent:0});throw jnStop('O CRM não aceitou'+(ifWhy(res.json)||(res.status===409?': o card mudou':''))+'. O card continua aberto.');}
- throw jnStop('O CRM ainda não mostra a perda.',{lost:true});
+ jnPre.clear();throw jnStop('O CRM ainda não mostra a perda.',{lost:true});
 }
 // Tag, responsável e etapa. Cada passo confere o card e refaz a conta do que falta, então repetir depois de uma queda é seguro. Quando a resposta do CRM já
 // mostra o card como ficou, ela é a conferência; sem ela, relê. Trocar de responsável muda as permissões: aí relê, a não ser que seja o último passo.
@@ -10169,12 +10183,15 @@ function ifFunil(p){if(ifV.p===p)return;ifV.p=p;ifOwnMarks.clear();ifV.f={...ifV
 // Lê o que falta: a cadência dos seus cards e, depois, os cards de todos do funil escolhido. Uma aba lê por vez; quem espera recebe pronto o que a outra leu.
 async function ifFeed(force=false){
  if(!ifOn()||ifV.min&&!force||!DEFAULTS[ifV.p]||ifV.feeding)return;ifV.feeding=true;
- const old=x=>!x||Date.now()-x>JN_FRESH,gap=()=>[...jnInfo.keys()].some(k=>!jnCards()[k]);
+ const old=x=>!x||Date.now()-x>JN_FRESH,list=()=>force||old(jnRead.at)||[...jnInfo.keys()].some(k=>!jnCards()[k]),board=()=>force||old(ifBoards[ifV.p]?.at);
  try{
   jnRead.stop=false;if(!force&&!jnRead.at)await jnAsk();
-  if(force||old(jnRead.at)||old(ifBoards[ifV.p]?.at)||gap())await navigator.locks.request('sphubs-janela-leitura',async()=>{
-   if(force||old(jnRead.at)||gap())await jnReadAll(force);
-   if(!jnRead.stop&&(force||old(ifBoards[ifV.p]?.at))&&!traffic.paused('batch'))await ifReadBoard(ifV.p);
+  const began=Date.now();
+  if(list()||board())await navigator.locks.request('sphubs-janela-leitura',async()=>{
+   // Esperou outra aba ler: o que ela leu pode ainda estar a caminho. Pergunta antes de pedir de novo ao CRM.
+   if(!force&&Date.now()-began>50)await jnAsk();
+   if(list())await jnReadAll(force);
+   if(!jnRead.stop&&board()&&!traffic.paused('batch'))await ifReadBoard(ifV.p);
   });
  }catch(e){fault('interface','leitura','geral','operacional',e,{recoverable:true});}finally{ifV.feeding=false;ifDraw();}
 }
@@ -10367,7 +10384,8 @@ function postponePrefillCheck(modal,fresh){
 }
 try{window.jQuery?.(document).on('show.bs.modal.sphubsPostpone shown.bs.modal.sphubsPostpone','#crm360-modal-postpone',function(e){if(e.target===this)try{postponePrefillCheck(this,e.type==='show');}catch(err){fault('crm','reagendar','conferir_data','operacional',err);}});}catch(e){fault('crm','reagendar','observar_janela','operacional',e);}
 try{window.jQuery?.(document).on('hidden.bs.modal.sphubsPostpone','#crm360-modal-postpone',()=>{postponeFix.until=Date.now()+15000;clearTimeout(postponeFix.timer);postponeFix.timer=setTimeout(postponeFixRun,200);});}catch(e){fault('crm','reagendar','observar_fechamento','operacional',e);}
-observeCRM();setInterval(()=>{if(document.hidden)return;try{panelFoldSync();}catch(e){fault('crm','paineis','recolher','operacional',e);}try{observeCRM();}catch(e){fault('crm','observar','card','operacional',e);}},750);
+// 0.12.0.0: a faixa do painel antigo é conferida uma vez por volta. Antes ela se mantinha em dia por acaso, pelo laço que redesenhava o card ~8 vezes por segundo.
+observeCRM();setInterval(()=>{if(document.hidden)return;try{panelFoldSync();}catch(e){fault('crm','paineis','recolher','operacional',e);}try{observeCRM();if(!document.documentElement.classList.contains('sphubs-nova')&&drawer())quickSync();}catch(e){fault('crm','observar','card','operacional',e);}},750);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden){observeCRM();if(boardSyncLate&&boardNeedsSync())boardSyncNow();else boardSyncLate=false;if(!body.hidden&&currentTab==='day'){dayRender();}}});
 document.addEventListener('change',e=>{if(e.target?.id==='crm360-pipeline-select'){endLossWatch(resultLostWatch);resultPending=null;payClientCache.clear();setTimeout(()=>syncBoardMarks(),250);setTimeout(()=>{if(!body.hidden&&currentTab==='day'){dayRender();}},200);}});
 

@@ -1,4 +1,6 @@
 // node tests/atendimento.cjs com Playwright, Chromium e jQuery 3. Sem acesso ao CRM.
+// FILTRO=texto roda só os cenários com esse texto. PARTE=1/3 roda um terço deles, para dividir a suíte em processos paralelos.
+// Um cenário que falha não interrompe os outros: a lista das falhas sai no fim, e o processo termina com erro.
 const {chromium}=require('playwright');
 // 0.9.0.0: Cadência, Carteira e Lote ficam em Mais ▾ no painel.
 async function area(root,name){const b=root.locator('nav button',{hasText:name}).first();if(!await b.isVisible())await root.getByText('Mais ▾',{exact:true}).click();await b.click();}
@@ -9,10 +11,12 @@ const script=path.join(__dirname,'..','sphubs-gerenciador.user.js');
 const fixture=path.join(__dirname,'central.js');
 
 async function run(browser){
- const errors=[],externas=[];
- let count=0;
+ const errors=[],externas=[],falhas=[],[parte,partes]=(process.env.PARTE||'1/1').split('/').map(Number);
+ let count=0,vez=0;
  async function test(name,fn,pipeline='1',ids=['22','11'],before=null){
   if(process.env.FILTRO&&!new RegExp(process.env.FILTRO,'i').test(name))return;
+  if(vez++%partes!==parte-1)return;
+  errors.length=externas.length=0;
   const p=await browser.newPage({timezoneId:'America/Sao_Paulo',viewport:{width:1300,height:860},serviceWorkers:'block'});
   p.setDefaultTimeout(5000);
   p.on('pageerror',e=>errors.push(e.message));
@@ -43,8 +47,8 @@ async function run(browser){
   }catch(e){
    console.error(await p.evaluate(()=>({abertos,gravados,
     painel:document.querySelector('#sphubs-carteira-v02')?.shadowRoot.querySelector('.panel')?.innerText.slice(0,400),
-    status:document.querySelector('.sphubs-result')?.innerText})),errors);
-   throw e;
+    status:document.querySelector('.sphubs-result')?.innerText})).catch(()=>null),errors);
+   falhas.push(name);console.error('FALHOU',name,'\n',e);
   }finally{await p.close();}
  }
  // 0.8.9.0: Preparar venda, Mensagens e Conferir Ganho ficam no menu ⋯ da faixa do card.
@@ -665,135 +669,56 @@ async function run(browser){
   await ui.getByText('Exemplo LTDA',{exact:true}).waitFor();
   await noWrite(p);
  });
- await test('Blocos de vencidos avançam de 20 para 3 sem consultar o CRM',async p=>{
-  await analyze(p,false);
-  const ui=panel(p);
-  await p.evaluate(()=>{
-   const base=document.querySelector('.crm360-card[data-opportunity-id="11"]');
-   for(let n=100;n<123;n++){
-    const card=base.cloneNode(true);card.dataset.opportunityId=n;
-    card.querySelector('a').dataset.crm360OpenOpportunity=n;
-    const sig=card.querySelector('.crm360-card-task-signal');
-    sig.className='crm360-card-task-signal crm360-card-task-signal--overdue';sig.dataset.taskSignalStatus='overdue';
-    // 0.9.0.0: sem a importação do Google, o responsável vem do próprio card.
-    card.setAttribute('data-owner-id','137');card.dataset.nextDueAt='2020-01-01 09:00:00';
-    base.parentElement.append(card);
-   }
-   reads.length=0;
-  });
-  await area(ui,'Lote');
-  await ui.getByText('Reagendar lote',{exact:true}).click();
-  await ui.getByText('Meus vencidos',{exact:true}).click();
-  p.once('dialog',d=>d.accept());
-  await ui.getByText(/23 seus vencidos/).waitFor();
-  await ui.getByText('Levar 20 ao lote (3 ficam para o próximo bloco)',{exact:true}).click();
-  await ui.getByText(/^20 vencidos seus marcados.*3 continuam selecionados/).waitFor();
-  p.once('dialog',d=>d.accept());
-  await ui.getByText('Levar 3 ao lote',{exact:true}).click();
-  await ui.getByText(/^3 vencidos seus marcados/).waitFor();
-  assert.equal(await p.evaluate(()=>reads.filter(([url])=>url.includes('/load/')).length),0);
-  await noWrite(p);
+ // Vencidos do painel antigo. Até a 0.9.6 havia uma prévia em blocos de 20; desde a 0.9.7.0 o lote é um botão só, com a conferência dentro dele (tests/lote.cjs).
+ const vencer=(p,lista)=>p.evaluate(lista=>{
+  const pad=n=>String(n).padStart(2,'0'),day=n=>{const d=new Date();d.setDate(d.getDate()-n);return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())+' 09:00:00';};
+  window.calls=[];window.fetch=async url=>{calls.push(String(url));throw new TypeError('sem rede');};
+  const base=document.querySelector('.crm360-card[data-opportunity-id="11"]');
+  for(const {k,owner,late,tag} of lista){
+   let c=document.querySelector('.crm360-card[data-opportunity-id="'+k+'"]');
+   if(!c){c=base.cloneNode(true);c.dataset.opportunityId=k;c.querySelector('a').dataset.crm360OpenOpportunity=k;c.removeAttribute('data-owner-id');base.parentElement.append(c);}
+   const sig=c.querySelector('.crm360-card-task-signal');sig.className='crm360-card-task-signal crm360-card-task-signal--overdue';sig.dataset.taskSignalStatus='overdue';
+   if(owner)c.setAttribute('data-owner-id',owner);c.dataset.nextDueAt=day(late);
+   if(tag){const t=document.createElement('span');t.className='crm360-card-tag';t.title='Caio';t.textContent='Caio';c.append(t);}
+  }
+ },lista);
+ await test('Vencidos: 23 cards seus entram de uma vez, sem consultar o CRM',async p=>{
+  await analyze(p,false);const ui=panel(p);
+  await vencer(p,Array.from({length:23},(_,i)=>({k:String(100+i),owner:'137',late:30})));
+  await area(ui,'Lote');await ui.getByText('Reagendar lote',{exact:true}).click();await ui.getByRole('button',{name:/^Meus atrasados/}).click();
+  await ui.getByText('23 cards para reagendar',{exact:true}).waitFor();await ui.getByText('Reagendar 23 cards',{exact:true}).waitFor();
+  assert.deepEqual(await p.evaluate(()=>calls),[]);await noWrite(p);
  },'2');
- await test('Consulta direta dos meus vencidos usa só GET, bloqueia ambiguidades e não abre cards',async p=>{
-  await analyze(p,false);
-  const ui=panel(p);
-  await p.evaluate(()=>{
-   window.calls=[];
-   for(const el of document.querySelectorAll('.crm360-card-task-signal')){
-    el.className='crm360-card-task-signal crm360-card-task-signal--overdue';
-    el.dataset.taskSignalStatus='overdue';
-   }
-   window.fetch=async(url,opt)=>{
-    calls.push([url,opt?.method||'GET']);
-    const id=url.split('?')[0].split('/').pop();
-    const data=url.includes('/load/')?{bootstrap:{current_staff_id:137,opportunity:{id,pipeline_id:2,stage_id:1,owner_id:id==='33'?24:137,status:'open'},next_activity:{id:'1'+id,due_at:'2020-01-01 13:00:00',owner_id:137}}}:{opportunity_id:id,counts:{activity_pending:id==='11'?2:1,activity_overdue:1},items:[]};
-    return new Response(JSON.stringify({data}));
-   };
-  });
-  await area(ui,'Lote');
-  await ui.getByText('Reagendar lote',{exact:true}).click();
-  await ui.getByText('Consultar responsáveis dos vencidos').click();
-  await ui.getByText(/2 seus vencidos/).waitFor();
-  p.once('dialog',d=>d.accept());
-  await ui.getByText('Levar 2 ao lote',{exact:true}).click();
-  await ui.getByText('Conferir pelo servidor (sem gravar)').click();
-  await ui.getByText(/1 liberados · 1 bloqueados/).waitFor();
-  await ui.getByText(/Histórico sem confirmação/).waitFor();
-  assert.equal(await ui.getByText('Reagendar 1 cards aprovados').isDisabled(),true);
-  assert.equal(await p.evaluate(()=>calls.length===7&&calls.every(([,m])=>m==='GET')),true);
-  await noWrite(p);
- },'2');
- await test('Meus vencidos lê o responsável do card, filtra por atraso e destaca no Kanban sem consultar o CRM',async p=>{
-  await analyze(p,false);
-  const ui=panel(p);
-  await p.evaluate(()=>{
-   window.calls=[];window.fetch=async url=>{calls.push(url);throw Error('sem rede');};
-   const pad=n=>String(n).padStart(2,'0'),day=n=>{const d=new Date();d.setDate(d.getDate()-n);return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())+' 09:00:00';};
-   for(const [k,owner,late] of [['11','137',10],['22','137',2],['33','24',20]]){
-    const c=document.querySelector('.crm360-card[data-opportunity-id="'+k+'"]'),sig=c.querySelector('.crm360-card-task-signal');
-    sig.className='crm360-card-task-signal crm360-card-task-signal--overdue';sig.dataset.taskSignalStatus='overdue';
-    c.setAttribute('data-owner-id',owner);c.dataset.nextDueAt=day(late);
-   }
-   const c=document.querySelector('.crm360-card[data-opportunity-id="11"]').cloneNode(true);
-   c.dataset.opportunityId='44';c.querySelector('a').dataset.crm360OpenOpportunity='44';c.removeAttribute('data-owner-id');c.dataset.nextDueAt=day(4);
-   const tag=document.createElement('span');tag.className='crm360-card-tag';tag.title='Caio';tag.textContent='Caio';c.append(tag);
-   document.querySelector('.crm360-card[data-opportunity-id="11"]').parentElement.append(c);
-  });
-  await area(ui,'Lote');
-  await ui.getByText('Reagendar lote',{exact:true}).click();
-  await ui.getByText('Meus vencidos',{exact:true}).click();
-  await ui.getByText(/^3 seus vencidos \(3 fora da cadência · 0 em cadência, não marcados\) · 4 vencidos no Kanban carregado · 1 de outros · 0 sem responsável identificado · 2 identificados pelo card · 1 pela tag Caio/).waitFor();
-  await ui.getByText(/Vencido há 4 dias .*Seu \(pela tag Caio\)/).waitFor();
-  await ui.getByText('Vencido há 10 dias',{exact:false}).waitFor();
-  await ui.getByLabel('Atraso mínimo').selectOption('7');
-  assert.equal(await ui.getByLabel('Selecionar vencido 22').count(),0);
-  await ui.getByText('Desmarcar do filtro',{exact:true}).click();
-  await ui.getByText('2 selecionados',{exact:true}).waitFor();
-  await ui.getByLabel('Atraso mínimo').selectOption('0');
-  await ui.getByLabel('Selecionar vencido 44').uncheck();
-  await ui.getByText(/Destacar meus vencidos no Kanban/).click();
+ await test('Vencidos: responsável pelo card ou pela tag, filtro por atraso e destaque no Kanban',async p=>{
+  await analyze(p,false);const ui=panel(p);
+  await vencer(p,[{k:'11',owner:'137',late:10},{k:'22',owner:'137',late:2},{k:'33',owner:'24',late:20},{k:'44',late:4,tag:true}]);
+  await area(ui,'Lote');await ui.getByText('Reagendar lote',{exact:true}).click();await ui.getByRole('button',{name:/^Meus atrasados/}).click();
+  await ui.getByText('3 cards para reagendar',{exact:true}).waitFor();await ui.getByText('Escolher cards',{exact:true}).click();
+  await ui.getByText(/^3 vencidos seus: 3 fora da cadência e 0 em cadência \(não marcados\)\. 1 de outros · 0 sem responsável identificado/).waitFor();
+  await ui.getByText(/Vencido há 4 dias .*Seu \(pela tag Caio\)/).waitFor();await ui.getByText(/Vencido há 10 dias .*Seu \(pelo card\)/).waitFor();
+  // Só o card sem o responsável escrito é perguntado ao CRM, num pedido. Sem resposta, vale a tag.
+  await ui.getByText(/Não consegui conferir todos os responsáveis/).waitFor();assert.deepEqual(await p.evaluate(()=>calls.map(u=>u.split('/').pop())),['cards-status']);
+  await ui.getByLabel('Atraso mínimo').selectOption('7');assert.equal(await ui.getByLabel('Selecionar vencido 22').count(),0);
+  await ui.getByText('Desmarcar os da lista',{exact:true}).click();await ui.getByText('2 cards para reagendar',{exact:true}).waitFor();
+  await ui.getByLabel('Atraso mínimo').selectOption('0');await ui.getByLabel('Selecionar vencido 44').uncheck();await ui.getByText('1 card para reagendar',{exact:true}).waitFor();
+  await ui.getByLabel(/Destacar no Kanban/).check();
   assert.deepEqual(await p.evaluate(()=>['11','22','33'].map(k=>document.querySelector('.crm360-card[data-opportunity-id="'+k+'"]').getAttribute('data-sphubs-due-focus'))),['mine','picked','dim']);
-  p.once('dialog',d=>d.accept());
-  await ui.getByText('Levar 1 ao lote',{exact:true}).click();
-  await ui.getByText(/^1 vencidos seus marcados/).waitFor();
-  assert.deepEqual(await p.evaluate(()=>[...document.querySelectorAll('[data-sphubs-board-mark] input:checked')].map(x=>x.closest('.crm360-card').dataset.opportunityId)),['22']);
-  await ui.getByText(/Destacar meus vencidos no Kanban/).click();
-  assert.equal(await p.evaluate(()=>document.querySelectorAll('[data-sphubs-due-focus]').length),0);
-  assert.equal(await p.evaluate(()=>calls.length),0);
+  await ui.getByLabel(/Destacar no Kanban/).uncheck();assert.equal(await p.evaluate(()=>document.querySelectorAll('[data-sphubs-due-focus]').length),0);
   await noWrite(p);
  },'2');
  // 0.9.5.1: em cadência fica fora da marcação automática; o Meu dia abre direto a lista dos atrasados fora da cadência.
- await test('Meus vencidos separa os cards em cadência e o Meu dia abre a lista pronta',async p=>{
-  await analyze(p,false);
-  const ui=panel(p);
-  await p.evaluate(()=>{
-   window.calls=[];window.fetch=async url=>{calls.push(url);throw Error('sem rede');};
-   const pad=n=>String(n).padStart(2,'0'),day=n=>{const d=new Date();d.setDate(d.getDate()-n);return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());};
-   for(const [k,late] of [['11',10],['22',2]]){
-    const c=document.querySelector('.crm360-card[data-opportunity-id="'+k+'"]'),sig=c.querySelector('.crm360-card-task-signal');
-    sig.className='crm360-card-task-signal crm360-card-task-signal--overdue';sig.dataset.taskSignalStatus='overdue';
-    c.setAttribute('data-owner-id','137');c.dataset.nextDueAt=day(late)+' 09:00:00';
-   }
-   localStorage.setItem('sphubs-cadencia-v085',JSON.stringify({'2':{'11':{c:'renovacao',n:1,start:day(12),next:day(10),st:'ativa'}}}));
-  });
-  await area(ui,'Meu dia');
-  const chip=ui.locator('.dayChip',{hasText:'fora da cadência'});
-await chip.getByText(/2 seus · 1 fora da cadência/).waitFor();
-  await chip.click();
-  await ui.getByText(/^2 seus vencidos \(1 fora da cadência · 1 em cadência, não marcados\)/).waitFor();
-  assert.equal(await ui.getByLabel('Mostrar').inputValue(),'free');
-  assert.equal(await ui.getByLabel('Selecionar vencido 11').count(),0);
-  assert.equal(await ui.getByLabel('Selecionar vencido 22').isChecked(),true);
-  await ui.getByLabel('Mostrar').selectOption('mine');
-  await ui.getByText(/em cadência: reagendar aqui tira o card do ritmo/).waitFor();
-  assert.equal(await ui.getByLabel('Selecionar vencido 11').isChecked(),false);
-  await ui.getByText('Marcar todos do filtro',{exact:true}).click();
-  assert.equal(await ui.getByLabel('Selecionar vencido 11').isChecked(),false);
-  await ui.getByText('1 selecionados',{exact:true}).waitFor();
-  await ui.getByLabel('Selecionar vencido 11').check();
-  await ui.getByText('2 selecionados',{exact:true}).waitFor();
-  assert.equal(await p.evaluate(()=>calls.length),0);
-  await noWrite(p);
+ await test('Vencidos: os em cadência não são marcados sozinhos e o Meu dia abre a lista pronta',async p=>{
+  await analyze(p,false);const ui=panel(p);
+  await vencer(p,[{k:'11',owner:'137',late:10},{k:'22',owner:'137',late:2}]);
+  await p.evaluate(()=>{const d=n=>{const x=new Date();x.setDate(x.getDate()-n);return x.toLocaleDateString('sv-SE');};localStorage.setItem('sphubs-cadencia-v085',JSON.stringify({'2':{'11':{c:'renovacao',n:1,start:d(12),next:d(10),st:'ativa'}}}));});
+  await area(ui,'Meu dia');const chip=ui.locator('.dayChip',{hasText:'fora da cadência'});await chip.getByText(/2 seus · 1 fora da cadência/).waitFor();await chip.click();
+  await ui.getByText('1 card para reagendar',{exact:true}).waitFor();await ui.getByText('Escolher cards',{exact:true}).click();
+  await ui.getByText(/^2 vencidos seus: 1 fora da cadência e 1 em cadência \(não marcados\)/).waitFor();
+  assert.equal(await ui.getByLabel('Mostrar').inputValue(),'free');assert.equal(await ui.getByLabel('Selecionar vencido 11').count(),0);assert.equal(await ui.getByLabel('Selecionar vencido 22').isChecked(),true);
+  await ui.getByLabel('Mostrar').selectOption('mine');await ui.getByText(/em cadência: reagendar aqui tira o card do ritmo/).waitFor();
+  await ui.getByText('Marcar os da lista',{exact:true}).click();assert.equal(await ui.getByLabel('Selecionar vencido 11').isChecked(),false);await ui.getByText('1 card para reagendar',{exact:true}).waitFor();
+  await ui.getByLabel('Selecionar vencido 11').check();await ui.getByText('2 cards para reagendar',{exact:true}).waitFor();
+  assert.deepEqual(await p.evaluate(()=>calls),[]);await noWrite(p);
  },'2');
  // 0.8.10.0: Meus sem compromisso → agenda. Tag Caio pré-seleciona; a Leitura (abre o card, sem gravar) confirma antes de entrar na fila.
  for(const aceita of [true,false])await test('Meus sem compromisso '+(aceita?'lê os da tag Caio e leva à fila de compromissos':'sem leitura não entra na fila'),async p=>{
@@ -2103,6 +2028,8 @@ await chip.getByText(/2 seus · 1 fora da cadência/).waitFor();
   assert.deepEqual(c.filter(x=>x.startsWith('ia-')),['ia-abrir','ia-recolher']);
   await noWrite(p);
  },'1',undefined,()=>{window.paineisNovos=true;});
+ console.log('atendimento: '+count+' cenários aprovados'+(falhas.length?', '+falhas.length+' com falha:\n- '+falhas.join('\n- '):''));
+ if(falhas.length)process.exitCode=1;
 }
 (async()=>{
  const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||undefined});

@@ -215,6 +215,7 @@ async function plExecute(){
 async function plRecheck(){
  const p=sanLog?.pipeline,held=plHeldItems();if(!held.length)throw Error('Nenhuma perda para conferir.');
  if(activePipeline()!==p)throw Error('Abra o funil '+(p==='1'?'Comercial':'Renovações')+' para conferir.');
+ if(pid!==p)scan(); // depois do F5 o Kanban ainda não foi lido
  await sanSession(held,async()=>{
   for(const item of held){
    const x={id:item.id,before:{stageName:'',mine:item.mine!==false},sent:{name:'',other:'',note:''}},{state,card}=await plSettle(p,x,[0,3000]);

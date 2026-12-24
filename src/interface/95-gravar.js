@@ -129,22 +129,19 @@ async function ifLose(job,step){
  // Em lote, a leitura em bloco e a lista de motivos já conferida valem por um card inteiro.
  step('conferindo');let c=jnPreCard(job),b=null;
  if(!c||Date.now()-ifReasons.at>6e5||!ifReasonIn(ifReasons.list,R)){b=await plLoad(job.id,job.p);c=b.opportunity;ifReasons={at:Date.now(),list:b.loss_reasons};}
- let state=at(c);
- // Envio anterior sem resposta: espera o CRM por até 90 s e nunca manda a perda de novo.
- while(job.sent&&state==='open'&&Date.now()-job.sent<90000){step('esperando o CRM confirmar');await wait(4000);b=await plLoad(job.id,job.p);c=b.opportunity;state=at(c);}
- const seen=job.before||{mine:id(c.owner_id)===ME_ID,stageName:''};
+ const state=at(c),seen=job.before||{mine:id(c.owner_id)===ME_ID,stageName:''};
  if(state==='lost')return {card:c,json:null,before:seen};
  if(state==='reason')throw jnStop(job.sent?'O CRM marcou como perdido com outro motivo. Confira o card.':'O card já estava perdido, com outro motivo.');
  if(state!=='open')throw jnStop('O card já foi encerrado no CRM.');
- if(job.sent)throw jnStop('O CRM não mostra esta perda. Confira o card antes de repetir.');
+ if(job.sent)jnDoubt(job);
  const before=plBefore(b?plFromLoad(b):c,{k:job.id,p:job.p,me:ME_ID});
  if(before.reason)throw jnStop(before.reason);
  if(before.owner!==(job.owner||''))throw jnStop('O card mudou de responsável no CRM. Descarte e refaça.');
  if(b&&b.permissions?.mark_lost!==true)throw jnStop('Sua conta não tem permissão para marcar perdido neste card.');
  if(!ifReasonIn(ifReasons.list,R))throw jnStop('A lista de motivos do CRM mudou. Nada foi gravado.');
  const now=new Date(),time=String(now.getHours()).padStart(2,'0')+':'+String(now.getMinutes()).padStart(2,'0');
- step('gravando');
- const res=await crmPost('/admin/crm_kanban360/opportunity_center/mark_lost/'+job.id,plFields({lock:before.lock,reason:R,note:'',date:followDate(0,now),time,owner:before.mine?ME_ID:before.closer,cancel:true,key:'occ_'+job.id+'_'+Date.now()+'_'+Math.random().toString(36).slice(2,10)}),
+ step('gravando');if(!job.idem)jnJobSet(job,{idem:jnKey(job.id)});
+ const res=await crmPost(CRM_CENTER+'mark_lost/'+job.id,plFields({lock:before.lock,reason:R,note:'',date:followDate(0,now),time,owner:before.mine?ME_ID:before.closer,cancel:true,key:job.idem}),
   ()=>jnJobSet(job,{sent:Date.now(),before:{mine:before.mine,stageName:before.stageName}}));
  // A resposta traz o card já perdido, com o motivo: é a prova. Sem isso, relê.
  const back=jnCardOf(res.json);if(res.reply==='ok'&&at(back)==='lost')return {card:back,json:res.json,before};
@@ -161,7 +158,7 @@ async function ifLose(job,step){
  if(got.state==='lost')return {card:got.card,json:res.json,before};
  if(got.state==='reason')throw jnStop('O CRM marcou como perdido com outro motivo. Confira o card.');
  if(refused&&got.state==='open'){jnJobSet(job,{sent:0});throw jnStop('O CRM não aceitou'+(ifWhy(res.json)||(res.status===409?': o card mudou':''))+'. O card continua aberto.');}
- throw jnStop('O CRM ainda não mostra a perda.',{lost:true});
+ jnPre.clear();throw jnStop('O CRM ainda não mostra a perda.',{lost:true});
 }
 // Tag, responsável e etapa. Cada passo confere o card e refaz a conta do que falta, então repetir depois de uma queda é seguro. Quando a resposta do CRM já
 // mostra o card como ficou, ela é a conferência; sem ela, relê. Trocar de responsável muda as permissões: aí relê, a não ser que seja o último passo.

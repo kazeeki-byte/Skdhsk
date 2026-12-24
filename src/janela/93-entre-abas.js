@@ -6,17 +6,20 @@ let jnHeard=null;
 function jnTell(t,data={}){try{jnBus?.postMessage({v:VERSION,t,...data});}catch{}}
 function jnTellList(){jnTell('lista',{at:jnRead.at,info:[...jnInfo]});}
 function jnTellBoard(p){const b=ifBoards[p];if(b)jnTell('quadro',{p,at:b.at,stages:b.stages,cards:[...b.cards]});}
+// Pergunta às outras abas o que já leram. Quem tem a carteira manda tudo e termina com 'fim'; sem resposta em 250 ms, ninguém tem.
 async function jnAsk(){if(!jnBus)return;jnTell('oi');await Promise.race([wait(250),new Promise(r=>{jnHeard=r;})]);jnHeard=null;}
 if(jnBus)jnBus.onmessage=({data:m})=>{
  if(m?.v!==VERSION)return;
  try{
   if(m.t==='oi'){
-   if(jnRead.complete&&!jnRead.running&&Date.now()-jnRead.at<JN_FRESH)jnTellList();
+   const ready=jnRead.complete&&!jnRead.running&&Date.now()-jnRead.at<JN_FRESH;if(ready)jnTellList();
    for(const p of Object.keys(ifBoards))if(ifBoards[p]&&Date.now()-ifBoards[p].at<JN_FRESH)jnTellBoard(p);
    if(monState.pays&&Date.now()<monState.next)monShare(true);
-  }else if(m.t==='lista'){
+   if(ready)jnTell('fim');
+  }else if(m.t==='fim')jnHeard?.();
+  else if(m.t==='lista'){
    if(jnRead.running||!(m.at>jnRead.at))return;
-   jnInfo.clear();for(const [k,x] of m.info)jnInfo.set(k,x);ifRetouch(m.at);jnRead.complete=true;jnRead.at=m.at;jnHeard?.();jnDraw();
+   jnInfo.clear();for(const [k,x] of m.info)jnInfo.set(k,x);ifRetouch(m.at);jnRead.complete=true;jnRead.at=m.at;jnDraw();
   }else if(m.t==='quadro'){
    if(!DEFAULTS[m.p]||!(m.at>(ifBoards[m.p]?.at||0)))return;
    ifBoards[m.p]={at:m.at,stages:m.stages,cards:new Map(m.cards)};for(const [k,c] of m.cards)ifNames.set(k,c.nome);ifRetouch(m.at);jnDraw();

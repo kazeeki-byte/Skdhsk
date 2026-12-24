@@ -35,12 +35,15 @@ function ifFunil(p){if(ifV.p===p)return;ifV.p=p;ifOwnMarks.clear();ifV.f={...ifV
 // Lê o que falta: a cadência dos seus cards e, depois, os cards de todos do funil escolhido. Uma aba lê por vez; quem espera recebe pronto o que a outra leu.
 async function ifFeed(force=false){
  if(!ifOn()||ifV.min&&!force||!DEFAULTS[ifV.p]||ifV.feeding)return;ifV.feeding=true;
- const old=x=>!x||Date.now()-x>JN_FRESH,gap=()=>[...jnInfo.keys()].some(k=>!jnCards()[k]);
+ const old=x=>!x||Date.now()-x>JN_FRESH,list=()=>force||old(jnRead.at)||[...jnInfo.keys()].some(k=>!jnCards()[k]),board=()=>force||old(ifBoards[ifV.p]?.at);
  try{
   jnRead.stop=false;if(!force&&!jnRead.at)await jnAsk();
-  if(force||old(jnRead.at)||old(ifBoards[ifV.p]?.at)||gap())await navigator.locks.request('sphubs-janela-leitura',async()=>{
-   if(force||old(jnRead.at)||gap())await jnReadAll(force);
-   if(!jnRead.stop&&(force||old(ifBoards[ifV.p]?.at))&&!traffic.paused('batch'))await ifReadBoard(ifV.p);
+  const began=Date.now();
+  if(list()||board())await navigator.locks.request('sphubs-janela-leitura',async()=>{
+   // Esperou outra aba ler: o que ela leu pode ainda estar a caminho. Pergunta antes de pedir de novo ao CRM.
+   if(!force&&Date.now()-began>50)await jnAsk();
+   if(list())await jnReadAll(force);
+   if(!jnRead.stop&&board()&&!traffic.paused('batch'))await ifReadBoard(ifV.p);
   });
  }catch(e){fault('interface','leitura','geral','operacional',e,{recoverable:true});}finally{ifV.feeding=false;ifDraw();}
 }
