@@ -1,3 +1,7 @@
+# SPHubs 0.10.14.1 · Marcar com Todos
+
+Pedido do Caio em 24/12/2026: **Todos** deixa de só contar e passa a marcar, com o total de cada atendente à vista. Limite de marcados: 600 (`BOARD_MAX`; antes, 300). O Comercial tinha 456 abertos.
+
 # SPHubs 0.10.14.0 · Filtrar e marcar por atendente
 
 Pedido do Caio em 24/12/2026, para limpar os cards de quem saiu do Comercial. Filtrar e marcar ganha **Atendente** e **Com a tag X**.
