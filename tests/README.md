@@ -1,4 +1,4 @@
-# SPHubs 0.11.0 · Interface nova (versão de teste)
+# SPHubs 0.11.0 · Interface nova
 
 `interface.cjs` abre a janela nova contra um CRM fictício e confere: próximo cliente e o que resolver, Não respondeu com Desfazer, marcar no Kanban e na lista, Reagendar (45 no mesmo dia), tag, responsável e etapa, Perdido com resposta perdida e recusada, renovações, cadência com a última tentativa, botões dentro do card, Atender um por um, Mover/Abrir/Recolher sem sair da tela, filtros com tempo no funil, Ajustes e volta ao painel antigo.
 
