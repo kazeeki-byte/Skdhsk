@@ -134,12 +134,12 @@ async function jnReadAll(force=false){
  Object.assign(jnRead,{running:true,stop:false,error:'',done:0,total:0,text:'Lendo a lista de cards…'});jnDraw();
  try{
   if(force||!jnRead.complete||Date.now()-jnRead.at>6e5){
-   let got;
+   let got;const since=Date.now();
    try{got=await jnBoard();}
    catch(e){if(e.halt||traffic.paused('batch'))throw e;fault('janela','leitura','kanban','operacional',e,{recoverable:true});got=await jnOldList();}
    const {seen,quiet}=got;jnRead.quiet=quiet;
    jnInfo.clear();for(const [k,x] of seen)jnInfo.set(k,x);
-   jnRead.complete=true;jnRead.at=Date.now();
+   ifRetouch(since);jnRead.complete=true;jnRead.at=Date.now();
    for(const k of Object.keys(jnCards()))if(!jnInfo.has(k))delete jnCards()[k];
    for(const k of quiet)if(jnInfo.has(k)&&!jnActive(k)&&!jnBusyCard(k)){const x=jnInfo.get(k),c=jnLite(jnCards()[k],x.p,x.due,Date.now());if(c)jnCards()[k]=c;}
    jnDraw();

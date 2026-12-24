@@ -1,5 +1,6 @@
 (() => {
 'use strict';
+// 0.11.1.1: numa aba nova, os botões do card aberto não esperam mais a leitura da carteira e do Kanban: usam o que o próprio card já traz.
 // 0.11.1.0: fora da cadência, registrar um atendimento abre antes a data e a hora do próximo contato, já sugeridas e editáveis (padrão em Ajustes). Um cliente só grava na hora; os 6 s de Desfazer ficam só para o lote. A gravação ficou mais curta: o quadro escondido abre só o card e a resposta do CRM dispensa uma releitura.
 // 0.11.0.2: os botões do Gerenciador aparecem também no card aberto em outra aba, que o Kanban dela não carregou.
 // 0.11.0.1: junta a 0.10.15.0: a interface nova também usa o nome, os cards e a tag de quem está logado.
