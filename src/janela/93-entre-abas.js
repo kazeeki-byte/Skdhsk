@@ -19,10 +19,10 @@ if(jnBus)jnBus.onmessage=({data:m})=>{
   }else if(m.t==='fim')jnHeard?.();
   else if(m.t==='lista'){
    if(jnRead.running||!(m.at>jnRead.at))return;
-   jnInfo.clear();for(const [k,x] of m.info)jnInfo.set(k,x);ifRetouch(m.at);jnRead.complete=true;jnRead.at=m.at;jnDraw();
+   jnInfo.clear();for(const [k,x] of m.info)jnInfo.set(k,x);ifRetouch(m.at);jnRead.complete=true;jnRead.at=m.at;jnRead.error='';ifFed(true);jnDraw();
   }else if(m.t==='quadro'){
    if(!DEFAULTS[m.p]||!(m.at>(ifBoards[m.p]?.at||0)))return;
-   ifBoards[m.p]={at:m.at,stages:m.stages,cards:new Map(m.cards)};for(const [k,c] of m.cards)ifNames.set(k,c.nome);ifRetouch(m.at);jnDraw();
+   ifBoards[m.p]={at:m.at,stages:m.stages,cards:new Map(m.cards)};for(const [k,c] of m.cards)ifNames.set(k,c.nome);ifRetouch(m.at);if(m.p===ifV.p)ifRead.error='';ifFed();jnDraw();
   }else if(m.t==='pagamentos')monHear(m);
   else if(m.t==='card'){
    jnForget(m.k,m.touch==='fim');if(m.touch)return;

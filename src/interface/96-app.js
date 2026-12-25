@@ -86,6 +86,15 @@ function ifFoot(){
  ifLayout();
 }
 const ifText=(e,t)=>{if(e.textContent!==t)e.textContent=t;};
+// A linha da leitura, embaixo do título: o que está sendo lido agora, o que deu errado e quando volta, ou a hora da última.
+function ifReadText(){
+ const at=t=>new Date(t).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}),bad=jnRead.error||ifRead.error;
+ if(jnRead.running)return jnRead.text||'Lendo seus clientes no CRM…';if(ifRead.busy)return 'Lendo os cards de todos…';if(ifV.wait)return 'Outra aba está lendo seus clientes…';
+ if(bad)return 'Leitura parou: '+bad+(ifV.again?' Tento de novo às '+at(ifV.again)+'.':'');
+ if(ifV.again)return 'Você parou a leitura. Ela volta às '+at(ifV.again)+'.';
+ return jnRead.at?'Lido às '+at(jnRead.at):'';
+}
+const ifReading=()=>jnRead.running||!!ifRead.busy||!!ifV.feeding;
 // Com o botão do mouse apertado, a tela espera: trocar o botão debaixo do ponteiro faz o clique se perder.
 function ifDraw(){if(!ifUI||!ifOn())return;clearTimeout(ifTimer);ifTimer=setTimeout(()=>{if(ifV.press)ifDraw();else ifDrawNow();},40);}
 function ifDrawNow(){
@@ -95,8 +104,7 @@ function ifDrawNow(){
   if(!ifV.min){
    for(const [k,b] of u.tabs)b.className='nav'+(ifV.tab===k?' on':'');
    ifText(u.title,{hoje:'Hoje, '+dm(followDate(0)),clientes:'Clientes',cadencia:'Cadência',resultados:'Resultados',ajustes:'Ajustes'}[ifV.tab]);ifText(u.funil,ifV.p==='2'?'Renovações':'Comercial');
-   ifText(u.read,jnRead.running?jnRead.text||'Lendo seus clientes no CRM…':ifRead.busy?'Lendo os cards de todos…':jnRead.error||ifRead.error?'Leitura parou: '+(jnRead.error||ifRead.error)+(ifV.again?' Tento de novo às '+new Date(ifV.again).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})+'.':''):jnRead.at?'Lido às '+new Date(jnRead.at).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}):'');
-   ifText(u.reload,jnRead.running?'Parar':'Atualizar');
+   ifText(u.read,ifReadText());ifText(u.reload,jnRead.running||ifRead.busy?'Parar':'Atualizar');
    const a=ifUI.sh.activeElement,fk=a?.dataset?.fk||'',sel=a&&a.type==='search'?[a.selectionStart,a.selectionEnd]:null,top=u.main.scrollTop;
    u.main.replaceChildren();({hoje:ifHoje,clientes:ifClientes,cadencia:ifCadencia,resultados:ifResultados,ajustes:ifAjustes})[ifV.tab](u.main);
    u.main.scrollTop=top;
@@ -140,10 +148,12 @@ function ifStart(ids){const cs=ids.map(k=>ifFind(k)),one=cs.length===1?cs[0]:nul
 // Último contato do histórico, para sugerir a tentativa já feita. Só leitura.
 async function ifLast(c){
  const x=ifV.sheet;x.note='Lendo o último contato…';ifSheet();
- try{const day=jnLastContact(await jnTimeline(c.id,'due'));if(day&&x.pick.c==='renovacao')Object.assign(x.pick,{n:1,day});x.last=day;x.note=day?'Último contato no histórico: '+dm(day)+'.':'Nenhum contato no histórico.';}
+ try{const day=jnLastContact(await jnTimeline(c.id,'due'));if(day&&x.pick.c==='renovacao'&&!x.own)Object.assign(x.pick,{n:1,day});x.last=day;x.note=day?'Último contato no histórico: '+dm(day)+'.':'Nenhum contato no histórico.';}
  catch(e){x.note='Não consegui ler o histórico: '+e.message;}
- if(ifV.sheet===x)ifSheet();
+ ifSheetSoon(x);
 }
+// Ficha que muda sozinha (chegou uma leitura): não troca o botão debaixo do ponteiro nem o campo em que a pessoa está digitando.
+function ifSheetSoon(s){if(ifV.sheet!==s)return;if(ifV.press||['INPUT','TEXTAREA'].includes(ifUI.sh.activeElement?.tagName)){setTimeout(()=>ifSheetSoon(s),200);return;}ifSheet();}
 async function ifInclude(ids,pick){
  const {c,n,day}=pick;if(ids.length===1){ifAct(ids,'incluir',{c,n,day});return;}
  if(!n&&c!=='renovacao'){ifAct(ids,'incluir',{c});return;}
@@ -209,7 +219,7 @@ function ifHoje(m){
  task(gone.length,'card de quem saiu','cards de quem saiu','Conferir e marcar como perdidos',mark(gone,()=>ifOpen({k:'perdido',ids:ids(gone)})));
  task(monState.groups.length,'pagamento novo','pagamentos novos','Conferir a venda',()=>ifTab('resultados'));
  task(check.length,'gravação para conferir','gravações para conferir','O CRM não confirmou',()=>ifOpen({k:'conferir'}),'late');
- if(!n)el('p',jnRead.complete?'Tudo resolvido por hoje.':jnRead.running?'Lendo seus clientes no CRM…':'Toque em Atualizar para ler seus clientes.',m);
+ if(!n)el('p',jnRead.complete?'Tudo resolvido por hoje.':ifV.wait?'Outra aba do CRM está lendo seus clientes. A lista aparece aqui assim que ela terminar.':ifReading()?'Lendo seus clientes no CRM…':'Toque em Atualizar para ler seus clientes.',m);
 }
 function ifRow(m,c){
  const r=el('div',undefined,m,'row tight');ifTick(r,c);const b=ifB(r,'',()=>ifOpen({k:'cliente',ids:[c.id]}),'nm','n'+c.id);el('strong',c.nome,b);el('small',ifBusyText(c)||[ifWho(c.ownerId),c.stage,ifTagText(c)].filter(Boolean).join(', '),b,c.job?.st==='erro'?'late':'');
@@ -228,11 +238,13 @@ function ifMarkAll(parent,list){
 }
 function ifClientes(m){
  const s=el('input',undefined,m);s.type='search';s.placeholder='Buscar cliente';s.setAttribute('aria-label','Buscar cliente');s.dataset.fk='q';s.value=ifV.q;s.oninput=()=>{ifV.q=s.value;ifV.limit=IF_LIST;ifDraw();};
- const w=ifWrap(m);for(const k of ['dono','tag','tempo','etapa','comp'])ifChip(w,ifFilterText(k),!!ifV.f[k],()=>ifOpen({k:'f:'+k}));
+ // A busca procura no funil inteiro: os filtros saem da vista enquanto não valem.
+ if(ifV.q)el('p','Procurando em todo o funil. Os filtros voltam quando você apagar a busca.',m,'mut');
+ else{const w=ifWrap(m);for(const k of ['dono','tag','tempo','etapa','comp'])ifChip(w,ifFilterText(k),!!ifV.f[k],()=>ifOpen({k:'f:'+k}));}
  const list=ifShown(),h=el('div',undefined,m,'hd line');el('strong',ifS(list.length,'cliente','clientes'),h);ifMarkAll(h,list);
  for(const c of list.slice(0,ifV.limit))ifRow(m,c);
  if(list.length>ifV.limit)ifB(ifWrap(m),'Mostrar mais',()=>{ifV.limit+=IF_LIST;ifDrawNow();});
- if(!list.length)el('p',jnRead.running||ifRead.busy?'Lendo os clientes no CRM…':ifV.q?'Nenhum cliente com esse nome ou número.':'Nenhum cliente com esses filtros.',m);
+ if(!list.length)el('p',ifReading()?'Lendo os clientes no CRM…':ifV.q?'Nenhum cliente com esse nome ou número.':'Nenhum cliente com esses filtros.',m);
 }
 function ifCadencia(m){
  const mine=[...ifSnap().values()].filter(c=>c.mine),L={hoje:mine.filter(c=>c.kind==='hoje'),prox:mine.filter(c=>c.kind==='prox'),conv:mine.filter(c=>c.kind==='conv'),fim:mine.filter(c=>c.kind==='fim'),fora:mine.filter(c=>c.kind==='fora')},w=ifWrap(m);
@@ -249,7 +261,7 @@ function ifCadencia(m){
   else x('Pôr na cadência',()=>ifStart([c.id]),'x');
  }
  if(list.length>ifV.limit)ifB(ifWrap(m),'Mostrar mais',()=>{ifV.limit+=IF_LIST;ifDrawNow();});
- if(!list.length)el('p',jnRead.running?'Lendo a cadência no CRM…':ifV.cad==='hoje'?'Tudo feito por hoje.':'Ninguém aqui agora.',m);
+ if(!list.length)el('p',jnRead.running||ifReading()&&!jnRead.complete?'Lendo a cadência no CRM…':ifV.cad==='hoje'?'Tudo feito por hoje.':'Ninguém aqui agora.',m);
 }
 const ifRes={key:'',at:0,busy:false,v:null,error:''};
 async function ifResRead(key){
@@ -264,16 +276,18 @@ async function ifResRead(key){
 }
 function ifResultados(m){
  const h=el('div',undefined,m,'hd');el('h2','Pagamentos',h);ifB(h,monState.busy?'Conferindo…':'Conferir agora',()=>{if(!monState.busy){monCheck();ifDrawNow();}});
+ el('p',monSays(),m,monState.err&&!monState.busy?'note':'mut');
  const ago=d=>{const n=monDays(followDate(0),d);return n===0?'hoje':n===1?'ontem':'em '+dm(d);},open=c=>()=>ifOpenCard(c.id,c.p);let shown=0;
  const pay=(name,v,d,cls,btns)=>{if(++shown>(ifV.morePay?999:8))return;const r=el('div',undefined,m,'row'),b=el('span',undefined,r,'nm');el('strong',name+', '+payMoney(v),b);el('small',d,b,cls);for(const [t,fn] of btns)ifB(r,t,fn);};
- for(const g of monState.groups){const v=monVerdicts.get(g.key);pay(g.name,g.total,'Pagou '+ago(g.day)+'. '+(v?v.text:'Card ainda não conferido'),'',[...(v?.card?[['Abrir card',open(v.card)]]:[]),['Visto',()=>{if(uiTwice)return;monMark(g.ids);monCompute();monRender();ifDrawNow();}]]);}
+ for(const g of monState.groups){const v=monVerdicts.get(g.key);pay(g.name,g.total,'Pagou '+ago(g.day)+'. '+(v?v.text:'Card ainda não conferido'),'',[...(v?.card?[['Abrir card',open(v.card)]]:[]),['Visto',()=>{if(uiTwice)return;monMark(g.ids);monState.undo=g;monCompute();monRender();ifDrawNow();}]]);}
+ if(monState.undo)ifB(ifWrap(m),'Desfazer Visto de '+monState.undo.name,()=>{monMark(monState.undo.ids,false);monState.undo=null;monCompute();monRender();ifDrawNow();});
  for(const x of monState.late){
   const n=monDays(followDate(0),x.due),card=monFound.get(x.client),hit=card&&monCard({day:'9999'},card.cards);
   pay(x.name,x.total,n>0?'Atrasado há '+ifS(n,'dia','dias'):'Vence hoje',n>0?'late':'',[['Cobrar',()=>ifOpen({k:'msg',ids:[],title:x.name,pick:{m:'pagamento'},body:CARD_TEMPLATES.pagamento[1]})],['Abrir card',hit?open(hit):async()=>{ifSay('Procurando o card de '+x.name+'…');monFound.delete(x.client);const c=monCard({day:'9999'},(await monFind(x.client,x.name)).cards);if(!c)throw Error('Não achei o card deste cliente no Kanban.');await ifOpenCard(c.id,c.p);}]]);
  }
  if(shown>8)ifB(ifWrap(m),ifV.morePay?'Mostrar menos':'Ver todos os '+shown,()=>{ifV.morePay=!ifV.morePay;ifDrawNow();});
- if(!shown)el('p',monState.err?'Não conferido: '+monState.err:monState.pays?'Nenhum pagamento novo nem atrasado.':monState.busy?'Lendo os pagamentos no CRM…':'Ainda não conferido.',m,'mut');
- if(monState.bad)el('p',monBad().trim()+' Confira em Pagamentos e Faturas.',m,'note');
+ if(!shown&&monState.pays)el('p','Nenhum pagamento novo nem atrasado.',m,'mut');
+ if(monState.auto.length)el('p','Saíram sozinhos, com o card em Ganho e o contrato assinado: '+monState.auto.map(g=>g.name+', '+payMoney(g.total)).join('; ')+'.',m,'mut');
  const w=ifWrap(m);w.style.marginTop='24px';for(const [k,t] of [['mes','Este mês'],['30','30 dias'],['90','90 dias']])ifChip(w,t,ifV.per===k,()=>{ifV.per=k;ifDrawNow();});
  const key=[ifV.p,ifV.per].join();if(ifRes.key!==key||Date.now()-ifRes.at>60000)ifResRead(key);
  if(ifRes.key!==key||!ifRes.v){el('p',ifRes.error||'Somando…',m,'mut');return;}

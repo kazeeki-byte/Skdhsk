@@ -108,18 +108,20 @@ async function monLoad(k){
  const j=await crmCardJSON(k,{},'batch',['rnv_panel']),o=j?.data?.bootstrap?.opportunity;
  if(!o||[o.id,o.opportunity_id].some(v=>v!=null&&String(v)!==k))throw Error('Identificação do card divergente na leitura do CRM.');
  const day=v=>/^\d{4}-\d{2}-\d{2}/.test(v||'')?v.slice(0,10):'',nc=id(j.data.bootstrap.rnv_panel?.new_contract_id),rc=id(o.renewal_contract_id);
- return {id:k,client:id(o.client_id),p:id(o.pipeline_id),status:String(o.status||''),won:day(o.won_at),created:day(o.created_at),rc:rc!=='0'&&rc!==nc?rc:''};
+ return {id:k,client:id(o.client_id),p:id(o.pipeline_id),status:String(o.status||''),won:day(o.won_at),created:day(o.created_at),owner:id(o.owner_id),rc:rc!=='0'&&rc!==nc?rc:''};
 }
-async function monFind(client,name){
+async function monFind(client,name,again=false){
  const old=monFound.get(client);
- if(old&&(old.cards.length||Date.now()-old.at<3600000)){
+ if(old){
   for(let i=0;i<old.cards.length;i++)old.cards[i]=await monLoad(old.cards[i].id);
-  old.cards=old.cards.filter(c=>c.client===client);if(old.cards.length||Date.now()-old.at<3600000)return old;
+  old.cards=old.cards.filter(c=>c.client===client);
+  // Só cards fechados: a venda de agora pode estar num card novo. Procura de novo uma vez por hora, ou quando a pessoa pede para conferir.
+  if(old.cards.some(c=>c.status==='open')||!again&&Date.now()-old.at<3600000)return old;
  }
  const base=norm(name).replace(/[\s.,-]+(ltda|me|epp|eireli|s\/?a|ss)\.?$/i,''),short=base.split(' ').slice(0,3).join(' ');
  let ids=await monSearch(base);if(!ids.length&&short!==base)ids=await monSearch(short);
- const cards=[];
- for(const k of ids.slice(0,MON_MAX_CARDS)){const c=await monLoad(k);if(c.client===client)cards.push(c);}
+ const cards=old?old.cards.slice():[];
+ for(const k of ids.slice(0,MON_MAX_CARDS))if(!cards.some(c=>c.id===k)){const c=await monLoad(k);if(c.client===client)cards.push(c);}
  const found={cards,partial:ids.length>MON_MAX_CARDS,at:Date.now()};monFound.set(client,found);return found;
 }
 async function monContract(client,card){
@@ -129,15 +131,15 @@ async function monContract(client,card){
 }
 const monBlocked=()=>document.hidden||scanning||busy||rbRunning||followRunning||quickRunning||resultRunning||payState.busy||jnRun.running||jnRead.running||!!drawer();
 // Um cliente por vez, com pausa, e só com o Kanban livre: card aberto, lote, leitura ou fila da janela Cadência têm a vez.
-async function monResolve(){
+async function monResolve(again=false){
  for(const g of monState.groups.slice()){
   if(monVerdicts.get(g.key)?.round===monState.round)continue;
   if(monBlocked())return false;
   monState.note='Conferindo o card de '+g.name+'…';monRender();
   let v;
   try{
-   const found=await monFind(g.client,g.name),card=monCard(g,found.cards);
-   v=monVerdict(g,found,card?await monContract(g.client,card):'none');v.card=card;
+   const found=await monFind(g.client,g.name,again),card=monCard(g,found.cards);
+   v=monVerdict(g,found,card?await monContract(g.client,card):'none');v.card=card;if(+card?.owner&&card.owner!==ME_ID)v.text+=' · card de '+ifWho(card.owner);
   }catch(e){v={auto:false,kind:'warn',text:'Card não conferido: '+e.message};if(traffic.paused('batch')){monVerdicts.set(g.key,{...v,round:monState.round});throw e;}}
   v.round=monState.round;monVerdicts.set(g.key,v);
   if(v.auto){monMark(g.ids);monState.auto.unshift({...g,card:v.card});monCompute();}
@@ -158,7 +160,7 @@ async function monCheck(auto=false){
    if(!monDone())monSave(new Set(monBaseline(pays,followDate(0))));
    Object.assign(monState,{pays,inv,bad:bad.length,round:Date.now(),at:new Date().toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}),next:Date.now()+MON_EVERY});
    if(bad.length)fault('monitor','pagamentos','linha','operacional',Error(bad[0]),{recoverable:true});
-   monCompute();monRender();monShare(true);await monResolve();
+   monCompute();monRender();monShare(true);await monResolve(!auto);
   });
  }catch(e){monState.err=e.message;monState.next=Date.now()+MON_RETRY;}
  finally{monState.busy=false;monState.note='';monRender();}
@@ -189,11 +191,17 @@ const monUI={};
  cb.onchange=()=>{try{localStorage.setItem(MON_AUTO,cb.checked?'on':'off');}catch{say('Não foi possível guardar esta preferência.');}};
  dayView.insertBefore(s,dayView.children[1]||null); // acima de Pagamentos e contratos
 }
+// O que dizer da conferência, nas duas telas: a hora da última e, se a de agora falhou, por quê.
+function monSays(){
+ const st=monState;if(st.busy)return st.note||'Conferindo…';
+ if(st.err)return 'Não conferido. '+st.err+(st.at?' A última conferência foi às '+st.at+'.':'');
+ return st.at?'Conferido às '+st.at+'.'+monBad():monAuto()?'A primeira conferência começa em alguns segundos.':'Ainda não conferido.';
+}
 const monBad=()=>!monState.bad?'':monState.bad===1?' Uma linha das listas do CRM não pôde ser lida e ficou de fora.':' '+monState.bad+' linhas das listas do CRM não puderam ser lidas e ficaram de fora.';
 function monRender(day=true){
  const st=monState,today=followDate(0);st.rev++;const ago=d=>{const n=monDays(today,d);return n===0?'hoje':n===1?'ontem':'em '+dm(d);},s=n=>n===1?'':'s';
  monUI.btn.disabled=st.busy;
- monUI.status.textContent=st.busy?st.note:st.err?'Não conferido. '+st.err:st.at?'Conferido às '+st.at+'.'+monBad():monAuto()?'A primeira conferência começa em alguns segundos.':'Ainda não conferido.';
+ monUI.status.textContent=monSays();
  monUI.status.className=st.err&&!st.busy?'warn':'muted';
  const ready=!!st.pays;for(const k of ['newHead','news','lateHead','late'])monUI[k].hidden=!ready;
  monUI.undo.hidden=!st.undo;if(st.undo)monUI.undo.textContent='Desfazer Visto de '+st.undo.name;

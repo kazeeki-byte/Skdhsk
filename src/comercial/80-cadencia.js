@@ -15,7 +15,7 @@ const cadCfg=storedOnce([CAD_CFG_KEY],()=>{
  }
  return out;
 });
-const cadAll=storedOnce([CAD_KEY,CAD_CFG_KEY],()=>{
+const cadDisk=storedOnce([CAD_KEY,CAD_CFG_KEY],()=>{
  const v=read(localStorage,CAD_KEY)||{},out={},cfg=cadCfg(),old=followDate(-90);
  for(const [p,m] of Object.entries(v)){
   if(!DEFAULTS[p]||!m||typeof m!=='object')continue;
@@ -29,8 +29,15 @@ const cadAll=storedOnce([CAD_KEY,CAD_CFG_KEY],()=>{
  }
  return out;
 });
+// Várias mudanças de uma vez, sem espera no meio, viram uma gravação só no navegador (a primeira leitura da carteira fazia uma ou duas por card).
+let cadHeld=null;
+const cadAll=()=>cadHeld?.v||cadDisk();
+function cadTogether(fn){
+ if(cadHeld)return fn();cadHeld={v:null};
+ try{return fn();}finally{const {v}=cadHeld;cadHeld=null;if(v)try{cadSave(v);}catch(e){fault('cadencia','carteira','gravar','operacional',e);}}
+}
 function cadGet(p,k){return cadAll()[p]?.[k]||null;}
-function cadSave(v){try{persistChecked(localStorage,CAD_KEY,v);}catch{throw Error('Cadência local não salva. Confira o card sem repetir.');}if(currentTab==='day')try{dayRender();}catch{}if(currentTab==='cad')try{cadTabRender();}catch{}return true;}
+function cadSave(v){if(cadHeld){cadHeld.v=v;return true;}try{persistChecked(localStorage,CAD_KEY,v);}catch{throw Error('Cadência local não salva. Confira o card sem repetir.');}if(currentTab==='day')try{dayRender();}catch{}if(currentTab==='cad')try{cadTabRender();}catch{}return true;}
 // 0.9.3.0: cada mudança salva da cadência passa pelo histórico comercial (início, tentativa, encerramento).
 function cadPut(p,k,s,meta){const all=cadAll(),old=all[p]?.[k]||null,ok=cadSave({...all,[p]:{...all[p],[k]:s}});if(ok)evFromCadence(p,k,old,s,meta);return ok;}
 function cadStepDate(c,start,i){const P=cadCfg()[c],dia=i<P.passos.length?P.passos[i][0]:P.perdido;let d=rbAddDays(start,dia);while(rbOff(d))d=rbAddDays(d,1);return d;}
@@ -122,6 +129,8 @@ const cadHistSeen=new Map();
 function cadAdoptHistory(p,k,hist,slot){
  if(!hist||!validDay(hist.day||''))return '';
  const s=cadGet(p,k),P=cadCfg()[hist.c];if(!P)return '';
+ // Cadência encerrada ou tirada some deste navegador em 90 dias: uma nota mais velha que isso não pode trazer o card de volta.
+ if(!s&&hist.day<followDate(-90))return '';
  // 0.10.0.0: tentativa ajustada à mão na janela nova: notas até o dia do ajuste não desfazem a escolha.
  if(s?.fix&&hist.day<=s.fix)return '';
  if(s&&s.st==='ativa'&&(s.c!==hist.c||hist.n<=s.n||hist.day<(s.hist.at(-1)||s.set||s.start)))return '';

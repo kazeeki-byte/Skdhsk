@@ -3,6 +3,7 @@
 // aparece mesmo em outro computador. No navegador ficam só número do card, tentativa e datas; nomes e valores ficam na memória da aba.
 // <pure:janela>
 // Resume o histórico comercial de um card. dayOf devolve a data de uma nota de inclusão ("tentativa N feita em dd/mm"); text limpa HTML.
+const JN_AUTO=/^\s*Tarefa alterada .*sistema/i; // aviso que o próprio CRM escreve no histórico: não é atendimento
 function jnReadTimeline(items,cfg,me,{text,dayOf}){
  const list=Array.isArray(items)?items.filter(Boolean):[],names=Object.entries(cfg);
  const num=v=>/^\d+$/.test(String(v??''))?String(v):'',slot=v=>String(v||'').replace('T',' ').slice(0,16);
@@ -14,7 +15,7 @@ function jnReadTimeline(items,cfg,me,{text,dayOf}){
   const m=/Retomada (\d{1,2})\/(\d{1,2}) · ([^·\n]+?) ·/.exec(x.text),hit=m&&names.find(([,P])=>P.nome===m[3].trim());
   if(hit&&+m[2]===hit[1].passos.length&&+m[1]>=1&&+m[1]<=+m[2])notes.push({c:hit[0],n:+m[1],day:/feita em \d{2}\/\d{2}/.test(x.text)&&dayOf(x.text)||x.at.slice(0,10)});
   // Um contato mais novo que a última tentativa e que não é da cadência: o atendimento andou por outro caminho.
-  else if(!notes.length&&!/^Cadência ·/.test(x.text.trim()))newer=true;
+  else if(!notes.length&&!/^Cadência ·/.test(x.text.trim())&&!JN_AUTO.test(x.text))newer=true;
  }
  const last=notes[0]||null,days=[];
  if(last){let want=last.n;for(const x of notes){if(x.c!==last.c||x.n!==want)continue;days.unshift(x.day);if(--want<1)break;}}
@@ -81,10 +82,15 @@ const jnInfo=new Map(); // número do card → {p,nome,sub,stage,valor,u}. Só m
 // O que já foi lido de cada card, guardado no navegador e comum às abas. Cada aba grava só os cards em que mexeu; o resto vem do que estiver salvo.
 // Até a 0.11.1.1 cada aba tinha a sua cópia e a última a salvar apagava o que a outra tinha lido.
 let jnCache=null,jnCacheRaw=null;const jnDirty=new Set();
+// Esta guarda é só uma cópia do que está no CRM: estragada, é descartada e lida de novo, sem parar as gravações.
+function jnDisk(raw){
+ try{const c=JSON.parse(raw||'{}').cards||{};if(typeof c!=='object'||Array.isArray(c))throw Error('Formato inesperado.');return c;}
+ catch(e){fault('janela','leitura','guarda','operacional',e,{recoverable:true});return {};}
+}
 function jnMerge(){
  const raw=localStorage.getItem(JN_CARDS_KEY);if(jnCache&&raw===jnCacheRaw)return;
- const v=read(localStorage,JN_CARDS_KEY),disk={},old=Date.now()-7*864e5,mem=jnCache||(jnCache={});jnCacheRaw=raw;
- for(const [k,x] of Object.entries(v.cards||{}))if(id(k)&&x&&DEFAULTS[x.p]&&Array.isArray(x.pend)&&x.at>old)disk[k]=x;
+ const disk={},old=Date.now()-7*864e5,mem=jnCache||(jnCache={});jnCacheRaw=raw;
+ for(const [k,x] of Object.entries(jnDisk(raw)))if(id(k)&&x&&DEFAULTS[x.p]&&Array.isArray(x.pend)&&x.at>old)disk[k]=x;
  for(const k of Object.keys(mem))if(!disk[k]&&!jnDirty.has(k))delete mem[k];
  for(const [k,x] of Object.entries(disk))if(!jnDirty.has(k))mem[k]=x;
 }
@@ -128,7 +134,8 @@ async function jnOldList(){
  for(let page=1;page<=JN_MAX_PAGES;page++){
   await jnGate();
   const {list,rows}=jnListRows(await dsListPage('open',page));
-  for(const x of list)if(DEFAULTS[x.p]&&dsMine(x.owner))seen.set(x.id,x);
+  // Sem responsável escrito, não dá para dizer que é seu. Tag e última mudança esta lista não traz.
+  for(const x of list)if(DEFAULTS[x.p]&&x.owner&&dsMine(x.owner))seen.set(x.id,{...x,ownerId:ME_ID,tags:null,stageId:(DS_STAGES[x.p]||[]).find(s=>fold(s[1])===fold(x.stage))?.[0]||''});
   if(rows<100||!list.length)return seen;
  }
  throw Error('Lista de cards maior que o previsto.');
@@ -142,9 +149,10 @@ function jnTimelines(ks){
  return traffic.read(()=>Promise.allSettled(ks.map(async k=>jnTimelineOf(k,await performRead(jnTimelineUrl(k),{},'batch')))),'batch');
 }
 function jnTimelineOf(k,j){
- const t=j?.data||j;
- if(!Array.isArray(t?.items)||t.items.some(i=>i?.opportunity_id!=null&&id(i.opportunity_id)!==k))throw Error('Histórico do card #'+k+' sem confirmação.');
- const r=jnReadTimeline(t.items,cadCfg(),ME_ID,{text:payText,dayOf:cadHistDay});
+ // Registro de outra oportunidade no meio do histórico não conta. Se nenhum é deste card, a resposta não serve.
+ const t=j?.data||j,items=Array.isArray(t?.items)?t.items.filter(i=>i?.opportunity_id==null||id(i.opportunity_id)===k):null;
+ if(!items||!items.length&&t.items.length)throw Error('Histórico do card #'+k+' sem confirmação.');
+ const r=jnReadTimeline(items,cadCfg(),ME_ID,{text:payText,dayOf:cadHistDay});
  r.others=Math.max(0,(Number(t.counts?.activity_pending)||0)-r.pend.length)+r.pend.filter(x=>!x.mine).length;
  return r;
 }
@@ -189,6 +197,8 @@ async function jnReadAll(force=false){
   const same=k=>{const c=cards[k],u=jnInfo.get(k).u;return !!c&&!(c.lite&&active(k))&&(u?c.u===u:now-c.at<(active(k)?18e5:432e5));};
   let todo=[...jnInfo.keys()].filter(k=>!same(k)&&!busy.has(k));
   const keep=(k,patch)=>jnPutCard(k,{...cards[k],...patch});
+  // Card que a lista confirma igual continua valendo. Sem isto, quem passava 7 dias sem mudar saía da guarda no meio do uso.
+  for(const [k,x] of jnInfo)if(x.u&&cards[k]?.u===x.u&&now-cards[k].at>864e5)keep(k,{at:now});
   const drop=done=>{todo=todo.filter(k=>!done.has(k));};
   // Muitos cards que esta janela nunca leu, ou conhece só pela lista: os parados desde antes das notas de retomada entram sem abrir o histórico.
   const bare=todo.filter(k=>(!cards[k]||cards[k].lite)&&!active(k));
@@ -199,7 +209,8 @@ async function jnReadAll(force=false){
    drop(done);jnDraw();
   }catch(e){if(e.halt||traffic.paused('batch'))throw e;fault('janela','leitura','sem_contato','operacional',e,{recoverable:true});}
   // O robô do CRM mexe em todos os cards de Renovação de madrugada. A leitura em bloco separa quem mudou de verdade.
-  const known=todo.filter(k=>cards[k]?.sig);
+  // Ela só mostra o primeiro compromisso: card com mais de um tem o histórico relido, para não continuar parado depois que o outro foi resolvido.
+  const known=todo.filter(k=>cards[k]?.sig&&!cards[k].others&&!(cards[k].pend.length>1));
   if(known.length>JN_MANY)try{
    const done=new Set();
    for(let n=0;n<known.length;n+=BLOCK_MAX){
@@ -211,14 +222,16 @@ async function jnReadAll(force=false){
   jnSaveCards();
   // Primeiro quem já está na cadência, do mais urgente para o menos.
   const first=new Map(todo.map(k=>[k,active(k)?cad(k).next:'9']));todo.sort((a,b)=>first.get(a).localeCompare(first.get(b))||+b-+a);
-  jnRead.total=todo.length;let failed=0,drawn=Date.now();
+  jnRead.total=todo.length;let failed=0,drawn=Date.now(),saved=drawn;
   for(let n=0;n<todo.length;n+=JN_GROUP){
    await jnGate();
    jnRead.text='Lendo a cadência no CRM: '+jnRead.done+' de '+todo.length;jnDrawFoot();
-   const ks=todo.slice(n,n+JN_GROUP).filter(k=>jnInfo.has(k)),got=await jnTimelines(ks);
-   got.forEach((g,i)=>{const k=ks[i],x=jnInfo.get(k);if(g.status!=='fulfilled')failed++;else if(x)jnStore(x.p,k,g.value,{u:x.u});});
+   const ks=todo.slice(n,n+JN_GROUP).filter(k=>jnInfo.has(k)),at=performance.now(),got=await jnTimelines(ks);
+   // Card gravado, aqui ou em outra aba, enquanto este histórico vinha: o que foi gravado é mais novo e fica.
+   cadTogether(()=>got.forEach((g,i)=>{const k=ks[i],x=jnInfo.get(k);if(g.status!=='fulfilled')failed++;else if(x&&!jnNewer(k,at))jnStore(x.p,k,g.value,{u:x.u});}));
    const bad=got.find(g=>g.status==='rejected');if(bad&&(traffic.paused('batch')||failed>=5))throw bad.reason;
-   jnRead.done+=ks.length;jnSaveCards();
+   jnRead.done+=ks.length;
+   if(Date.now()-saved>3000){saved=Date.now();jnSaveCards();}
    if(Date.now()-drawn>2000){drawn=Date.now();jnDraw();}
   }
   if(failed)jnRead.error=failed+(failed===1?' card não foi lido.':' cards não foram lidos.');

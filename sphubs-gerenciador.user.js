@@ -4071,9 +4071,11 @@ rbPauseButton.onclick=()=>{
 followGlobalStop.addEventListener('click',()=>{if(rbRunning&&!rbStopRequested){rbStopRequested=true;followGlobalStop.textContent='Parando após este card…';}});
 function rbAddDays(day,n){return followDate(n,new Date(day+'T12:00:00'));}
 function rbWeekend(day){const w=new Date(day+'T12:00:00').getDay();return w===0||w===6;}
-// Feriados nacionais de data fixa: o lote pula junto com sábado e domingo. Desde a 0.10.9.0, a cadência e os prazos sugeridos dentro do card também.
+// Feriados nacionais: o lote pula junto com sábado e domingo. Desde a 0.10.9.0, a cadência e os prazos sugeridos dentro do card também.
+// 0.12.0.0: entrou a Sexta-feira Santa, dois dias antes da Páscoa (conta de Meeus). Carnaval e Corpus Christi são ponto facultativo e não entram.
 const RB_HOLIDAYS=['01-01','04-21','05-01','09-07','10-12','11-02','11-15','11-20','12-25'];
-function rbOff(day){return rbWeekend(day)||RB_HOLIDAYS.includes(day.slice(5));}
+function rbGoodFriday(y){const a=y%19,b=Math.floor(y/100),c=y%100,h=(19*a+b-Math.floor(b/4)-Math.floor((b-Math.floor((b+8)/25)+1)/3)+15)%30,l=(32+2*(b%4)+2*Math.floor(c/4)-h-c%4)%7,m=Math.floor((a+11*h+22*l)/451),n=h+l-7*m+114;return rbAddDays(y+'-'+String(Math.floor(n/31)).padStart(2,'0')+'-'+String(n%31+1).padStart(2,'0'),-2);}
+function rbOff(day){return rbWeekend(day)||RB_HOLIDAYS.includes(day.slice(5))||/-0[34]-/.test(day)&&day===rbGoodFriday(+day.slice(0,4));}
 function rbOptions(){return {date:rbUI.date.value,keepTime:rbUI.timeMode.value==='keep',time:rbUI.time.value,skipWeekend:rbUI.weekend.checked};}
 // Ajustes lembrados neste navegador (menos a data). Nada de cliente.
 const RB_PREFS_KEY='sphubs-rb-ajustes-v097';
@@ -4733,7 +4735,7 @@ function rbRenderResults(){
  u.timeMode=field(cfg,'Horário','select',[['keep','Manter o horário de cada compromisso'],['fixed','Usar um horário fixo']]);
  u.timeRow=el('div',undefined,cfg);u.time=field(u.timeRow,'Horário fixo','time');u.time.value='09:00';
  const check=(text,on)=>{const l=el('label',undefined,cfg),c=el('input',undefined,l);c.type='checkbox';c.checked=on;l.append(document.createTextNode(' '+text));return c;};
- u.weekend=check('Pular sábado, domingo e feriados nacionais de data fixa',true);
+ u.weekend=check('Pular sábado, domingo e feriados nacionais',true);
  const res=el('details',undefined,v,'section');el('summary','Último lote',res);u.result=el('div',undefined,res,'sanList');
  rbUI=u;
  try{rbApply(JSON.parse(localStorage.getItem(RB_PREFS_KEY)||'{}')||{});}catch{}
@@ -5385,7 +5387,7 @@ function resultStatusText(rec){if(!rec)return 'Sem resultado registrado pelo ger
  return RESULT_LABEL[rec.result]+' desde '+dm(rec.set||rec.day)+'.';}
 function resultStageText(d){try{const b=one('header .crm360-center-status-btn.is-active[data-status]',d);return b&&alertVisible(b)?fold(b.innerText):'';}catch{return '';}}
 // Prévia (nada gravado aqui). mode: register = novo atendimento com resultado; label = só marca no gerenciador; reschedule = só muda o prazo.
-// Prazos relativos dos atalhos: pulam sábado, domingo e feriado nacional de data fixa. Não altera o calendário global nem datas digitadas.
+// Prazos relativos dos atalhos: pulam sábado, domingo e feriado nacional. Não altera o calendário global nem datas digitadas.
 function quickDay(days){
  let date=followDate(days);
  while(rbOff(date))date=rbAddDays(date,1);
@@ -5663,7 +5665,7 @@ const cadCfg=storedOnce([CAD_CFG_KEY],()=>{
  }
  return out;
 });
-const cadAll=storedOnce([CAD_KEY,CAD_CFG_KEY],()=>{
+const cadDisk=storedOnce([CAD_KEY,CAD_CFG_KEY],()=>{
  const v=read(localStorage,CAD_KEY)||{},out={},cfg=cadCfg(),old=followDate(-90);
  for(const [p,m] of Object.entries(v)){
   if(!DEFAULTS[p]||!m||typeof m!=='object')continue;
@@ -5677,8 +5679,15 @@ const cadAll=storedOnce([CAD_KEY,CAD_CFG_KEY],()=>{
  }
  return out;
 });
+// Várias mudanças de uma vez, sem espera no meio, viram uma gravação só no navegador (a primeira leitura da carteira fazia uma ou duas por card).
+let cadHeld=null;
+const cadAll=()=>cadHeld?.v||cadDisk();
+function cadTogether(fn){
+ if(cadHeld)return fn();cadHeld={v:null};
+ try{return fn();}finally{const {v}=cadHeld;cadHeld=null;if(v)try{cadSave(v);}catch(e){fault('cadencia','carteira','gravar','operacional',e);}}
+}
 function cadGet(p,k){return cadAll()[p]?.[k]||null;}
-function cadSave(v){try{persistChecked(localStorage,CAD_KEY,v);}catch{throw Error('Cadência local não salva. Confira o card sem repetir.');}if(currentTab==='day')try{dayRender();}catch{}if(currentTab==='cad')try{cadTabRender();}catch{}return true;}
+function cadSave(v){if(cadHeld){cadHeld.v=v;return true;}try{persistChecked(localStorage,CAD_KEY,v);}catch{throw Error('Cadência local não salva. Confira o card sem repetir.');}if(currentTab==='day')try{dayRender();}catch{}if(currentTab==='cad')try{cadTabRender();}catch{}return true;}
 // 0.9.3.0: cada mudança salva da cadência passa pelo histórico comercial (início, tentativa, encerramento).
 function cadPut(p,k,s,meta){const all=cadAll(),old=all[p]?.[k]||null,ok=cadSave({...all,[p]:{...all[p],[k]:s}});if(ok)evFromCadence(p,k,old,s,meta);return ok;}
 function cadStepDate(c,start,i){const P=cadCfg()[c],dia=i<P.passos.length?P.passos[i][0]:P.perdido;let d=rbAddDays(start,dia);while(rbOff(d))d=rbAddDays(d,1);return d;}
@@ -5770,6 +5779,8 @@ const cadHistSeen=new Map();
 function cadAdoptHistory(p,k,hist,slot){
  if(!hist||!validDay(hist.day||''))return '';
  const s=cadGet(p,k),P=cadCfg()[hist.c];if(!P)return '';
+ // Cadência encerrada ou tirada some deste navegador em 90 dias: uma nota mais velha que isso não pode trazer o card de volta.
+ if(!s&&hist.day<followDate(-90))return '';
  // 0.10.0.0: tentativa ajustada à mão na janela nova: notas até o dia do ajuste não desfazem a escolha.
  if(s?.fix&&hist.day<=s.fix)return '';
  if(s&&s.st==='ativa'&&(s.c!==hist.c||hist.n<=s.n||hist.day<(s.hist.at(-1)||s.set||s.start)))return '';
@@ -6930,18 +6941,20 @@ async function monLoad(k){
  const j=await crmCardJSON(k,{},'batch',['rnv_panel']),o=j?.data?.bootstrap?.opportunity;
  if(!o||[o.id,o.opportunity_id].some(v=>v!=null&&String(v)!==k))throw Error('Identificação do card divergente na leitura do CRM.');
  const day=v=>/^\d{4}-\d{2}-\d{2}/.test(v||'')?v.slice(0,10):'',nc=id(j.data.bootstrap.rnv_panel?.new_contract_id),rc=id(o.renewal_contract_id);
- return {id:k,client:id(o.client_id),p:id(o.pipeline_id),status:String(o.status||''),won:day(o.won_at),created:day(o.created_at),rc:rc!=='0'&&rc!==nc?rc:''};
+ return {id:k,client:id(o.client_id),p:id(o.pipeline_id),status:String(o.status||''),won:day(o.won_at),created:day(o.created_at),owner:id(o.owner_id),rc:rc!=='0'&&rc!==nc?rc:''};
 }
-async function monFind(client,name){
+async function monFind(client,name,again=false){
  const old=monFound.get(client);
- if(old&&(old.cards.length||Date.now()-old.at<3600000)){
+ if(old){
   for(let i=0;i<old.cards.length;i++)old.cards[i]=await monLoad(old.cards[i].id);
-  old.cards=old.cards.filter(c=>c.client===client);if(old.cards.length||Date.now()-old.at<3600000)return old;
+  old.cards=old.cards.filter(c=>c.client===client);
+  // Só cards fechados: a venda de agora pode estar num card novo. Procura de novo uma vez por hora, ou quando a pessoa pede para conferir.
+  if(old.cards.some(c=>c.status==='open')||!again&&Date.now()-old.at<3600000)return old;
  }
  const base=norm(name).replace(/[\s.,-]+(ltda|me|epp|eireli|s\/?a|ss)\.?$/i,''),short=base.split(' ').slice(0,3).join(' ');
  let ids=await monSearch(base);if(!ids.length&&short!==base)ids=await monSearch(short);
- const cards=[];
- for(const k of ids.slice(0,MON_MAX_CARDS)){const c=await monLoad(k);if(c.client===client)cards.push(c);}
+ const cards=old?old.cards.slice():[];
+ for(const k of ids.slice(0,MON_MAX_CARDS))if(!cards.some(c=>c.id===k)){const c=await monLoad(k);if(c.client===client)cards.push(c);}
  const found={cards,partial:ids.length>MON_MAX_CARDS,at:Date.now()};monFound.set(client,found);return found;
 }
 async function monContract(client,card){
@@ -6951,15 +6964,15 @@ async function monContract(client,card){
 }
 const monBlocked=()=>document.hidden||scanning||busy||rbRunning||followRunning||quickRunning||resultRunning||payState.busy||jnRun.running||jnRead.running||!!drawer();
 // Um cliente por vez, com pausa, e só com o Kanban livre: card aberto, lote, leitura ou fila da janela Cadência têm a vez.
-async function monResolve(){
+async function monResolve(again=false){
  for(const g of monState.groups.slice()){
   if(monVerdicts.get(g.key)?.round===monState.round)continue;
   if(monBlocked())return false;
   monState.note='Conferindo o card de '+g.name+'…';monRender();
   let v;
   try{
-   const found=await monFind(g.client,g.name),card=monCard(g,found.cards);
-   v=monVerdict(g,found,card?await monContract(g.client,card):'none');v.card=card;
+   const found=await monFind(g.client,g.name,again),card=monCard(g,found.cards);
+   v=monVerdict(g,found,card?await monContract(g.client,card):'none');v.card=card;if(+card?.owner&&card.owner!==ME_ID)v.text+=' · card de '+ifWho(card.owner);
   }catch(e){v={auto:false,kind:'warn',text:'Card não conferido: '+e.message};if(traffic.paused('batch')){monVerdicts.set(g.key,{...v,round:monState.round});throw e;}}
   v.round=monState.round;monVerdicts.set(g.key,v);
   if(v.auto){monMark(g.ids);monState.auto.unshift({...g,card:v.card});monCompute();}
@@ -6980,7 +6993,7 @@ async function monCheck(auto=false){
    if(!monDone())monSave(new Set(monBaseline(pays,followDate(0))));
    Object.assign(monState,{pays,inv,bad:bad.length,round:Date.now(),at:new Date().toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}),next:Date.now()+MON_EVERY});
    if(bad.length)fault('monitor','pagamentos','linha','operacional',Error(bad[0]),{recoverable:true});
-   monCompute();monRender();monShare(true);await monResolve();
+   monCompute();monRender();monShare(true);await monResolve(!auto);
   });
  }catch(e){monState.err=e.message;monState.next=Date.now()+MON_RETRY;}
  finally{monState.busy=false;monState.note='';monRender();}
@@ -7011,11 +7024,17 @@ const monUI={};
  cb.onchange=()=>{try{localStorage.setItem(MON_AUTO,cb.checked?'on':'off');}catch{say('Não foi possível guardar esta preferência.');}};
  dayView.insertBefore(s,dayView.children[1]||null); // acima de Pagamentos e contratos
 }
+// O que dizer da conferência, nas duas telas: a hora da última e, se a de agora falhou, por quê.
+function monSays(){
+ const st=monState;if(st.busy)return st.note||'Conferindo…';
+ if(st.err)return 'Não conferido. '+st.err+(st.at?' A última conferência foi às '+st.at+'.':'');
+ return st.at?'Conferido às '+st.at+'.'+monBad():monAuto()?'A primeira conferência começa em alguns segundos.':'Ainda não conferido.';
+}
 const monBad=()=>!monState.bad?'':monState.bad===1?' Uma linha das listas do CRM não pôde ser lida e ficou de fora.':' '+monState.bad+' linhas das listas do CRM não puderam ser lidas e ficaram de fora.';
 function monRender(day=true){
  const st=monState,today=followDate(0);st.rev++;const ago=d=>{const n=monDays(today,d);return n===0?'hoje':n===1?'ontem':'em '+dm(d);},s=n=>n===1?'':'s';
  monUI.btn.disabled=st.busy;
- monUI.status.textContent=st.busy?st.note:st.err?'Não conferido. '+st.err:st.at?'Conferido às '+st.at+'.'+monBad():monAuto()?'A primeira conferência começa em alguns segundos.':'Ainda não conferido.';
+ monUI.status.textContent=monSays();
  monUI.status.className=st.err&&!st.busy?'warn':'muted';
  const ready=!!st.pays;for(const k of ['newHead','news','lateHead','late'])monUI[k].hidden=!ready;
  monUI.undo.hidden=!st.undo;if(st.undo)monUI.undo.textContent='Desfazer Visto de '+st.undo.name;
@@ -8625,6 +8644,7 @@ for(const b of [tabs.desemp,areas.desemp])b.addEventListener('click',()=>{dsRend
 // aparece mesmo em outro computador. No navegador ficam só número do card, tentativa e datas; nomes e valores ficam na memória da aba.
 // <pure:janela>
 // Resume o histórico comercial de um card. dayOf devolve a data de uma nota de inclusão ("tentativa N feita em dd/mm"); text limpa HTML.
+const JN_AUTO=/^\s*Tarefa alterada .*sistema/i; // aviso que o próprio CRM escreve no histórico: não é atendimento
 function jnReadTimeline(items,cfg,me,{text,dayOf}){
  const list=Array.isArray(items)?items.filter(Boolean):[],names=Object.entries(cfg);
  const num=v=>/^\d+$/.test(String(v??''))?String(v):'',slot=v=>String(v||'').replace('T',' ').slice(0,16);
@@ -8636,7 +8656,7 @@ function jnReadTimeline(items,cfg,me,{text,dayOf}){
   const m=/Retomada (\d{1,2})\/(\d{1,2}) · ([^·\n]+?) ·/.exec(x.text),hit=m&&names.find(([,P])=>P.nome===m[3].trim());
   if(hit&&+m[2]===hit[1].passos.length&&+m[1]>=1&&+m[1]<=+m[2])notes.push({c:hit[0],n:+m[1],day:/feita em \d{2}\/\d{2}/.test(x.text)&&dayOf(x.text)||x.at.slice(0,10)});
   // Um contato mais novo que a última tentativa e que não é da cadência: o atendimento andou por outro caminho.
-  else if(!notes.length&&!/^Cadência ·/.test(x.text.trim()))newer=true;
+  else if(!notes.length&&!/^Cadência ·/.test(x.text.trim())&&!JN_AUTO.test(x.text))newer=true;
  }
  const last=notes[0]||null,days=[];
  if(last){let want=last.n;for(const x of notes){if(x.c!==last.c||x.n!==want)continue;days.unshift(x.day);if(--want<1)break;}}
@@ -8703,10 +8723,15 @@ const jnInfo=new Map(); // número do card → {p,nome,sub,stage,valor,u}. Só m
 // O que já foi lido de cada card, guardado no navegador e comum às abas. Cada aba grava só os cards em que mexeu; o resto vem do que estiver salvo.
 // Até a 0.11.1.1 cada aba tinha a sua cópia e a última a salvar apagava o que a outra tinha lido.
 let jnCache=null,jnCacheRaw=null;const jnDirty=new Set();
+// Esta guarda é só uma cópia do que está no CRM: estragada, é descartada e lida de novo, sem parar as gravações.
+function jnDisk(raw){
+ try{const c=JSON.parse(raw||'{}').cards||{};if(typeof c!=='object'||Array.isArray(c))throw Error('Formato inesperado.');return c;}
+ catch(e){fault('janela','leitura','guarda','operacional',e,{recoverable:true});return {};}
+}
 function jnMerge(){
  const raw=localStorage.getItem(JN_CARDS_KEY);if(jnCache&&raw===jnCacheRaw)return;
- const v=read(localStorage,JN_CARDS_KEY),disk={},old=Date.now()-7*864e5,mem=jnCache||(jnCache={});jnCacheRaw=raw;
- for(const [k,x] of Object.entries(v.cards||{}))if(id(k)&&x&&DEFAULTS[x.p]&&Array.isArray(x.pend)&&x.at>old)disk[k]=x;
+ const disk={},old=Date.now()-7*864e5,mem=jnCache||(jnCache={});jnCacheRaw=raw;
+ for(const [k,x] of Object.entries(jnDisk(raw)))if(id(k)&&x&&DEFAULTS[x.p]&&Array.isArray(x.pend)&&x.at>old)disk[k]=x;
  for(const k of Object.keys(mem))if(!disk[k]&&!jnDirty.has(k))delete mem[k];
  for(const [k,x] of Object.entries(disk))if(!jnDirty.has(k))mem[k]=x;
 }
@@ -8750,7 +8775,8 @@ async function jnOldList(){
  for(let page=1;page<=JN_MAX_PAGES;page++){
   await jnGate();
   const {list,rows}=jnListRows(await dsListPage('open',page));
-  for(const x of list)if(DEFAULTS[x.p]&&dsMine(x.owner))seen.set(x.id,x);
+  // Sem responsável escrito, não dá para dizer que é seu. Tag e última mudança esta lista não traz.
+  for(const x of list)if(DEFAULTS[x.p]&&x.owner&&dsMine(x.owner))seen.set(x.id,{...x,ownerId:ME_ID,tags:null,stageId:(DS_STAGES[x.p]||[]).find(s=>fold(s[1])===fold(x.stage))?.[0]||''});
   if(rows<100||!list.length)return seen;
  }
  throw Error('Lista de cards maior que o previsto.');
@@ -8764,9 +8790,10 @@ function jnTimelines(ks){
  return traffic.read(()=>Promise.allSettled(ks.map(async k=>jnTimelineOf(k,await performRead(jnTimelineUrl(k),{},'batch')))),'batch');
 }
 function jnTimelineOf(k,j){
- const t=j?.data||j;
- if(!Array.isArray(t?.items)||t.items.some(i=>i?.opportunity_id!=null&&id(i.opportunity_id)!==k))throw Error('Histórico do card #'+k+' sem confirmação.');
- const r=jnReadTimeline(t.items,cadCfg(),ME_ID,{text:payText,dayOf:cadHistDay});
+ // Registro de outra oportunidade no meio do histórico não conta. Se nenhum é deste card, a resposta não serve.
+ const t=j?.data||j,items=Array.isArray(t?.items)?t.items.filter(i=>i?.opportunity_id==null||id(i.opportunity_id)===k):null;
+ if(!items||!items.length&&t.items.length)throw Error('Histórico do card #'+k+' sem confirmação.');
+ const r=jnReadTimeline(items,cadCfg(),ME_ID,{text:payText,dayOf:cadHistDay});
  r.others=Math.max(0,(Number(t.counts?.activity_pending)||0)-r.pend.length)+r.pend.filter(x=>!x.mine).length;
  return r;
 }
@@ -8811,6 +8838,8 @@ async function jnReadAll(force=false){
   const same=k=>{const c=cards[k],u=jnInfo.get(k).u;return !!c&&!(c.lite&&active(k))&&(u?c.u===u:now-c.at<(active(k)?18e5:432e5));};
   let todo=[...jnInfo.keys()].filter(k=>!same(k)&&!busy.has(k));
   const keep=(k,patch)=>jnPutCard(k,{...cards[k],...patch});
+  // Card que a lista confirma igual continua valendo. Sem isto, quem passava 7 dias sem mudar saía da guarda no meio do uso.
+  for(const [k,x] of jnInfo)if(x.u&&cards[k]?.u===x.u&&now-cards[k].at>864e5)keep(k,{at:now});
   const drop=done=>{todo=todo.filter(k=>!done.has(k));};
   // Muitos cards que esta janela nunca leu, ou conhece só pela lista: os parados desde antes das notas de retomada entram sem abrir o histórico.
   const bare=todo.filter(k=>(!cards[k]||cards[k].lite)&&!active(k));
@@ -8821,7 +8850,8 @@ async function jnReadAll(force=false){
    drop(done);jnDraw();
   }catch(e){if(e.halt||traffic.paused('batch'))throw e;fault('janela','leitura','sem_contato','operacional',e,{recoverable:true});}
   // O robô do CRM mexe em todos os cards de Renovação de madrugada. A leitura em bloco separa quem mudou de verdade.
-  const known=todo.filter(k=>cards[k]?.sig);
+  // Ela só mostra o primeiro compromisso: card com mais de um tem o histórico relido, para não continuar parado depois que o outro foi resolvido.
+  const known=todo.filter(k=>cards[k]?.sig&&!cards[k].others&&!(cards[k].pend.length>1));
   if(known.length>JN_MANY)try{
    const done=new Set();
    for(let n=0;n<known.length;n+=BLOCK_MAX){
@@ -8833,14 +8863,16 @@ async function jnReadAll(force=false){
   jnSaveCards();
   // Primeiro quem já está na cadência, do mais urgente para o menos.
   const first=new Map(todo.map(k=>[k,active(k)?cad(k).next:'9']));todo.sort((a,b)=>first.get(a).localeCompare(first.get(b))||+b-+a);
-  jnRead.total=todo.length;let failed=0,drawn=Date.now();
+  jnRead.total=todo.length;let failed=0,drawn=Date.now(),saved=drawn;
   for(let n=0;n<todo.length;n+=JN_GROUP){
    await jnGate();
    jnRead.text='Lendo a cadência no CRM: '+jnRead.done+' de '+todo.length;jnDrawFoot();
-   const ks=todo.slice(n,n+JN_GROUP).filter(k=>jnInfo.has(k)),got=await jnTimelines(ks);
-   got.forEach((g,i)=>{const k=ks[i],x=jnInfo.get(k);if(g.status!=='fulfilled')failed++;else if(x)jnStore(x.p,k,g.value,{u:x.u});});
+   const ks=todo.slice(n,n+JN_GROUP).filter(k=>jnInfo.has(k)),at=performance.now(),got=await jnTimelines(ks);
+   // Card gravado, aqui ou em outra aba, enquanto este histórico vinha: o que foi gravado é mais novo e fica.
+   cadTogether(()=>got.forEach((g,i)=>{const k=ks[i],x=jnInfo.get(k);if(g.status!=='fulfilled')failed++;else if(x&&!jnNewer(k,at))jnStore(x.p,k,g.value,{u:x.u});}));
    const bad=got.find(g=>g.status==='rejected');if(bad&&(traffic.paused('batch')||failed>=5))throw bad.reason;
-   jnRead.done+=ks.length;jnSaveCards();
+   jnRead.done+=ks.length;
+   if(Date.now()-saved>3000){saved=Date.now();jnSaveCards();}
    if(Date.now()-drawn>2000){drawn=Date.now();jnDraw();}
   }
   if(failed)jnRead.error=failed+(failed===1?' card não foi lido.':' cards não foram lidos.');
@@ -9395,7 +9427,7 @@ function jnAct(ids,name,opt={},opts={}){
  return true;
 }
 // Dia do último contato no histórico. Aviso automático do CRM não conta como contato.
-function jnLastContact(t){const day=t.inter.find(i=>!/^\s*Tarefa alterada .*sistema/i.test(i.text))?.at.slice(0,10)||'';return validDay(day)&&day<=followDate(0)?day:'';}
+function jnLastContact(t){const day=t.inter.find(i=>!JN_AUTO.test(i.text))?.at.slice(0,10)||'';return validDay(day)&&day<=followDate(0)?day:'';}
 // Vários de uma vez. Na Renovação a abertura é padrão e vem antes da cadência (regra do Caio, 23/12/2026): quem já teve contato entra
 // com a 1ª tentativa feita nesse dia. Quem não pôde ser lido fica de fora, sem gravar.
 async function jnIncMany(ids,c){
@@ -9623,10 +9655,10 @@ if(jnBus)jnBus.onmessage=({data:m})=>{
   }else if(m.t==='fim')jnHeard?.();
   else if(m.t==='lista'){
    if(jnRead.running||!(m.at>jnRead.at))return;
-   jnInfo.clear();for(const [k,x] of m.info)jnInfo.set(k,x);ifRetouch(m.at);jnRead.complete=true;jnRead.at=m.at;jnDraw();
+   jnInfo.clear();for(const [k,x] of m.info)jnInfo.set(k,x);ifRetouch(m.at);jnRead.complete=true;jnRead.at=m.at;jnRead.error='';ifFed(true);jnDraw();
   }else if(m.t==='quadro'){
    if(!DEFAULTS[m.p]||!(m.at>(ifBoards[m.p]?.at||0)))return;
-   ifBoards[m.p]={at:m.at,stages:m.stages,cards:new Map(m.cards)};for(const [k,c] of m.cards)ifNames.set(k,c.nome);ifRetouch(m.at);jnDraw();
+   ifBoards[m.p]={at:m.at,stages:m.stages,cards:new Map(m.cards)};for(const [k,c] of m.cards)ifNames.set(k,c.nome);ifRetouch(m.at);if(m.p===ifV.p)ifRead.error='';ifFed();jnDraw();
   }else if(m.t==='pagamentos')monHear(m);
   else if(m.t==='card'){
    jnForget(m.k,m.touch==='fim');if(m.touch)return;
@@ -9685,13 +9717,13 @@ async function ifReadBoard(p){
  if(ifRead.busy)return;
  ifRead.busy=p;ifRead.error='';ifDraw();const since=Date.now();
  try{
-  const got=await boardStages(p,{pipeline_id:p},a=>{if(a?.owner_id)throw Error('O CRM filtrou a lista por responsável.');},()=>jnWaitWriter()),cards=new Map();
+  const got=await boardStages(p,{pipeline_id:p},a=>{if(a?.owner_id)throw Error('O CRM filtrou a lista por responsável.');},jnGate),cards=new Map();
   for(const s of got)for(const c of s.cards){
    const k=id(c.id);if(!k||c.status!=='open')continue;const ownerId=+c.owner_id?String(c.owner_id):'';
    cards.set(k,{id:k,p,nome:norm(c.title),sub:norm(c.lead_display_name||c.company_display_name),stage:s.name,stageId:id(s.id),ownerId,valor:norm(c.amount_display),due:blockSlot(c.next_due_at),tags:ifTagIds(c.tags)});ifNames.set(k,norm(c.title));
   }
   ifBoards[p]={at:Date.now(),stages:got.map(s=>({id:id(s.id),name:s.name})),cards};ifRetouch(since);jnTellBoard(p);
- }catch(e){ifRead.error=e.message;fault('interface','leitura','quadro','operacional',e,{recoverable:true});}
+ }catch(e){if(e.halt)return;ifRead.error=e.message;fault('interface','leitura','quadro','operacional',e,{recoverable:true});}
  finally{ifRead.busy='';ifDraw();}
 }
 // 0.11.1.1: o card aberto já traz responsável, etapa, tags e compromisso. Numa aba nova, as ações do card de outra pessoa saem daqui,
@@ -9959,6 +9991,15 @@ function ifFoot(){
  ifLayout();
 }
 const ifText=(e,t)=>{if(e.textContent!==t)e.textContent=t;};
+// A linha da leitura, embaixo do título: o que está sendo lido agora, o que deu errado e quando volta, ou a hora da última.
+function ifReadText(){
+ const at=t=>new Date(t).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}),bad=jnRead.error||ifRead.error;
+ if(jnRead.running)return jnRead.text||'Lendo seus clientes no CRM…';if(ifRead.busy)return 'Lendo os cards de todos…';if(ifV.wait)return 'Outra aba está lendo seus clientes…';
+ if(bad)return 'Leitura parou: '+bad+(ifV.again?' Tento de novo às '+at(ifV.again)+'.':'');
+ if(ifV.again)return 'Você parou a leitura. Ela volta às '+at(ifV.again)+'.';
+ return jnRead.at?'Lido às '+at(jnRead.at):'';
+}
+const ifReading=()=>jnRead.running||!!ifRead.busy||!!ifV.feeding;
 // Com o botão do mouse apertado, a tela espera: trocar o botão debaixo do ponteiro faz o clique se perder.
 function ifDraw(){if(!ifUI||!ifOn())return;clearTimeout(ifTimer);ifTimer=setTimeout(()=>{if(ifV.press)ifDraw();else ifDrawNow();},40);}
 function ifDrawNow(){
@@ -9968,8 +10009,7 @@ function ifDrawNow(){
   if(!ifV.min){
    for(const [k,b] of u.tabs)b.className='nav'+(ifV.tab===k?' on':'');
    ifText(u.title,{hoje:'Hoje, '+dm(followDate(0)),clientes:'Clientes',cadencia:'Cadência',resultados:'Resultados',ajustes:'Ajustes'}[ifV.tab]);ifText(u.funil,ifV.p==='2'?'Renovações':'Comercial');
-   ifText(u.read,jnRead.running?jnRead.text||'Lendo seus clientes no CRM…':ifRead.busy?'Lendo os cards de todos…':jnRead.error||ifRead.error?'Leitura parou: '+(jnRead.error||ifRead.error)+(ifV.again?' Tento de novo às '+new Date(ifV.again).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})+'.':''):jnRead.at?'Lido às '+new Date(jnRead.at).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}):'');
-   ifText(u.reload,jnRead.running?'Parar':'Atualizar');
+   ifText(u.read,ifReadText());ifText(u.reload,jnRead.running||ifRead.busy?'Parar':'Atualizar');
    const a=ifUI.sh.activeElement,fk=a?.dataset?.fk||'',sel=a&&a.type==='search'?[a.selectionStart,a.selectionEnd]:null,top=u.main.scrollTop;
    u.main.replaceChildren();({hoje:ifHoje,clientes:ifClientes,cadencia:ifCadencia,resultados:ifResultados,ajustes:ifAjustes})[ifV.tab](u.main);
    u.main.scrollTop=top;
@@ -10013,10 +10053,12 @@ function ifStart(ids){const cs=ids.map(k=>ifFind(k)),one=cs.length===1?cs[0]:nul
 // Último contato do histórico, para sugerir a tentativa já feita. Só leitura.
 async function ifLast(c){
  const x=ifV.sheet;x.note='Lendo o último contato…';ifSheet();
- try{const day=jnLastContact(await jnTimeline(c.id,'due'));if(day&&x.pick.c==='renovacao')Object.assign(x.pick,{n:1,day});x.last=day;x.note=day?'Último contato no histórico: '+dm(day)+'.':'Nenhum contato no histórico.';}
+ try{const day=jnLastContact(await jnTimeline(c.id,'due'));if(day&&x.pick.c==='renovacao'&&!x.own)Object.assign(x.pick,{n:1,day});x.last=day;x.note=day?'Último contato no histórico: '+dm(day)+'.':'Nenhum contato no histórico.';}
  catch(e){x.note='Não consegui ler o histórico: '+e.message;}
- if(ifV.sheet===x)ifSheet();
+ ifSheetSoon(x);
 }
+// Ficha que muda sozinha (chegou uma leitura): não troca o botão debaixo do ponteiro nem o campo em que a pessoa está digitando.
+function ifSheetSoon(s){if(ifV.sheet!==s)return;if(ifV.press||['INPUT','TEXTAREA'].includes(ifUI.sh.activeElement?.tagName)){setTimeout(()=>ifSheetSoon(s),200);return;}ifSheet();}
 async function ifInclude(ids,pick){
  const {c,n,day}=pick;if(ids.length===1){ifAct(ids,'incluir',{c,n,day});return;}
  if(!n&&c!=='renovacao'){ifAct(ids,'incluir',{c});return;}
@@ -10082,7 +10124,7 @@ function ifHoje(m){
  task(gone.length,'card de quem saiu','cards de quem saiu','Conferir e marcar como perdidos',mark(gone,()=>ifOpen({k:'perdido',ids:ids(gone)})));
  task(monState.groups.length,'pagamento novo','pagamentos novos','Conferir a venda',()=>ifTab('resultados'));
  task(check.length,'gravação para conferir','gravações para conferir','O CRM não confirmou',()=>ifOpen({k:'conferir'}),'late');
- if(!n)el('p',jnRead.complete?'Tudo resolvido por hoje.':jnRead.running?'Lendo seus clientes no CRM…':'Toque em Atualizar para ler seus clientes.',m);
+ if(!n)el('p',jnRead.complete?'Tudo resolvido por hoje.':ifV.wait?'Outra aba do CRM está lendo seus clientes. A lista aparece aqui assim que ela terminar.':ifReading()?'Lendo seus clientes no CRM…':'Toque em Atualizar para ler seus clientes.',m);
 }
 function ifRow(m,c){
  const r=el('div',undefined,m,'row tight');ifTick(r,c);const b=ifB(r,'',()=>ifOpen({k:'cliente',ids:[c.id]}),'nm','n'+c.id);el('strong',c.nome,b);el('small',ifBusyText(c)||[ifWho(c.ownerId),c.stage,ifTagText(c)].filter(Boolean).join(', '),b,c.job?.st==='erro'?'late':'');
@@ -10101,11 +10143,13 @@ function ifMarkAll(parent,list){
 }
 function ifClientes(m){
  const s=el('input',undefined,m);s.type='search';s.placeholder='Buscar cliente';s.setAttribute('aria-label','Buscar cliente');s.dataset.fk='q';s.value=ifV.q;s.oninput=()=>{ifV.q=s.value;ifV.limit=IF_LIST;ifDraw();};
- const w=ifWrap(m);for(const k of ['dono','tag','tempo','etapa','comp'])ifChip(w,ifFilterText(k),!!ifV.f[k],()=>ifOpen({k:'f:'+k}));
+ // A busca procura no funil inteiro: os filtros saem da vista enquanto não valem.
+ if(ifV.q)el('p','Procurando em todo o funil. Os filtros voltam quando você apagar a busca.',m,'mut');
+ else{const w=ifWrap(m);for(const k of ['dono','tag','tempo','etapa','comp'])ifChip(w,ifFilterText(k),!!ifV.f[k],()=>ifOpen({k:'f:'+k}));}
  const list=ifShown(),h=el('div',undefined,m,'hd line');el('strong',ifS(list.length,'cliente','clientes'),h);ifMarkAll(h,list);
  for(const c of list.slice(0,ifV.limit))ifRow(m,c);
  if(list.length>ifV.limit)ifB(ifWrap(m),'Mostrar mais',()=>{ifV.limit+=IF_LIST;ifDrawNow();});
- if(!list.length)el('p',jnRead.running||ifRead.busy?'Lendo os clientes no CRM…':ifV.q?'Nenhum cliente com esse nome ou número.':'Nenhum cliente com esses filtros.',m);
+ if(!list.length)el('p',ifReading()?'Lendo os clientes no CRM…':ifV.q?'Nenhum cliente com esse nome ou número.':'Nenhum cliente com esses filtros.',m);
 }
 function ifCadencia(m){
  const mine=[...ifSnap().values()].filter(c=>c.mine),L={hoje:mine.filter(c=>c.kind==='hoje'),prox:mine.filter(c=>c.kind==='prox'),conv:mine.filter(c=>c.kind==='conv'),fim:mine.filter(c=>c.kind==='fim'),fora:mine.filter(c=>c.kind==='fora')},w=ifWrap(m);
@@ -10122,7 +10166,7 @@ function ifCadencia(m){
   else x('Pôr na cadência',()=>ifStart([c.id]),'x');
  }
  if(list.length>ifV.limit)ifB(ifWrap(m),'Mostrar mais',()=>{ifV.limit+=IF_LIST;ifDrawNow();});
- if(!list.length)el('p',jnRead.running?'Lendo a cadência no CRM…':ifV.cad==='hoje'?'Tudo feito por hoje.':'Ninguém aqui agora.',m);
+ if(!list.length)el('p',jnRead.running||ifReading()&&!jnRead.complete?'Lendo a cadência no CRM…':ifV.cad==='hoje'?'Tudo feito por hoje.':'Ninguém aqui agora.',m);
 }
 const ifRes={key:'',at:0,busy:false,v:null,error:''};
 async function ifResRead(key){
@@ -10137,16 +10181,18 @@ async function ifResRead(key){
 }
 function ifResultados(m){
  const h=el('div',undefined,m,'hd');el('h2','Pagamentos',h);ifB(h,monState.busy?'Conferindo…':'Conferir agora',()=>{if(!monState.busy){monCheck();ifDrawNow();}});
+ el('p',monSays(),m,monState.err&&!monState.busy?'note':'mut');
  const ago=d=>{const n=monDays(followDate(0),d);return n===0?'hoje':n===1?'ontem':'em '+dm(d);},open=c=>()=>ifOpenCard(c.id,c.p);let shown=0;
  const pay=(name,v,d,cls,btns)=>{if(++shown>(ifV.morePay?999:8))return;const r=el('div',undefined,m,'row'),b=el('span',undefined,r,'nm');el('strong',name+', '+payMoney(v),b);el('small',d,b,cls);for(const [t,fn] of btns)ifB(r,t,fn);};
- for(const g of monState.groups){const v=monVerdicts.get(g.key);pay(g.name,g.total,'Pagou '+ago(g.day)+'. '+(v?v.text:'Card ainda não conferido'),'',[...(v?.card?[['Abrir card',open(v.card)]]:[]),['Visto',()=>{if(uiTwice)return;monMark(g.ids);monCompute();monRender();ifDrawNow();}]]);}
+ for(const g of monState.groups){const v=monVerdicts.get(g.key);pay(g.name,g.total,'Pagou '+ago(g.day)+'. '+(v?v.text:'Card ainda não conferido'),'',[...(v?.card?[['Abrir card',open(v.card)]]:[]),['Visto',()=>{if(uiTwice)return;monMark(g.ids);monState.undo=g;monCompute();monRender();ifDrawNow();}]]);}
+ if(monState.undo)ifB(ifWrap(m),'Desfazer Visto de '+monState.undo.name,()=>{monMark(monState.undo.ids,false);monState.undo=null;monCompute();monRender();ifDrawNow();});
  for(const x of monState.late){
   const n=monDays(followDate(0),x.due),card=monFound.get(x.client),hit=card&&monCard({day:'9999'},card.cards);
   pay(x.name,x.total,n>0?'Atrasado há '+ifS(n,'dia','dias'):'Vence hoje',n>0?'late':'',[['Cobrar',()=>ifOpen({k:'msg',ids:[],title:x.name,pick:{m:'pagamento'},body:CARD_TEMPLATES.pagamento[1]})],['Abrir card',hit?open(hit):async()=>{ifSay('Procurando o card de '+x.name+'…');monFound.delete(x.client);const c=monCard({day:'9999'},(await monFind(x.client,x.name)).cards);if(!c)throw Error('Não achei o card deste cliente no Kanban.');await ifOpenCard(c.id,c.p);}]]);
  }
  if(shown>8)ifB(ifWrap(m),ifV.morePay?'Mostrar menos':'Ver todos os '+shown,()=>{ifV.morePay=!ifV.morePay;ifDrawNow();});
- if(!shown)el('p',monState.err?'Não conferido: '+monState.err:monState.pays?'Nenhum pagamento novo nem atrasado.':monState.busy?'Lendo os pagamentos no CRM…':'Ainda não conferido.',m,'mut');
- if(monState.bad)el('p',monBad().trim()+' Confira em Pagamentos e Faturas.',m,'note');
+ if(!shown&&monState.pays)el('p','Nenhum pagamento novo nem atrasado.',m,'mut');
+ if(monState.auto.length)el('p','Saíram sozinhos, com o card em Ganho e o contrato assinado: '+monState.auto.map(g=>g.name+', '+payMoney(g.total)).join('; ')+'.',m,'mut');
  const w=ifWrap(m);w.style.marginTop='24px';for(const [k,t] of [['mes','Este mês'],['30','30 dias'],['90','90 dias']])ifChip(w,t,ifV.per===k,()=>{ifV.per=k;ifDrawNow();});
  const key=[ifV.p,ifV.per].join();if(ifRes.key!==key||Date.now()-ifRes.at>60000)ifResRead(key);
  if(ifRes.key!==key||!ifRes.v){el('p',ifRes.error||'Somando…',m,'mut');return;}
@@ -10247,9 +10293,9 @@ const IF_SHEETS={
  cadencia(x,s){
   const {ok,out}=ifSplit(s.ids,ifWhyNot),p=s.pick,cfg=cadCfg(),P=cfg[p.c],one=s.ids.length===1;
   x.head('Pôr na cadência',ifWhom(s.ids.length)+' A próxima tentativa já fica agendada.');
-  x.group('Qual cadência',Object.entries(cfg).map(([c,Q])=>[c,Q.rot]),p.c,k=>{p.c=k;p.n=Math.min(p.n,cfg[k].passos.length-1);if(one&&k==='renovacao'&&!p.n&&s.last)Object.assign(p,{n:1,day:s.last});});
-  x.group('Última tentativa que você já fez',[[0,one||p.c!=='renovacao'?'Nenhuma':'Só a abertura, se já houve contato'],...P.passos.slice(0,-1).map((_,i)=>[i+1,(i+1)+'ª'])],p.n,k=>{p.n=k;if(k&&!p.day)p.day=s.last||followDate(0);});
-  let next='';if(one&&p.n){const d=x.input('Feita em','date',p.day,v=>{p.day=v;show();});d.max=followDate(0);}
+  x.group('Qual cadência',Object.entries(cfg).map(([c,Q])=>[c,Q.rot]),p.c,k=>{p.c=k;p.n=Math.min(p.n,cfg[k].passos.length-1);if(one&&k==='renovacao'&&!s.own&&!p.n&&s.last)Object.assign(p,{n:1,day:s.last});});
+  x.group('Última tentativa que você já fez',[[0,one||p.c!=='renovacao'?'Nenhuma':'Só a abertura, se já houve contato'],...P.passos.slice(0,-1).map((_,i)=>[i+1,(i+1)+'ª'])],p.n,k=>{s.own=true;p.n=k;if(k&&!p.day)p.day=s.last||followDate(0);});
+  let next='';if(one&&p.n){const d=x.input('Feita em','date',p.day,v=>{s.own=true;p.day=v;show();});d.max=followDate(0);}
   if(s.note)el('p',s.note,x.box,'mut');else if(!one&&(p.n||p.c==='renovacao'))el('p','A data da última tentativa vem do último contato no histórico de cada cliente. Quem não tem contato começa na 1ª.',x.box,'mut');
   x.out(out);const line=one?el('p','',x.box):null,b=x.go('',true,()=>ifInclude(ok.map(c=>c.id),{...p}));
   const show=()=>{next='';if(one&&ok[0])try{next=JN_ACTS.incluir(ok[0].r,{c:p.c,n:p.n,day:p.day}).next.next;}catch{}if(line)line.textContent=next?(p.n+1)+'ª tentativa em '+dm(next)+'.':ok.length?'Informe a data da última tentativa, até hoje.':'';const ready=ok.length>0&&(!one||!!next)&&!s.busy;b.disabled=!ready;b.className='go'+(ready?'':' off');b.textContent=ok.length?'Pôr '+ifS(ok.length,'cliente','clientes')+' na cadência':'Nenhum pode entrar na cadência';};show();
@@ -10369,24 +10415,38 @@ const IF_ICON={hoje:'M4 6h16v14H4zM4 10h16M8 3v4M16 3v4',clientes:'M4 6h16M4 12h
 function ifIcon(parent,k,size=22){const N='http://www.w3.org/2000/svg',s=document.createElementNS(N,'svg'),d=document.createElementNS(N,'path');for(const [a,v] of Object.entries({width:size,height:size,viewBox:'0 0 24 24',fill:'none',stroke:'currentColor','stroke-width':2,'stroke-linecap':'round','stroke-linejoin':'round','aria-hidden':'true'}))s.setAttribute(a,v);d.setAttribute('d',IF_ICON[k]);s.append(d);parent.prepend(s);return s;}
 function ifTab(k){ifV.tab=k;ifV.limit=IF_LIST;ifCloseSheet();ifUI.main.scrollTop=0;ifDrawNow();ifFeed();}
 function ifFunil(p){if(ifV.p===p)return;ifV.p=p;ifOwnMarks.clear();ifV.f={...ifV.f,etapa:'',tempo:null};ifV.limit=IF_LIST;ifV.more=false;if(ifUI){ifCloseSheet();ifDrawNow();ifFeed();}}
+// Hora da próxima leitura sozinha: a que foi marcada depois de um erro ou de "Parar"; sem isso, 15 min depois da última.
+const ifNext=()=>ifV.again||(jnRead.at?jnRead.at+JN_FRESH:0);
+// Outra aba leu o que faltava aqui: somem o erro e a hora marcada.
+function ifFed(list){if(!jnRead.error&&!ifRead.error&&(list||ifV.fails))Object.assign(ifV,{fails:0,again:0});}
 // Lê o que falta: a cadência dos seus cards e, depois, os cards de todos do funil escolhido. Uma aba lê por vez; quem espera recebe pronto o que a outra leu.
 async function ifFeed(force=false){
- if(!ifOn()||ifV.min&&!force||!DEFAULTS[ifV.p]||ifV.feeding)return;ifV.feeding=true;
- const old=x=>!x||Date.now()-x>JN_FRESH,list=()=>force||old(jnRead.at)||!!jnRead.error||[...jnInfo.keys()].some(k=>!jnCards()[k]),board=()=>force||old(ifBoards[ifV.p]?.at)||!!ifRead.error;
+ // Com hora marcada, trocar de aba ou de funil não insiste com o CRM. Só o funil que ainda não foi lido entra.
+ const held=!force&&ifV.again>Date.now();
+ if(!ifOn()||ifV.min&&!force||!DEFAULTS[ifV.p]||ifV.feeding||held&&ifBoards[ifV.p])return;ifV.feeding=true;
+ const old=x=>!x||Date.now()-x>JN_FRESH,list=()=>force||!held&&(old(jnRead.at)||!!jnRead.error||[...jnInfo.keys()].some(k=>!jnCards()[k])),board=()=>force||old(ifBoards[ifV.p]?.at)||!!ifRead.error;
+ let slow=0;
  try{
   jnRead.stop=false;if(!force&&!jnRead.at)await jnAsk();
   const began=Date.now();
-  if(list()||board())await navigator.locks.request('sphubs-janela-leitura',async()=>{
-   // Esperou outra aba ler: o que ela leu pode ainda estar a caminho. Pergunta antes de pedir de novo ao CRM.
-   if(!force&&Date.now()-began>50)await jnAsk();
-   if(list())await jnReadAll(force);
-   if(!jnRead.stop&&board()&&!traffic.paused('batch'))await ifReadBoard(ifV.p);
-  });
+  if(list()||board()){
+   slow=setTimeout(()=>{ifV.wait=true;ifDraw();},600);// outra aba está lendo: diz isso, em vez de parecer parada
+   await navigator.locks.request('sphubs-janela-leitura',async()=>{
+    clearTimeout(slow);ifV.wait=false;
+    // Esperou outra aba ler: o que ela leu pode ainda estar a caminho. Pergunta antes de pedir de novo ao CRM.
+    if(!force&&Date.now()-began>50)await jnAsk();
+    if(list())await jnReadAll(force);
+    if(!jnRead.stop&&board()&&!traffic.paused('batch'))await ifReadBoard(ifV.p);
+   });
+  }
  }catch(e){fault('interface','leitura','geral','operacional',e,{recoverable:true});}
  finally{
-  // Leitura que falhou volta sozinha: em 30 s, 1 min, 2 min e depois de 5 em 5. O que já foi lido não é pedido de novo.
-  ifV.fails=jnRead.error||ifRead.error?(ifV.fails||0)+1:0;ifV.again=ifV.fails?Math.max(Date.now()+Math.min(3e5,3e4*2**(ifV.fails-1)),traffic.freeAt('batch')):0;
-  ifV.feeding=false;ifDraw();
+  clearTimeout(slow);
+  // Leitura que falhou volta sozinha: em 30 s, 1 min, 2 min e depois de 5 em 5. A que a pessoa parou, em 15 min. O que já foi lido não é pedido de novo.
+  if(jnRead.stop)Object.assign(ifV,{fails:0,again:Date.now()+JN_FRESH});
+  else if(jnRead.error&&!held||ifRead.error){ifV.fails=(ifV.fails||0)+1;ifV.again=Math.max(Date.now()+Math.min(3e5,3e4*2**(ifV.fails-1)),traffic.freeAt('batch'));}
+  else if(!held)Object.assign(ifV,{fails:0,again:0});
+  Object.assign(ifV,{feeding:false,wait:false});ifDraw();
  }
 }
 function ifBar(){
@@ -10430,7 +10490,7 @@ function ifBuild(){
  const g=el('div',undefined,t,'grip');el('strong','Gerenciador',g);const mv=el('button',undefined,g,'mv');mv.type='button';el('span','Mover',mv);ifIcon(mv,'mover',18);mv.title='Clique para trocar de lado. Segure e arraste para pôr onde quiser.';ifMoveOn(mv);
  u.fold=ifB(g,'',ifFold,'');u.foldText=el('span','',u.fold);
  const h=el('header',undefined,t);u.title=el('h1','',h);u.funil=ifB(h,'',()=>ifFunil(ifV.p==='2'?'1':'2'),'chip');u.funil.title='Trocar entre Comercial e Renovações';const c=ifB(h,'',()=>ifTab('ajustes'),'cfg');ifIcon(c,'ajustes',24);c.setAttribute('aria-label','Ajustes');
- const r=el('div',undefined,t,'read');u.read=el('span','',r,'mut');u.reload=ifB(r,'Atualizar',()=>{if(jnRead.running){jnRead.stop=true;return;}ifFeed(true);},'lk');
+ const r=el('div',undefined,t,'read');u.read=el('span','',r,'mut');u.reload=ifB(r,'Atualizar',()=>{if(jnRead.running||ifRead.busy){jnRead.stop=true;return;}ifFeed(true);},'lk');
  u.main=el('main',undefined,t);
  u.strip=el('div',undefined,t,'strip show');u.stripText=el('span','',u.strip);u.stripGo=ifB(u.strip,'',()=>u.stripFn?.(),'');u.strip.setAttribute('role','status');
  u.round=el('div',undefined,t,'dark show');u.roundText=el('span','',u.round);ifB(u.round,'Parar',()=>{ifV.round=null;ifDrawNow();},'plain');u.roundNext=ifB(u.round,'',()=>ifRoundGo(ifV.round.i+1),'');
@@ -10472,13 +10532,15 @@ function ifSwitch(mode){
  if(ifUI){ifCloseSheet();ifUI.host.hidden=true;}ifCardDraw();ifClear();if(boardMode){boardMode=false;try{syncBoardMarks();}catch{}}
  if(body.hidden)toggle.click();
 }
-let ifPipe='',ifDrawerOn=false;
+let ifPipe='',ifDrawerOn=false,ifToday=followDate(0);
 function ifTickNow(){
  if(!ifOn()||!ifUI||document.hidden||ifV.press)return;
  const p=activePipeline(),d=drawer(),bt=window.crm360CenterState?.bootstrap;
  // Todo card que a pessoa abre chega com os dados do momento: a janela aproveita.
  if(bt&&bt!==ifTakeBoot){ifTakeBoot=bt;const k=id(bt.opportunity?.id??bt.opportunity?.opportunity_id);ifTake(bt,jnShownAt.get(k)||0).catch(e=>fault('interface','card','aberto','operacional',e,{recoverable:true}));}
  if(p!==ifPipe){ifPipe=p;if(DEFAULTS[p])ifFunil(p);}
+ // Virou o dia com a janela aberta: Hoje, atrasados e botões de data mudam na hora, não na próxima leitura.
+ if(ifToday!==followDate(0)){ifToday=followDate(0);ifDraw();}
  // Seleção no Kanban sempre ligada, sem botão de ativar.
  if(DEFAULTS[p]&&one('#crm360-kanban-board')&&(!boardMode||boardPid!==p)&&!scanning&&!busy){if(ifV.p===p)for(const k of ifOwnMarks)boardSelection.add(k);ifOwnMarks.clear();boardMode=true;boardPid=p;try{syncBoardMarks();}catch{}}
  if(!!d!==ifDrawerOn){
@@ -10493,7 +10555,7 @@ function ifTickNow(){
  // Pagamento novo aparece em Hoje e em Resultados assim que o monitor termina.
  if(['hoje','resultados'].includes(ifV.tab)&&ifV.monRev!==monState.rev){ifV.monRev=monState.rev;ifDraw();}
  ifFoot();
- if(!ifV.min&&!d&&!jnRead.running&&(jnRead.at&&Date.now()-jnRead.at>9e5||ifV.again&&Date.now()>ifV.again&&!traffic.paused('batch'))&&!jnPending&&!ifV.sheet)ifFeed();
+ const next=ifNext();if(next&&Date.now()>next&&!ifV.min&&!d&&!jnRead.running&&!jnPending&&!ifV.sheet&&!traffic.paused('batch'))ifFeed();
 }
 const ifNewBtn=el('button','Interface nova',head);ifNewBtn.type='button';ifNewBtn.style.cssText='flex:0 0 auto;background:#0b5a54;border-color:#7fc4bd;font-weight:700';ifNewBtn.title='Voltar para a janela nova';ifNewBtn.onclick=()=>ifSwitch('nova');head.insertBefore(ifNewBtn,jnOpenBtn);
 setTimeout(()=>{if(ifOn())try{ifSwitch('nova');}catch(e){fault('interface','abrir','montar','critica',e);root.style.display='';}setInterval(()=>{try{ifTickNow();}catch(e){fault('interface','tela','acompanhar','visual',e);}},400);},0);

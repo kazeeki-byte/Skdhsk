@@ -41,13 +41,13 @@ async function ifReadBoard(p){
  if(ifRead.busy)return;
  ifRead.busy=p;ifRead.error='';ifDraw();const since=Date.now();
  try{
-  const got=await boardStages(p,{pipeline_id:p},a=>{if(a?.owner_id)throw Error('O CRM filtrou a lista por responsável.');},()=>jnWaitWriter()),cards=new Map();
+  const got=await boardStages(p,{pipeline_id:p},a=>{if(a?.owner_id)throw Error('O CRM filtrou a lista por responsável.');},jnGate),cards=new Map();
   for(const s of got)for(const c of s.cards){
    const k=id(c.id);if(!k||c.status!=='open')continue;const ownerId=+c.owner_id?String(c.owner_id):'';
    cards.set(k,{id:k,p,nome:norm(c.title),sub:norm(c.lead_display_name||c.company_display_name),stage:s.name,stageId:id(s.id),ownerId,valor:norm(c.amount_display),due:blockSlot(c.next_due_at),tags:ifTagIds(c.tags)});ifNames.set(k,norm(c.title));
   }
   ifBoards[p]={at:Date.now(),stages:got.map(s=>({id:id(s.id),name:s.name})),cards};ifRetouch(since);jnTellBoard(p);
- }catch(e){ifRead.error=e.message;fault('interface','leitura','quadro','operacional',e,{recoverable:true});}
+ }catch(e){if(e.halt)return;ifRead.error=e.message;fault('interface','leitura','quadro','operacional',e,{recoverable:true});}
  finally{ifRead.busy='';ifDraw();}
 }
 // 0.11.1.1: o card aberto já traz responsável, etapa, tags e compromisso. Numa aba nova, as ações do card de outra pessoa saem daqui,

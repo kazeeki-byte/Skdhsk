@@ -15,9 +15,11 @@ rbPauseButton.onclick=()=>{
 followGlobalStop.addEventListener('click',()=>{if(rbRunning&&!rbStopRequested){rbStopRequested=true;followGlobalStop.textContent='Parando após este card…';}});
 function rbAddDays(day,n){return followDate(n,new Date(day+'T12:00:00'));}
 function rbWeekend(day){const w=new Date(day+'T12:00:00').getDay();return w===0||w===6;}
-// Feriados nacionais de data fixa: o lote pula junto com sábado e domingo. Desde a 0.10.9.0, a cadência e os prazos sugeridos dentro do card também.
+// Feriados nacionais: o lote pula junto com sábado e domingo. Desde a 0.10.9.0, a cadência e os prazos sugeridos dentro do card também.
+// 0.12.0.0: entrou a Sexta-feira Santa, dois dias antes da Páscoa (conta de Meeus). Carnaval e Corpus Christi são ponto facultativo e não entram.
 const RB_HOLIDAYS=['01-01','04-21','05-01','09-07','10-12','11-02','11-15','11-20','12-25'];
-function rbOff(day){return rbWeekend(day)||RB_HOLIDAYS.includes(day.slice(5));}
+function rbGoodFriday(y){const a=y%19,b=Math.floor(y/100),c=y%100,h=(19*a+b-Math.floor(b/4)-Math.floor((b-Math.floor((b+8)/25)+1)/3)+15)%30,l=(32+2*(b%4)+2*Math.floor(c/4)-h-c%4)%7,m=Math.floor((a+11*h+22*l)/451),n=h+l-7*m+114;return rbAddDays(y+'-'+String(Math.floor(n/31)).padStart(2,'0')+'-'+String(n%31+1).padStart(2,'0'),-2);}
+function rbOff(day){return rbWeekend(day)||RB_HOLIDAYS.includes(day.slice(5))||/-0[34]-/.test(day)&&day===rbGoodFriday(+day.slice(0,4));}
 function rbOptions(){return {date:rbUI.date.value,keepTime:rbUI.timeMode.value==='keep',time:rbUI.time.value,skipWeekend:rbUI.weekend.checked};}
 // Ajustes lembrados neste navegador (menos a data). Nada de cliente.
 const RB_PREFS_KEY='sphubs-rb-ajustes-v097';
@@ -677,7 +679,7 @@ function rbRenderResults(){
  u.timeMode=field(cfg,'Horário','select',[['keep','Manter o horário de cada compromisso'],['fixed','Usar um horário fixo']]);
  u.timeRow=el('div',undefined,cfg);u.time=field(u.timeRow,'Horário fixo','time');u.time.value='09:00';
  const check=(text,on)=>{const l=el('label',undefined,cfg),c=el('input',undefined,l);c.type='checkbox';c.checked=on;l.append(document.createTextNode(' '+text));return c;};
- u.weekend=check('Pular sábado, domingo e feriados nacionais de data fixa',true);
+ u.weekend=check('Pular sábado, domingo e feriados nacionais',true);
  const res=el('details',undefined,v,'section');el('summary','Último lote',res);u.result=el('div',undefined,res,'sanList');
  rbUI=u;
  try{rbApply(JSON.parse(localStorage.getItem(RB_PREFS_KEY)||'{}')||{});}catch{}

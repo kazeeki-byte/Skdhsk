@@ -32,24 +32,38 @@ const IF_ICON={hoje:'M4 6h16v14H4zM4 10h16M8 3v4M16 3v4',clientes:'M4 6h16M4 12h
 function ifIcon(parent,k,size=22){const N='http://www.w3.org/2000/svg',s=document.createElementNS(N,'svg'),d=document.createElementNS(N,'path');for(const [a,v] of Object.entries({width:size,height:size,viewBox:'0 0 24 24',fill:'none',stroke:'currentColor','stroke-width':2,'stroke-linecap':'round','stroke-linejoin':'round','aria-hidden':'true'}))s.setAttribute(a,v);d.setAttribute('d',IF_ICON[k]);s.append(d);parent.prepend(s);return s;}
 function ifTab(k){ifV.tab=k;ifV.limit=IF_LIST;ifCloseSheet();ifUI.main.scrollTop=0;ifDrawNow();ifFeed();}
 function ifFunil(p){if(ifV.p===p)return;ifV.p=p;ifOwnMarks.clear();ifV.f={...ifV.f,etapa:'',tempo:null};ifV.limit=IF_LIST;ifV.more=false;if(ifUI){ifCloseSheet();ifDrawNow();ifFeed();}}
+// Hora da próxima leitura sozinha: a que foi marcada depois de um erro ou de "Parar"; sem isso, 15 min depois da última.
+const ifNext=()=>ifV.again||(jnRead.at?jnRead.at+JN_FRESH:0);
+// Outra aba leu o que faltava aqui: somem o erro e a hora marcada.
+function ifFed(list){if(!jnRead.error&&!ifRead.error&&(list||ifV.fails))Object.assign(ifV,{fails:0,again:0});}
 // Lê o que falta: a cadência dos seus cards e, depois, os cards de todos do funil escolhido. Uma aba lê por vez; quem espera recebe pronto o que a outra leu.
 async function ifFeed(force=false){
- if(!ifOn()||ifV.min&&!force||!DEFAULTS[ifV.p]||ifV.feeding)return;ifV.feeding=true;
- const old=x=>!x||Date.now()-x>JN_FRESH,list=()=>force||old(jnRead.at)||!!jnRead.error||[...jnInfo.keys()].some(k=>!jnCards()[k]),board=()=>force||old(ifBoards[ifV.p]?.at)||!!ifRead.error;
+ // Com hora marcada, trocar de aba ou de funil não insiste com o CRM. Só o funil que ainda não foi lido entra.
+ const held=!force&&ifV.again>Date.now();
+ if(!ifOn()||ifV.min&&!force||!DEFAULTS[ifV.p]||ifV.feeding||held&&ifBoards[ifV.p])return;ifV.feeding=true;
+ const old=x=>!x||Date.now()-x>JN_FRESH,list=()=>force||!held&&(old(jnRead.at)||!!jnRead.error||[...jnInfo.keys()].some(k=>!jnCards()[k])),board=()=>force||old(ifBoards[ifV.p]?.at)||!!ifRead.error;
+ let slow=0;
  try{
   jnRead.stop=false;if(!force&&!jnRead.at)await jnAsk();
   const began=Date.now();
-  if(list()||board())await navigator.locks.request('sphubs-janela-leitura',async()=>{
-   // Esperou outra aba ler: o que ela leu pode ainda estar a caminho. Pergunta antes de pedir de novo ao CRM.
-   if(!force&&Date.now()-began>50)await jnAsk();
-   if(list())await jnReadAll(force);
-   if(!jnRead.stop&&board()&&!traffic.paused('batch'))await ifReadBoard(ifV.p);
-  });
+  if(list()||board()){
+   slow=setTimeout(()=>{ifV.wait=true;ifDraw();},600);// outra aba está lendo: diz isso, em vez de parecer parada
+   await navigator.locks.request('sphubs-janela-leitura',async()=>{
+    clearTimeout(slow);ifV.wait=false;
+    // Esperou outra aba ler: o que ela leu pode ainda estar a caminho. Pergunta antes de pedir de novo ao CRM.
+    if(!force&&Date.now()-began>50)await jnAsk();
+    if(list())await jnReadAll(force);
+    if(!jnRead.stop&&board()&&!traffic.paused('batch'))await ifReadBoard(ifV.p);
+   });
+  }
  }catch(e){fault('interface','leitura','geral','operacional',e,{recoverable:true});}
  finally{
-  // Leitura que falhou volta sozinha: em 30 s, 1 min, 2 min e depois de 5 em 5. O que já foi lido não é pedido de novo.
-  ifV.fails=jnRead.error||ifRead.error?(ifV.fails||0)+1:0;ifV.again=ifV.fails?Math.max(Date.now()+Math.min(3e5,3e4*2**(ifV.fails-1)),traffic.freeAt('batch')):0;
-  ifV.feeding=false;ifDraw();
+  clearTimeout(slow);
+  // Leitura que falhou volta sozinha: em 30 s, 1 min, 2 min e depois de 5 em 5. A que a pessoa parou, em 15 min. O que já foi lido não é pedido de novo.
+  if(jnRead.stop)Object.assign(ifV,{fails:0,again:Date.now()+JN_FRESH});
+  else if(jnRead.error&&!held||ifRead.error){ifV.fails=(ifV.fails||0)+1;ifV.again=Math.max(Date.now()+Math.min(3e5,3e4*2**(ifV.fails-1)),traffic.freeAt('batch'));}
+  else if(!held)Object.assign(ifV,{fails:0,again:0});
+  Object.assign(ifV,{feeding:false,wait:false});ifDraw();
  }
 }
 function ifBar(){
@@ -93,7 +107,7 @@ function ifBuild(){
  const g=el('div',undefined,t,'grip');el('strong','Gerenciador',g);const mv=el('button',undefined,g,'mv');mv.type='button';el('span','Mover',mv);ifIcon(mv,'mover',18);mv.title='Clique para trocar de lado. Segure e arraste para pôr onde quiser.';ifMoveOn(mv);
  u.fold=ifB(g,'',ifFold,'');u.foldText=el('span','',u.fold);
  const h=el('header',undefined,t);u.title=el('h1','',h);u.funil=ifB(h,'',()=>ifFunil(ifV.p==='2'?'1':'2'),'chip');u.funil.title='Trocar entre Comercial e Renovações';const c=ifB(h,'',()=>ifTab('ajustes'),'cfg');ifIcon(c,'ajustes',24);c.setAttribute('aria-label','Ajustes');
- const r=el('div',undefined,t,'read');u.read=el('span','',r,'mut');u.reload=ifB(r,'Atualizar',()=>{if(jnRead.running){jnRead.stop=true;return;}ifFeed(true);},'lk');
+ const r=el('div',undefined,t,'read');u.read=el('span','',r,'mut');u.reload=ifB(r,'Atualizar',()=>{if(jnRead.running||ifRead.busy){jnRead.stop=true;return;}ifFeed(true);},'lk');
  u.main=el('main',undefined,t);
  u.strip=el('div',undefined,t,'strip show');u.stripText=el('span','',u.strip);u.stripGo=ifB(u.strip,'',()=>u.stripFn?.(),'');u.strip.setAttribute('role','status');
  u.round=el('div',undefined,t,'dark show');u.roundText=el('span','',u.round);ifB(u.round,'Parar',()=>{ifV.round=null;ifDrawNow();},'plain');u.roundNext=ifB(u.round,'',()=>ifRoundGo(ifV.round.i+1),'');
@@ -135,13 +149,15 @@ function ifSwitch(mode){
  if(ifUI){ifCloseSheet();ifUI.host.hidden=true;}ifCardDraw();ifClear();if(boardMode){boardMode=false;try{syncBoardMarks();}catch{}}
  if(body.hidden)toggle.click();
 }
-let ifPipe='',ifDrawerOn=false;
+let ifPipe='',ifDrawerOn=false,ifToday=followDate(0);
 function ifTickNow(){
  if(!ifOn()||!ifUI||document.hidden||ifV.press)return;
  const p=activePipeline(),d=drawer(),bt=window.crm360CenterState?.bootstrap;
  // Todo card que a pessoa abre chega com os dados do momento: a janela aproveita.
  if(bt&&bt!==ifTakeBoot){ifTakeBoot=bt;const k=id(bt.opportunity?.id??bt.opportunity?.opportunity_id);ifTake(bt,jnShownAt.get(k)||0).catch(e=>fault('interface','card','aberto','operacional',e,{recoverable:true}));}
  if(p!==ifPipe){ifPipe=p;if(DEFAULTS[p])ifFunil(p);}
+ // Virou o dia com a janela aberta: Hoje, atrasados e botões de data mudam na hora, não na próxima leitura.
+ if(ifToday!==followDate(0)){ifToday=followDate(0);ifDraw();}
  // Seleção no Kanban sempre ligada, sem botão de ativar.
  if(DEFAULTS[p]&&one('#crm360-kanban-board')&&(!boardMode||boardPid!==p)&&!scanning&&!busy){if(ifV.p===p)for(const k of ifOwnMarks)boardSelection.add(k);ifOwnMarks.clear();boardMode=true;boardPid=p;try{syncBoardMarks();}catch{}}
  if(!!d!==ifDrawerOn){
@@ -156,7 +172,7 @@ function ifTickNow(){
  // Pagamento novo aparece em Hoje e em Resultados assim que o monitor termina.
  if(['hoje','resultados'].includes(ifV.tab)&&ifV.monRev!==monState.rev){ifV.monRev=monState.rev;ifDraw();}
  ifFoot();
- if(!ifV.min&&!d&&!jnRead.running&&(jnRead.at&&Date.now()-jnRead.at>9e5||ifV.again&&Date.now()>ifV.again&&!traffic.paused('batch'))&&!jnPending&&!ifV.sheet)ifFeed();
+ const next=ifNext();if(next&&Date.now()>next&&!ifV.min&&!d&&!jnRead.running&&!jnPending&&!ifV.sheet&&!traffic.paused('batch'))ifFeed();
 }
 const ifNewBtn=el('button','Interface nova',head);ifNewBtn.type='button';ifNewBtn.style.cssText='flex:0 0 auto;background:#0b5a54;border-color:#7fc4bd;font-weight:700';ifNewBtn.title='Voltar para a janela nova';ifNewBtn.onclick=()=>ifSwitch('nova');head.insertBefore(ifNewBtn,jnOpenBtn);
 setTimeout(()=>{if(ifOn())try{ifSwitch('nova');}catch(e){fault('interface','abrir','montar','critica',e);root.style.display='';}setInterval(()=>{try{ifTickNow();}catch(e){fault('interface','tela','acompanhar','visual',e);}},400);},0);

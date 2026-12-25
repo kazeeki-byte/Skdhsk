@@ -133,7 +133,7 @@ function jnAct(ids,name,opt={},opts={}){
  return true;
 }
 // Dia do último contato no histórico. Aviso automático do CRM não conta como contato.
-function jnLastContact(t){const day=t.inter.find(i=>!/^\s*Tarefa alterada .*sistema/i.test(i.text))?.at.slice(0,10)||'';return validDay(day)&&day<=followDate(0)?day:'';}
+function jnLastContact(t){const day=t.inter.find(i=>!JN_AUTO.test(i.text))?.at.slice(0,10)||'';return validDay(day)&&day<=followDate(0)?day:'';}
 // Vários de uma vez. Na Renovação a abertura é padrão e vem antes da cadência (regra do Caio, 23/12/2026): quem já teve contato entra
 // com a 1ª tentativa feita nesse dia. Quem não pôde ser lido fica de fora, sem gravar.
 async function jnIncMany(ids,c){

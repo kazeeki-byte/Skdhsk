@@ -4,7 +4,8 @@ const fs=require('node:fs'),path=require('node:path'),{campos,historico,gravou}=
 const jq=fs.readFileSync(process.env.JQUERY_PATH||require.resolve('jquery/dist/jquery.min.js'),'utf8');
 const script=fs.readFileSync(process.env.SPHUBS||path.join(__dirname,'..','sphubs-gerenciador.user.js'),'utf8');
 const day=n=>{const d=new Date(Date.now()-3*3600e3);d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10);};
-const util=d=>{while([0,6].includes(new Date(d+'T12:00:00Z').getUTCDay())||/-(01-01|04-21|05-01|09-07|10-12|11-02|11-15|11-20|12-25)$/.test(d)){const x=new Date(d+'T12:00:00Z');x.setUTCDate(x.getUTCDate()+1);d=x.toISOString().slice(0,10);}return d;};
+// Dia útil, com os feriados nacionais. As Sextas-feiras Santas estão escritas uma a uma, para não repetir aqui a conta do Gerenciador.
+const util=d=>{while([0,6].includes(new Date(d+'T12:00:00Z').getUTCDay())||/-(01-01|04-21|05-01|09-07|10-12|11-02|11-15|11-20|12-25)$/.test(d)||['2027-03-26','2028-04-14','2029-03-30','2030-04-19','2031-04-11'].includes(d)){const x=new Date(d+'T12:00:00Z');x.setUTCDate(x.getUTCDate()+1);d=x.toISOString().slice(0,10);}return d;};
 const dm=d=>d.slice(8,10)+'/'+d.slice(5,7),now=()=>new Date(Date.now()-3*3600e3).toISOString().slice(0,19).replace('T',' ');
 const OWNERS={137:'Caio Nunes Amelotti',1:'Paulo Santos',24:'Thiago Lopes'},TAGS={11:'Caio',2:'PAULO',4:'Thiago',1:'Indicação'};
 // Etapas de cada funil. s.etapas={1:{…}} troca as de um funil, como quando alguém cria ou renomeia uma etapa no CRM.
