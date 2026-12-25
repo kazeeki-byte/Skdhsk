@@ -16,6 +16,8 @@ Nenhuma gravação da versão nova foi feita no CRM real.
 
 **Como ficou.** A lista do dia aparece em 2 segundos no Comercial, medido no seu CRM. Em simulação, um atendimento grava em 2 segundos e os lotes levam perto de um terço do tempo. Quando algo falha, o programa espera, tenta de novo sem repetir e diz o que aconteceu.
 
+**O que muda no seu dia.** Você abre o Comercial e logo vê com quem falar. Clica no próximo cliente sem risco de gravar em dois. Deixa um lote gravando e segue atendendo. Se o CRM cair no meio, a fila volta sozinha, sem você conferir card por card. E cada aba nova do Kanban já abre com a carteira pronta, se outra estiver aberta.
+
 **Os problemas que mais pesavam**
 
 1. **Clique duplo gravava também no cliente seguinte.** O segundo clique caía no próximo da lista. **Isso acontece na versão que você usa hoje:** até atualizar, clique uma vez só.
@@ -211,6 +213,7 @@ Todas as tabelas, com o que **não** melhorou, estão em [DESEMPENHO.md](DESEMPE
 | Existem agora | 482 em 16 suítes |
 | Criados | 105 |
 | Trocados | 4 antigos viraram 3 |
+| Adaptados | 6 suítes antigas, para a leitura leve e a gravação direta: `interface`, `janela`, `atendimento`, `lote`, `perdidos` e `monitor` |
 | Realizados na rodada final | 478. Depois dela entraram mais 4 (um para a falha achada e 3 do ensaio), todos aprovados |
 | Aprovados de primeira | 477 |
 | Reprovados | 1, por defeito antigo do programa (P74), corrigido e aprovado ao repetir |
@@ -265,7 +268,7 @@ Lista completa em [LIMITACOES.md](LIMITACOES.md).
 | Versão final | 0.12.0.0 |
 | Branch | `claude/project-thread-nw8n45` |
 | Pedido de revisão | [PR 85](https://github.com/kazeeki-byte/Skdhsk/pull/85), em rascunho, esperando você |
-| Commits | 18 até esta entrega ([lista](https://github.com/kazeeki-byte/Skdhsk/pull/85/commits)), cada um com o que mudou e por quê |
+| Commits | 19 até esta entrega ([lista](https://github.com/kazeeki-byte/Skdhsk/pull/85/commits)), cada um com o que mudou e por quê |
 | Arquivos alterados | 77: 34 de código em `src/`, o programa montado, 20 de testes, a ferramenta do ensaio, 19 de documentação, o README e a conferência do GitHub ([lista](https://github.com/kazeeki-byte/Skdhsk/pull/85/files)) |
 | Documentação | esta pasta, [ARCHITECTURE.md](../ARCHITECTURE.md), [HISTORICO-VERSOES.md](../HISTORICO-VERSOES.md), [ROADMAP.md](../ROADMAP.md), [tests/README.md](../../tests/README.md) e o [README](../../README.md) da entrada |
 | Programa | `sphubs-gerenciador.user.js`, na raiz do repositório |

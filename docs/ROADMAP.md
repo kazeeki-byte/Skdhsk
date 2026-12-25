@@ -16,6 +16,8 @@ Todas respeitam os limites do projeto: sem servidor, sem custo mensal, sem depen
 
 **Esforço** é relativo: pequeno (uma versão curta), médio (uma versão inteira) ou grande (mais de uma versão). "Falta descobrir" é o que precisa ser visto no CRM real, só com leitura, antes de prometer.
 
+**Versões.** Primeiro a 0.12, em uso por alguns dias. Depois, uma ideia por versão, na ordem que você escolher: 0.13, 0.14 e assim por diante. Correção muda só o último número. A 1.0 fica para quando o painel antigo sair (item 10) e os seus dados tiverem cópia (item 4).
+
 ## Resumo
 
 | # | Ideia | Prazo | Esforço | Impacto comercial | Falta descobrir |
