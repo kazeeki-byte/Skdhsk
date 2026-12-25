@@ -347,6 +347,8 @@ test('Lote 2 · resposta do envio direto: só success true com 2xx vale',()=>{
  assert.equal(rbReply(200,{success:true}),'ok');assert.equal(rbReply(200,{success:false}),'refused');
  for(const s of [401,403,419])assert.equal(rbReply(s,{success:true}),'reload');
  for(const [s,j] of [[200,null],[200,{}],[500,{success:false}],[429,null],[0,null]])assert.equal(rbReply(s,j),'lost');
+ // O CRM respondeu que não aceita: é recusa, não resposta perdida (0.12.0.0).
+ for(const s of [400,404,405,409,422])for(const j of [{success:false,message:'x'},{},null])assert.equal(rbReply(s,j),'refused');
 });
 test('Lote 5 · responsável pela consulta em bloco: seu, de outro, não informado e resposta vazia',()=>{
  const r=dueOwnersFrom(['1','2','3','4'],[{id:1,card:{owner_id:'137'}},{id:2,card:{owner_id:9}},{id:3,card:{}}],'137');
@@ -413,6 +415,8 @@ test('Janela 1b · compromisso vencido (status overdue) continua aberto; cancela
 test('Janela 2 · contato mais novo fora da cadência não adota; inclusão usa a data informada',()=>{
  assert.equal(jnReadTimeline([it(4,'2026-12-19','Cliente pediu boleto'),it(3,'2026-12-18',nota(2))],cfg,'137',h).newer,true);
  assert.equal(jnReadTimeline([it(4,'2026-12-19','Cadência · Renovação · ligação feita'),it(3,'2026-12-18',nota(2))],cfg,'137',h).newer,false);
+ // Aviso que o próprio CRM escreve quando a data muda: não é um atendimento.
+ assert.equal(jnReadTimeline([it(4,'2026-12-19','Tarefa alterada de 22/12/2026 09:00 para 28/12/2026 09:00 pelo sistema.'),it(3,'2026-12-18',nota(2))],cfg,'137',h).newer,false);
  assert.equal(jnReadTimeline([it(3,'2026-12-18',nota(2)+' (tentativa 2 feita em 10/12)')],cfg,'137',h).day,'2026-12-10');
  assert.equal(jnReadTimeline(null,cfg,'137',h).c,'');
 });
@@ -579,15 +583,24 @@ test('Saneamento 3 · percebe campo que mudou junto',()=>{
 {
  const line=re=>{const m=src.match(re);if(!m)throw Error('Trecho não encontrado: '+re);return m[0];};
  const at=today=>new Function('followDate','cadCfg',[
-  line(/^function rbAddDays\(.*$/m),line(/^function rbWeekend\(.*$/m),line(/^const RB_HOLIDAYS=.*$/m),line(/^function rbOff\(.*$/m),
+  line(/^function rbAddDays\(.*$/m),line(/^function rbWeekend\(.*$/m),line(/^const RB_HOLIDAYS=.*$/m),line(/^function rbGoodFriday\(.*$/m),line(/^function rbOff\(.*$/m),
   line(/^function quickDay\([\s\S]*?^\}/m),line(/^function cadStepDate\(.*$/m),line(/^function cadNextDate\(.*$/m),
-  'return {quickDay,cadStepDate,cadNextDate};'].join('\n'))((n,base)=>{const d=base?new Date(base):new Date(today+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10);},()=>({renovacao:{passos:[[0],[1],[3],[6],[10],[14]],perdido:17}}));
+  'return {quickDay,cadStepDate,cadNextDate,rbOff};'].join('\n'))((n,base)=>{const d=base?new Date(base):new Date(today+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10);},()=>({renovacao:{passos:[[0],[1],[3],[6],[10],[14]],perdido:17}}));
  test('Feriado 1 · etapa que cai em 25/12 (sexta) vai para segunda, 28/12',()=>{
   const x=at('2026-12-23');assert.equal(x.cadStepDate('renovacao','2026-12-22',2),'2026-12-28');assert.equal(x.cadStepDate('renovacao','2026-12-23',1),'2026-12-24');
  });
  test('Feriado 2 · prazo sugerido e próxima data também pulam o feriado',()=>{
   const x=at('2026-12-24');assert.equal(x.quickDay(1),'2026-12-28');assert.equal(x.cadNextDate({c:'renovacao',start:'2026-12-01',n:1}),'2026-12-28');
   assert.equal(at('2026-12-30').quickDay(2),'2027-01-04');
+ });
+ test('Feriado 3 · Sexta-feira Santa de doze anos conhecidos; a quinta, a segunda e o Carnaval são dias úteis',()=>{
+  const {rbOff,quickDay}=at('2027-03-25');for(const d of ['2024-03-29','2025-04-18','2026-04-03','2027-03-26','2028-04-14','2029-03-30','2030-04-19','2031-04-11','2032-03-26','2033-04-15','2035-03-23','2038-04-23'])assert.equal(rbOff(d),true,d);
+  for(const d of ['2027-03-25','2027-03-29','2027-02-08','2027-02-09','2027-05-27','2028-04-13'])assert.equal(rbOff(d),false,d);assert.equal(quickDay(1),'2027-03-29');
+ });
+ test('Cadência · nota com mais de 90 dias não traz de volta o card que saiu; nota recente traz',()=>{
+  const a=src.indexOf('function cadAdoptHistory('),b=src.indexOf('\n}\n',a)+2,puts=[],day=(n)=>{const d=new Date('2027-06-01T12:00:00Z');d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10);};
+  const fn=new Function('validDay','cadGet','cadCfg','cadInclusion','cadPut','followDate','cadHistSeen','dm',src.slice(a,b)+'\nreturn cadAdoptHistory;')(v=>/^\d{4}-/.test(v),()=>null,()=>({novo:{passos:[1,2,3]}}),(c,n,d)=>({c,n,start:d,next:day(1)}),(p,k,s)=>puts.push(s),day,new Map(),d=>d);
+  assert.equal(fn('1','5',{c:'novo',n:1,day:day(-91)},''),'');assert.equal(puts.length,0);assert.match(fn('1','5',{c:'novo',n:1,day:day(-20)},''),/Reconhecido/);assert.equal(puts.length,1);
  });
 }
 
@@ -656,7 +669,7 @@ test('Conferência · modelos de e-mail lentos não contam como pedido pendente;
  });
  test('Resposta 2 · recusa só quando o CRM diz que não gravou',()=>{
   assert.equal(v(W,{success:false}),'refused:crm_refused');assert.equal(v(W,{success:false,activity_id:60}),'unknown:contradictory');
-  for(const st of [401,403,419,422,429])assert.equal(v(W,null,st),'refused:http_refused');
+  for(const st of [400,401,403,404,405,409,419,422,429])assert.equal(v(W,null,st),'refused:http_refused');
  });
  test('Resposta 3 · perdida, incompleta ou de outro card nunca confirma',()=>{
   assert.equal(v(W,null,0),'unknown:connection_lost');assert.equal(v(W,S(),500),'unknown:http_error');assert.equal(v(W,null),'unknown:unreadable');assert.equal(v(W,{}),'unknown:no_success');
