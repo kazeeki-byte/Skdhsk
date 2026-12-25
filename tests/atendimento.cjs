@@ -2012,6 +2012,13 @@ async function run(browser){
   assert.deepEqual(await paineis(p),{wa:true,ia:'true',cliques:['wa-recolher','ia-recolher','wa-abrir','ia-abrir']});
   await noWrite(p);
  },'1',undefined,()=>{window.paineisNovos=true;});
+ await test('Abrir o Assistente à mão com o computador ocupado: também não é recolhido de novo',async p=>{
+  await p.waitForFunction(()=>!document.querySelector('#crm360-zpro-att-root.is-open')&&document.querySelector('#crm360-occ-assist-toggle[aria-expanded=false]'));await p.waitForTimeout(400);
+  // Tudo o que era "logo depois do clique" chega 120 ms atrasado: a mudança na tela vem antes.
+  await p.evaluate(()=>{const s=window.setTimeout;window.setTimeout=(f,ms,...a)=>s.call(window,f,ms||120,...a);});
+  await p.click('#crm360-occ-assist-toggle');await p.waitForTimeout(1500);const x=await paineis(p);assert.equal(x.ia,'true');assert.deepEqual(x.cliques.filter(c=>c.startsWith('ia-')),['ia-recolher','ia-abrir']);
+  await noWrite(p);
+ },'1',undefined,()=>{window.paineisNovos=true;});
  // 0.9.6.2: com uma leitura longa em andamento o CRM monta os painéis tarde (depois dos 12 s de antes). Eles ainda são recolhidos.
  await test('Painéis que chegam tarde (CRM lento) também são recolhidos',async p=>{
   await p.waitForFunction(()=>!!document.querySelector('#crm360-zpro-att-root'),null,{timeout:20000});

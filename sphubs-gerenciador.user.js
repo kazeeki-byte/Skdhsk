@@ -10610,7 +10610,8 @@ function panelFoldSync(){
  if(!panelFold.userAssist&&panelFold.iaClicks<4){const t=one('#crm360-occ-assist-toggle',d);if(t&&!t.disabled&&Date.now()-panelFold.iaAt>=350&&(t.getAttribute('aria-expanded')!=='false'||!ws.classList.contains('is-assist-collapsed'))){panelFold.iaClicks++;panelFold.iaAt=Date.now();t.click();}}
 }
 document.addEventListener('click',e=>{if(!e.isTrusted||!panelFold.card)return;const t=e.target?.closest?.('button,a,[role=button]');if(!t||!t.closest('#crm360-opp-center-overlay')||t.closest('[data-sphubs-result],.sphubs-result'))return;
- if(t.matches('#crm360-occ-assist-toggle'))setTimeout(()=>{panelFold.userAssist=t.getAttribute('aria-expanded')==='true';},0);
+ // A escolha da pessoa vale desde o clique. Só depois dele, com o computador ocupado, o recolher automático passava na frente e fechava o que ela abriu.
+ if(t.matches('#crm360-occ-assist-toggle')){panelFold.userAssist=t.getAttribute('aria-expanded')!=='true';setTimeout(()=>{panelFold.userAssist=t.getAttribute('aria-expanded')==='true';},0);}
  else if(t.matches('[data-zpro-collapse]'))panelFold.userWa=false;
  else if(t.matches('[data-crm360-zpro-attend],[data-zpro-expand],[data-zpro-phone],.crm360-zpro-phone-link'))panelFold.userWa=true;},true);
 try{window.jQuery?.(document).on('crm360:opportunity-center:loaded crm360:opportunityCenterLoaded crm360OpportunityCenterLoaded',()=>{panelFoldArm();setTimeout(panelFoldSync,50);setTimeout(panelFoldSync,600);});}catch{}
