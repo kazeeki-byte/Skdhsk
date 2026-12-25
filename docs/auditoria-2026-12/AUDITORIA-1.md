@@ -8,7 +8,7 @@ Relatório intermediário, feito em 24/12/2026 antes de começar a segunda audit
 
 ## 2. Versão resultante
 
-0.12.0.0 no branch `claude/project-thread-nw8n45`, commit `996cc15`. Não publicada.
+0.12.0.0 no branch `claude/project-thread-nw8n45`, commit `996cc15` (o código do programa é o mesmo do `2d5a909`, que a segunda auditoria recebeu). Não publicada.
 
 ## 3. Áreas examinadas
 
@@ -18,7 +18,7 @@ Não examinado: o login do Paulo, o celular e as respostas completas de adiar, p
 
 ## 4. Problemas encontrados
 
-39, do P01 ao P39 em [PROBLEMAS.md](PROBLEMAS.md): 12 de gravidade alta, 20 média e 7 baixa. Três deles (P29 a P31) foram criados durante a própria correção e acertados antes do fechamento.
+39, do P01 ao P39 em [PROBLEMAS.md](PROBLEMAS.md): 12 de gravidade alta, 21 média e 6 baixa. Quatro deles (P29, P30, P31 e P37) foram criados durante a própria correção e acertados antes do fechamento.
 
 ## 5. Causas principais
 

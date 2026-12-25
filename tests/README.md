@@ -37,9 +37,9 @@ Durante o trabalho, rode os rápidos e as suítes da parte mexida. Antes de publ
 | `unit` | 89 | Regras puras: cadência, datas e feriados, respostas do CRM, lotes, contratos, perdas, desempenho, falhas |
 | `trafego` | 16 | Modo lento, pausas, sessão vencida, uma leitura por vez entre abas, limites de tempo |
 | `interface` | 32 | Interface nova de ponta a ponta: Hoje, Clientes, Cadência, Resultados, fichas, botões no card, clique duplo |
-| `leitura` | 14 | Quando a carteira é lida de novo, o que a tela diz quando falha, cadência, virada do dia, pagamentos |
+| `leitura` | 16 | Quando a carteira é lida de novo, o que a tela diz quando falha, cadência, virada do dia, pagamentos |
 | `lote-janela` | 13 | Lotes da interface nova: conferência em bloco, um cliente na frente, mudança no meio do lote |
-| `crm-doente` | 15 | CRM que recusa, cai, demora, encerra a sessão ou grava pela metade |
+| `crm-doente` | 17 | CRM que recusa, cai, demora, encerra a sessão ou grava pela metade |
 | `abas` | 7 | Várias abas gravando e lendo ao mesmo tempo, queda de internet, aba fechada no meio |
 | `janela` | 19 | Gravação de cada ação da cadência e a reserva pelo formulário do CRM |
 | `monitor` | 9 | Pagamentos: fatura estranha, valor parcial, duas abas |

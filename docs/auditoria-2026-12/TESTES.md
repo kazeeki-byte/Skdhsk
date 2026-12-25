@@ -1,18 +1,18 @@
 # Testes: cobertura e resultados
 
-Rodada final em 25/12/2026, sobre o código da 0.12.0.0 (commit `c1c05bf`; `src/` não mudou depois dela). Como rodar cada suíte está em [tests/README.md](../../tests/README.md).
+Rodada final em 25/12/2026, sobre o código da 0.12.0.0 (commit `c1c05bf`; `src/` não mudou depois dela). Depois da rodada entraram 4 cenários, em `crm-doente` e `leitura`, e essas duas suítes foram repetidas inteiras: 33 de 33. Como rodar cada suíte está em [tests/README.md](../../tests/README.md).
 
 ## Resumo
 
 | | Quantidade |
 |---|---|
 | Suítes | 15 |
-| Cenários | 469 |
-| Aprovados na rodada completa | 467 |
+| Cenários | 473 |
+| Aprovados na rodada completa | 467 de 469 |
 | Reprovados na rodada completa | 2, por defeito do próprio teste (explicados abaixo) |
 | Reprovados depois do acerto desses 2 testes | 0 |
 | Cenários que existiam na 0.11.1.1 | 378 |
-| Cenários criados nesta auditoria | 92 (50 na primeira, 42 na segunda) |
+| Cenários criados nesta auditoria | 96 (50 na primeira, 42 na segunda, 4 na conferência do registro de problemas) |
 | Cenários antigos trocados | 4 viraram 3 |
 
 **Tudo é simulado.** O navegador é de verdade (Chromium), o Gerenciador é o arquivo de verdade, e o CRM é fictício. Nenhum teste grava no CRM real.
@@ -34,15 +34,28 @@ Rodada final em 25/12/2026, sobre o código da 0.12.0.0 (commit `c1c05bf`; `src/
 | `trafego` | não existia | 16 | proteção de tráfego, com relógio simulado |
 | `abas` | não existia | 7 | várias abas, queda de internet, aba fechada no meio |
 | `lote-janela` | não existia | 13 | lotes da interface nova |
-| `crm-doente` | não existia | 15 | CRM que recusa, cai, demora ou encerra a sessão |
-| `leitura` | não existia | 14 | quando relê, o que diz quando falha, pagamentos |
+| `crm-doente` | não existia | 17 | CRM que recusa, cai, demora, pede para esperar ou encerra a sessão |
+| `leitura` | não existia | 16 | quando relê, o que diz quando falha, pagamentos |
 
 Também são novas as medições (`medir`, `medir-cpu`), o CRM fictício compartilhado (`crm-ficticio`) e o simulador da proteção de tráfego (`simulador`). A conferência automática do GitHub passou a rodar `trafego` junto com `unit`.
 
 ## Como a versão publicada se sai
 
 - **Nos testes que ela já tinha:** 373 de 378 aprovados. Os 5 que reprovam estão em `atendimento`: 4 procuravam botões retirados na 0.9.7.0, e 1 esperava 65 segundos por um aviso que aparece aos 68. Nenhum dos 5 apontava defeito do programa.
-- **Nas três suítes novas da interface:** reprova 41 de 42 cenários (15 de 15 em `crm-doente`, 14 de 14 em `leitura`, 12 de 13 em `lote-janela`). Reprovar aqui nem sempre é defeito: alguns só procuram um aviso que é novo. Por isso, para dizer que um problema já existia, conferi à parte o que a versão publicada grava no CRM fictício. O resultado está em "Onde nasceu", em [PROBLEMAS.md](PROBLEMAS.md).
+- **Nos cenários novos,** rodados contra ela:
+
+| Suíte | Cenários novos | Ela reprova | O que isso mostra |
+|---|---|---|---|
+| `interface` | 13 | 12 | clique duplo, Enter segurado, botões do CRM, etapa nova, recusa, leitura na abertura, teclas. Um dos 12 procura o envio direto, que ela não tem |
+| `abas` | 7 | 6 | internet, aba fechada no meio, leitura repetida. Um dos 6 testa a passagem dos dados dela para a 0.12 |
+| `monitor` | 3 | 3 | linha estranha, valor parcial, listas baixadas duas vezes |
+| `perdidos` | 1 | 1 | perda de outra pessoa nos seus números |
+| `lote` | 1 | 0 | já fazia certo |
+| `lote-janela` | 13 | 12 | lotes conferidos um por um |
+| `crm-doente` | 17 | 17 | recusa, queda, espera e sessão |
+| `leitura` | 16 | 16 | leitura, avisos e pagamentos |
+
+Reprovar nem sempre é defeito: alguns só procuram um aviso que é novo. Por isso, para dizer que um problema já existia, olhei à parte o que a versão publicada mostrou na tela e gravou no CRM fictício. O resultado está na linha Evidência de cada problema, em [PROBLEMAS.md](PROBLEMAS.md).
 
 ## O que falhou na rodada final e o que era
 
@@ -55,7 +68,8 @@ Os dois cenários foram repetidos sozinhos e aprovados. O resto não foi repetid
 ## Falhas durante o trabalho
 
 - Ao tirar o redesenho constante da faixa, um cenário de `atendimento` acusou que um aviso tinha sumido (P29). Era defeito meu, corrigido.
-- Os 5 cenários novos de `lote-janela` e os 14 de `leitura` foram escritos antes ou junto da correção e reprovavam a versão da primeira auditoria.
+- Os 5 cenários do segundo ciclo em `lote-janela` e os 14 em `leitura` foram escritos antes ou junto da correção e reprovavam a versão da primeira auditoria.
+- Ao juntar a evidência de cada problema, três descrições minhas estavam erradas ou incompletas e foram acertadas: quais leituras não tinham limite de tempo (P06), o que acontecia quando o CRM não marcava o próximo contato (P33) e onde nasceu o P37.
 
 ## Além das suítes
 

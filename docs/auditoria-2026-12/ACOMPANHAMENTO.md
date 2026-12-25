@@ -17,7 +17,7 @@ Registro do andamento. Para retomar o projeto, comece por [CONTINUIDADE.md](CONT
 | 4 Inventário das funções | concluído, 49 funções ([INVENTARIO.md](INVENTARIO.md)) |
 | 5 Jornadas e 6 Medições | concluídas nas três versões ([DESEMPENHO.md](DESEMPENHO.md)) |
 | 7 Correções e otimizações | concluídas ([PROBLEMAS.md](PROBLEMAS.md)) |
-| 8 Testes | 469 cenários aprovados, em simulação ([TESTES.md](TESTES.md)) |
+| 8 Testes | 473 cenários aprovados, em simulação ([TESTES.md](TESTES.md)) |
 | 9 Fechamento da 1ª auditoria | concluído em 24/12 ([AUDITORIA-1.md](AUDITORIA-1.md)) |
 | 10 2ª auditoria independente | concluída em 25/12 ([AUDITORIA-2.md](AUDITORIA-2.md)) |
 | 11 e 12 Conclusão e relatório final | concluídas ([RELATORIO-FINAL.md](RELATORIO-FINAL.md)) |
@@ -36,7 +36,7 @@ Todos os 40 pedaços de `src/`, os testes, a montagem, a conferência do GitHub 
 
 ## Problemas e alterações
 
-70 problemas, todos corrigidos, com causa, solução e validação em [PROBLEMAS.md](PROBLEMAS.md). O que mudou no programa está em [HISTORICO-VERSOES.md](../HISTORICO-VERSOES.md), e a estrutura resultante, em [ARCHITECTURE.md](../ARCHITECTURE.md).
+70 problemas, todos corrigidos, com impacto, causa, evidência, solução e validação em [PROBLEMAS.md](PROBLEMAS.md). O que mudou no programa está em [HISTORICO-VERSOES.md](../HISTORICO-VERSOES.md), e a estrutura resultante, em [ARCHITECTURE.md](../ARCHITECTURE.md).
 
 ## Decisões técnicas
 

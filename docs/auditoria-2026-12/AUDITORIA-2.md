@@ -26,7 +26,7 @@ Os dois críticos:
 - **Clique duplo gravava também no cliente seguinte (P40).** Já acontece na versão publicada.
 - **O lote gravava por cima de uma mudança recente (P41).** Foi criado por mim na primeira auditoria, ao conferir o lote em bloco. Nunca foi publicado.
 
-A lista completa, com causa, solução e validação, está em [PROBLEMAS.md](PROBLEMAS.md), do P40 ao P70.
+A lista completa, com causa, evidência, solução e validação, está em [PROBLEMAS.md](PROBLEMAS.md), do P40 ao P70. Dos 31 problemas registrados, 25 já estavam na versão publicada e 6 nasceram na primeira auditoria.
 
 ## O que a primeira auditoria errou
 
@@ -56,6 +56,8 @@ A lista completa, com causa, solução e validação, está em [PROBLEMAS.md](PR
 | `lote` | 1 |
 
 São 42 no total. Os 14 de `leitura` e os 5 de `lote-janela` reprovam a versão da primeira auditoria e aprovam a final.
+
+Na conferência do registro de problemas entraram mais 4, para três problemas da primeira auditoria que só estavam conferidos pelo código: P10 (2 em `crm-doente`), P12 e P38 (2 em `leitura`). Os 4 reprovam a versão publicada.
 
 ## Desempenho depois das correções
 

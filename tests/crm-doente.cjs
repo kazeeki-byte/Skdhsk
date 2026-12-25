@@ -60,6 +60,15 @@ const anda=async(p,seg,passo=2)=>{for(let t=0;t<seg;t+=passo){await p.clock.fast
   // Tentar de novo só conclui o que faltou.
   s.on=null;await p.b('Ver',{exact:true}).click();await p.ficha.getByText(/^Gravou em parte/).waitFor();await p.ficha.getByRole('button',{name:'Tentar de novo'}).click();await ate(async()=>!(await jobs(p)).length,'concluir');assert.deepEqual(s.posts.map(x=>x.r),['save_interaction','complete_activity','complete_activity']);
  });
+ // O CRM pede para esperar (429) com o atendimento já registrado: a fila espera e termina sozinha, sem erro e sem repetir o atendimento.
+ const espera429=async(p,s,quais)=>{await p.b('Não respondeu').first().click();await p.t(/esperando (para tentar de novo|o CRM voltar)/);assert.equal((await erros(p)).length,0);await anda(p,100);await ate(async()=>{await anda(p,2);return !(await jobs(p)).length;},'terminar sozinha');
+  assert.deepEqual(s.posts.map(x=>x.r),quais);const c=s.cards.get('201');assert.equal(c.inter.filter(x=>/Retomada 2/.test(x.body)).length,1);assert.equal(pend(c).length,1);assert.equal(await p.b(/Recarregar/).count(),0);};
+ await test('O CRM pede para esperar ao concluir o compromisso anterior',{s:crm(base()),relogio:true},async(p,s)=>{
+  let n=0;s.on=r=>r==='complete_activity'&&!n++?429:null;await espera429(p,s,['save_interaction','complete_activity','complete_activity']);
+ });
+ await test('O CRM pede para esperar num pedido da própria tela, no meio de uma gravação',{s:crm(base()),relogio:true},async(p,s)=>{
+  s.le=(r,k)=>k==='207'?429:null;s.espera=r=>r==='save_interaction'?p.evaluate(()=>new Promise(z=>jQuery.ajax({url:'/admin/crm_kanban360/opportunity_center/load/207',complete:()=>z()}))):null;await espera429(p,s,['save_interaction','complete_activity']);
+ });
  await test('Assumir parou depois de trocar o dono: ao voltar, falta só a tag',{s:crm(base())},async(p,s)=>{
   let v=0;s.on=r=>r==='sync_tags'&&!v++?419:null;await assumir(p);await p.t(/A sessão do CRM expirou/);assert.equal(s.cards.get('205').owner,137);await p.recarregar(()=>p.b('Recarregar e continuar').click());await ate(async()=>!(await jobs(p)).length,'pôr a tag');
   assert.deepEqual(s.cards.get('205').tags,[11]);assert.deepEqual(s.posts.map(x=>x.r),['update_opportunity','sync_tags','sync_tags']);

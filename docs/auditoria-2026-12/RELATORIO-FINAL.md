@@ -18,7 +18,7 @@ Neste relatório, **medido no CRM** é o que vi no CRM real, só com leitura. **
 4. **Um card com problema parava os outros.** Um cliente sem permissão prendia a fila, e o CRM fora do ar por um minuto e meio marcava o lote inteiro como não gravado.
 5. **Com muitos clientes, a tela travava.** Na primeira leitura de 600 cards eram 186 travadas curtas. Agora são 2.
 
-**Números:** 70 problemas registrados (2 críticos, 15 altos, 35 médios, 18 baixos), todos corrigidos, um deles com um limite conhecido (parte I). 9 nasceram nas minhas próprias mudanças e foram corrigidos antes de publicar. 92 cenários de teste novos.
+**Números:** 70 problemas registrados (2 críticos, 15 altos, 36 médios, 17 baixos), todos corrigidos, um deles com um limite conhecido (parte I). 10 nasceram nas minhas próprias mudanças e foram corrigidos antes de publicar. 96 cenários de teste novos.
 
 **Avaliação.** A versão é mais rápida ou igual em tudo o que medi, e não encontrei nada que tenha piorado. Não digo que é perfeita. Falta a prova principal: usar o novo jeito de gravar no CRM real. Se o CRM recusar, o jeito antigo assume sozinho, mais lento.
 
@@ -42,23 +42,23 @@ Neste relatório, **medido no CRM** é o que vi no CRM real, só com leitura. **
 | Funcionalidade | Estado inicial | Problemas encontrados | Alterações realizadas | Testes | Estado final |
 |---|---|---|---|---|---|
 | Janela: abrir, recolher e mover | funcionava bem | nenhum | nenhuma | interface, unit | mantida |
-| Leitura da carteira | funcionava, mas relia tudo e pesava com carteira grande | P02, P05, P19, P30, P34, P37, P38, P55, P58, P59, P62, P64, P67, P69, P70 | Leitura pela data de mudança, cache por card, uma aba por vez, carteira passada de aba em aba. Hora marcada para tentar de novo quando falha, Parar que para de verdade, lista de reserva correta, card com dois compromissos sempre relido e menos gravações no navegador. | janela, abas, interface, unit, leitura | corrigida e mais rápida |
+| Leitura da carteira | funcionava, mas relia tudo e pesava com carteira grande | P02, P05, P06, P19, P30, P34, P37, P38, P55, P58, P59, P62, P64, P67, P69, P70 | Leitura pela data de mudança, cache por card, uma aba por vez, carteira passada de aba em aba. Hora marcada para tentar de novo quando falha, Parar que para de verdade, lista de reserva correta, card com dois compromissos sempre relido e menos gravações no navegador. | janela, abas, interface, unit, leitura | corrigida e mais rápida |
 | Hoje | funcionava, com avisos atrasados | P12, P40, P56 | Passou a acompanhar o monitor de pagamentos. Clique duplo grava uma vez. A lista acompanha os botões do próprio CRM e a virada do dia. | interface, leitura | corrigida |
 | Clientes: busca e filtros | funcionava | P20, P58, P65 | Etapas novas e renomeadas aparecem sozinhas. Funciona também com a lista de reserva, e a busca diz que ignora os filtros. | interface, filtrar, unit, leitura | corrigida |
 | Cadência | funcionava, travando com muitos clientes | P02, P40, P57, P63, P68, P69 | Leitura guardada na memória enquanto nada muda. Clique duplo, escolha da tentativa, aviso automático do CRM e Sexta-feira Santa corrigidos. | interface, janela, atendimento, unit, leitura | corrigida e mais leve |
 | Resultados | funcionava, com dois números errados | P14, P21, P60, P66 | Valor correto da fatura parcial; perdas de outra pessoa ficam fora. Hora e motivo da conferência à vista; quem saiu sozinho aparece; Visto tem volta. | interface, atendimento, unit, leitura | corrigida |
 | Ajustes | funcionava bem | nenhum | nenhuma | interface | mantida |
 | Marcar clientes e barra de ações | funcionava bem | nenhum | nenhuma | interface, abas | mantida |
-| Registrar atendimento | funcionava, lento: 10 pedidos por atendimento | P03, P09, P10, P17, P22, P33, P40, P42, P43, P45, P47, P49, P50 | Envio direto, com reserva; um registro por pedido; nada é enviado sem internet. Recusa clara termina na hora, CRM fora do ar espera, e a tela diz quando gravou só uma parte. | interface, janela, abas, trafego, unit, crm-doente | corrigido e 3 vezes mais rápido |
-| Reagendar | funcionava, lento em lote | P01, P09, P35, P41, P44, P45, P51, P68 | Leitura leve, prova pela resposta quando completa. Lote conferido em bloco, sem passar por cima de mudança recente nem da data que outra pessoa marcou. | interface, abas, lote, lote-janela, crm-doente | corrigido e 2 vezes mais rápido em lote |
+| Registrar atendimento | funcionava, lento: 10 pedidos por atendimento | P03, P04, P09, P10, P17, P22, P33, P40, P42, P43, P45, P47, P49, P50 | Envio direto, com reserva; um registro por pedido; nada é enviado sem internet. Recusa clara termina na hora, CRM fora do ar espera, e a tela diz quando gravou só uma parte. | interface, janela, abas, trafego, unit, crm-doente | corrigido e 3 vezes mais rápido |
+| Reagendar | funcionava, lento em lote | P01, P04, P09, P35, P41, P44, P45, P51, P68 | Leitura leve, prova pela resposta quando completa. Lote conferido em bloco, sem passar por cima de mudança recente nem da data que outra pessoa marcou. | interface, abas, lote, lote-janela, crm-doente | corrigido e 2 vezes mais rápido em lote |
 | Pôr na cadência e ajustar a tentativa | funcionava, lento | P03, P57, P68 | Usa a gravação nova. A tentativa escolhida não muda sozinha. | interface, janela, leitura | corrigida e 3 vezes mais rápida |
 | Tag, responsável e Assumir | funcionava, com recusa falsa se a etapa mudasse de nome | P20, P37, P42, P45, P46 | Etapas do CRM no lugar da lista fixa. Assumir que para no meio termina depois; recusa num card não prende os outros. | interface, saneamento, unit, crm-doente | corrigida |
 | Mudar etapa | funcionava, com recusa falsa se a etapa mudasse de nome | P20, P35, P37, P41, P42, P45 | Etapas do CRM. Lote em bloco e recusa que não prende a fila. | interface, saneamento, lote-janela, crm-doente | corrigida e mais rápida em lote |
-| Perdido | funcionava, com leituras repetidas | P21, P24, P35, P41, P42, P45 | Prova pela resposta quando completa; chave fixa por pedido. Lote em bloco e recusa que não prende a fila. | interface, perdidos, abas, lote-janela, crm-doente | corrigido e mais rápido em lote |
+| Perdido | funcionava, com leituras repetidas | P04, P21, P24, P35, P41, P42, P45 | Prova pela resposta quando completa; chave fixa por pedido. Lote em bloco e recusa que não prende a fila. | interface, perdidos, abas, lote-janela, crm-doente | corrigido e mais rápido em lote |
 | Atender um por um | funcionava | P40 | Herda a proteção contra clique duplo. | interface | mantido |
 | Mensagens prontas | funcionava bem | nenhum | nenhuma | interface, usuario | mantidas |
 | Botões dentro do card aberto | funcionavam, gastando processador parados | P11, P18, P26, P27, P40, P56 | Fim do redesenho constante e das teclas invisíveis. Clique duplo grava uma vez, e a janela sabe o que o botão do CRM gravou. | interface, atendimento, leitura | corrigidos e mais leves |
-| Conferir ganho | funcionava | P06 | Leituras com limite de 25 segundos. | atendimento, interface | mantido, com limite de tempo |
+| Conferir ganho | funcionava | P04 | O card vem pela leitura leve. | atendimento, interface | mantido, com leitura mais leve |
 | Preparar venda | funcionava bem | nenhum | nenhuma | atendimento, interface | mantida |
 | Fila de gravação, Desfazer e Para conferir | funcionava, com risco de perder pedido entre abas | P09, P10, P17, P22, P23, P31, P33, P36, P39, P41, P42, P43, P47, P48, P49, P50, P51, P52, P53, P54 | Um registro por pedido, troca de aba, queda de internet, reenvio único com a mesma chave. Um cliente passa na frente do lote; CRM fora do ar espera; recusa fica no card; tentar e descartar em grupo; aviso ao fechar a página. | abas, interface, janela, unit, lote-janela, crm-doente | reescrita |
 | Proteção de tráfego | atrapalhava: modo lento quase sempre ligado | P01, P06, P07, P08, P10, P47, P48, P53 | Limite de lentidão de 15 segundos, categoria própria para as consultas do CRM, sessão vencida por página, limite de tempo em tudo. Desvio para a entrada é reconhecido, e recusa de consulta do CRM não para as gravações. | trafego, crm-doente | corrigida |
@@ -66,10 +66,10 @@ Neste relatório, **medido no CRM** é o que vi no CRM real, só com leitura. **
 | Usuário logado | funcionava bem | nenhum | nenhuma | usuario, unit | mantido |
 | Dados guardados no navegador | funcionavam, com leitura pesada e disputa entre abas | P02, P19, P22, P59, P67, P70 | `storedOnce`, registros separados por card e por pedido. Gravações juntas durante a leitura, e texto estragado é descartado sem travar nada. | unit, atendimento, leitura | corrigidos |
 | Histórico comercial | funcionava, com dois registros errados | P21, P25 | Data local e responsável da perda. | unit, atendimento, perdidos | corrigido |
-| Monitor de pagamentos | funcionava, mas uma linha estranha derrubava tudo | P12, P13, P14, P15, P60, P61, P66 | Linha estranha fica de fora, valor parcial correto, uma aba só. Diz a hora, o motivo da falha e de quem é o card; acha venda em card novo. | monitor, unit, leitura | corrigido |
+| Monitor de pagamentos | funcionava, mas uma linha estranha derrubava tudo | P04, P06, P12, P13, P14, P15, P60, P61, P66 | Linha estranha fica de fora, valor parcial correto, uma aba só, busca de card com limite de tempo. Diz a hora, o motivo da falha e de quem é o card; acha venda em card novo. | monitor, unit, leitura | corrigido |
 | Silenciar avisos do CRM e o som da agenda | funcionava bem | nenhum | nenhuma | atendimento | mantido |
 | Painéis do card e Reagendar do CRM | funcionavam, redesenhando sem parar | P11 | Fim da reação às próprias mudanças. | atendimento | mantidos, mais leves |
-| Contrato no card de renovação | funcionava | P06 | Limite de 25 segundos. | atendimento, unit | mantido, com limite de tempo |
+| Contrato no card de renovação | funcionava | P04 | O card vem pela leitura leve. | atendimento, unit | mantido, com leitura mais leve |
 | Telefone e WhatsApp do card | funcionava | P27 | Espera a gravação do mesmo card. | atendimento | corrigido |
 | Diagnóstico, registro de falhas e Sentinela | funcionava, escondendo o código do erro | P16 | Código do erro preservado e abas somadas. | unit, atendimento | corrigido |
 | Painel antigo | funcionava | nenhum | Só correções. | atendimento, lote, saneamento, perdidos, filtrar | mantido |
@@ -77,18 +77,18 @@ Neste relatório, **medido no CRM** é o que vi no CRM real, só com leitura. **
 | Meu dia | funcionava | P02, P12 | Leitura em memória. | atendimento, monitor | mantido, mais leve |
 | Faixa do card e teclas | funcionava, com redesenho constante | P11, P26, P29 | Só redesenha quando o card muda; teclas só no painel antigo. | atendimento, interface | corrigida e mais leve |
 | Cadência no painel antigo | funcionava, travando com muitos clientes | P02, P63, P68, P69, P70 | Leitura em memória. As mesmas regras corrigidas da interface nova. | atendimento, unit, leitura | corrigida |
-| Reagendar em lote | funcionava, lento com as consultas do CRM | P01, P45, P68 | Sai do modo lento falso. Recusa clara termina na hora; Sexta-feira Santa é pulada. | lote, unit | corrigido |
+| Reagendar em lote | funcionava, lento com as consultas do CRM | P01, P04, P45, P68 | Sai do modo lento falso. Leitura leve do card. Recusa clara termina na hora; Sexta-feira Santa é pulada. | lote, unit | corrigido |
 | Reagendar no card | funcionava | nenhum | nenhuma | atendimento, unit | mantido |
 | Agenda: sem compromisso para a fila | funcionava bem | nenhum | nenhuma | atendimento | mantida |
 | Saneamento | funcionava, com recusa falsa de etapa | P20, P45 | Etapas do CRM. Recusa clara termina na hora. | saneamento, unit | corrigido |
-| Perdidos em lote | funcionava, com perda de outra pessoa nos seus números | P21, P32, P45 | Responsável guardado no registro; conferência depois do F5. Recusa clara termina na hora. | perdidos, unit | corrigido |
+| Perdidos em lote | funcionava, com perda de outra pessoa nos seus números | P04, P21, P32, P45 | Responsável guardado no registro; leitura leve do card. Recusa clara termina na hora. | perdidos, unit | corrigido |
 | Filtrar e marcar | funcionava bem | nenhum | Leitura compartilhada com a interface nova. | filtrar, unit | mantido |
 | Atender marcados | funcionava bem | nenhum | nenhuma | atendimento | mantido |
 | Pendências | funcionava bem | nenhum | nenhuma | atendimento | mantidas |
-| Análise de renovações | funcionava | P06 | Leituras com limite de tempo. | atendimento | mantida, com limite de tempo |
-| Pagamentos e contratos | funcionava | P06 | Limite de tempo. | atendimento | mantidos, com limite de tempo |
-| Motivos de perda | funcionava, com perda de outra pessoa nos seus números | P21 | Perda de outra pessoa fica fora. | atendimento, unit | corrigido |
-| Desempenho e funil | funcionava bem | nenhum | nenhuma | atendimento, unit | mantido |
+| Análise de renovações | funcionava | P04 | Os cards vêm pela leitura leve. | atendimento | mantida, com leitura mais leve |
+| Pagamentos e contratos | funcionava | P04 | Os cards vêm pela leitura leve. | atendimento | mantidos, com leitura mais leve |
+| Motivos de perda | funcionava, com perda de outra pessoa nos seus números | P04, P06, P21 | Perda de outra pessoa fica fora. Lista com limite de tempo e leitura leve do card. | atendimento, unit, trafego | corrigido |
+| Desempenho e funil | funcionava, com perda de outra pessoa nos seus números | P04, P06, P21 | Perda de outra pessoa fica fora. Lista com limite de tempo e leitura leve do card. | atendimento, unit, trafego | corrigido |
 | Acompanhamento no card | funcionava bem | nenhum | nenhuma | atendimento | mantido |
 
 ## C. Registro de problemas
@@ -99,17 +99,17 @@ Os 17 críticos e altos. O registro completo, do P01 ao P70, está em [PROBLEMAS
 |---|---|---|---|---|---|---|---|---|
 | P40 | Listas e fichas | Clique duplo gravava também no cliente seguinte | Atendimento que não existiu no histórico de um cliente | A lista mudava de lugar entre um clique e outro | 4 de 8 na versão publicada (simulado) | O segundo clique é ignorado; a lista não anda com o botão apertado | `interface` | corrigido |
 | P41 | Lote | Gravava por cima de mudança recente | Data nova trocada pela do lote | A conferência em bloco valia 60 segundos | Reproduzido na versão da 1ª auditoria | Vale 15 segundos, e qualquer mudança cancela | `lote-janela` | corrigido, com um limite (parte I) |
-| P01 | Tráfego | Modo lento quase sempre ligado | 45 reagendados em 238 a 295 s em vez de 95 (simulado) | Limite de 2 s escolhido sem medir o CRM | Consultas de 2,3 a 3,9 s (medido no CRM) | Limite de 15 s, sem contar as consultas do CRM | `trafego` | corrigido |
+| P01 | Tráfego | Modo lento quase sempre ligado | 45 reagendados em 238 a 295 s em vez de 95 (simulado) | Limite de 2 s escolhido sem medir o CRM; quem esperava atrás da consulta dele passava disso | Consultas de 2,3 a 3,9 s (medido no CRM) | Limite de 15 s, sem contar as consultas do CRM | `trafego` | corrigido |
 | P02 | Cadência guardada | Tela travava com carteira grande | 18,5 s de trabalho com 600 cards | Relia e conferia tudo a cada consulta | Medição de processador | Guarda na memória o que já conferiu | `medir-cpu` | corrigido |
 | P03 | Gravação | 10 pedidos por atendimento | 6,9 s cada, e o CRM ocupado | Não se conhecia o pedido do botão Registrar | Contagem de pedidos | Envio direto; cópia escondida de reserva | `interface`, `janela` | corrigido, falta o CRM real |
 | P05 | Leitura | Carteira inteira relida a cada abertura | F5 de 7,4 s | Não se sabia que a lista já traz a data da mudança | 157 de 157 cards iguais (medido no CRM) | Só relê quem mudou | `janela`, `abas` | corrigido |
-| P06 | Contratos e financeiro | Três leituras sem limite de tempo | Uma resposta perdida travava todas as abas | Pedidos feitos fora do lugar comum | Página que nunca responde (simulado) | Limite de 25 s (leitura) e 60 s (gravação) em tudo | `trafego` | corrigido |
-| P07 | Tráfego | Erro das consultas do CRM parava as gravações | Fila parada enquanto durasse | Contavam como falha do Gerenciador | Erro 500 repetido (simulado) | Categoria própria | `trafego` | corrigido |
-| P09 | Fila | Queda de internet mandava cards para conferir | Conferir um por um o que nunca saiu | Falta de rede contava como tentativa | Queda no meio de 8 cards (simulado) | Espera e continua sozinha | `abas` | corrigido |
+| P06 | Perdas, Desempenho, lista de reserva e Pagamentos | Três leituras sem limite de tempo | Uma resposta perdida travava todas as abas | Pedidos feitos fora da rotina comum | Na publicada, a gravação de outra aba não saiu em meia hora (simulado) | Limite de até 25 s (leitura) e 60 s (gravação) em tudo | `trafego` | corrigido |
+| P07 | Tráfego | Erro das consultas do CRM parava as gravações | Fila parada enquanto durasse | Dividiam a categoria com os botões do CRM | Na publicada, erro 500 repetido parou a fila (simulado) | Categoria própria | `trafego` | corrigido |
+| P09 | Fila | Queda de internet mandava cards para conferir | Conferir um por um o que nunca saiu | Falta de rede contava como tentativa | Na publicada, 6 de 8 foram para conferir (simulado) | Espera e continua sozinha | `abas` | corrigido |
 | P13 | Pagamentos | Uma linha estranha derrubava a lista | Nenhum pagamento à vista | Um erro valia para a leitura toda | O teste novo reprova a versão publicada | A linha fica de fora, com aviso | `monitor` | corrigido |
-| P20 | Etapa, tag, responsável | Etapa nova ou renomeada era recusada | Erro falso em todo card dela | Nomes escritos no programa | Etapa nova e renomeada (simulado) | Etapas vêm do CRM | `interface` | corrigido |
+| P20 | Etapa, tag, responsável | Etapa nova ou renomeada era recusada | Erro falso em todo card dela | Nomes escritos no programa | Na publicada, o CRM gravou e a janela disse que não (simulado) | Etapas vêm do CRM | `interface` | corrigido |
 | P22 | Fila | Duas abas podiam apagar pedidos uma da outra | Atendimento sumia sem aviso | Uma lista só para todas | 10 a 30 de 200 (simulado) | Um registro por pedido | `abas` | corrigido |
-| P34 | Leitura | Falha na abertura só saía com um clique | Aba vazia até você tocar | Não havia nova tentativa | Erro 500 na abertura (simulado) | Tenta sozinha, com a hora na tela | `interface` | corrigido |
+| P34 | Leitura | Falha na abertura só saía com um clique | Aba vazia até você tocar | Só relia sozinho quem já tinha lido uma vez | Na publicada, parada 2 minutos depois do erro (simulado) | Tenta sozinha, com a hora na tela | `interface` | corrigido |
 | P35 | Lotes | Card por card, com leitura repetida | 20 reagendados em 47,5 s | A conferência jogava fora a leitura feita | Medição | Conferência em bloco | `lote-janela` | corrigido |
 | P42 | Fila | Um card sem permissão prendia tudo | Uma recarga por card recusado | Recusa tratada como sessão vencida | Reproduzido na publicada | O card fica de lado e os outros seguem | `crm-doente` | corrigido |
 | P43 | Fila | CRM fora do ar marcava o lote como não gravado | Conferir e refazer um por um | Não separava "este card" de "o CRM inteiro" | Reproduzido na publicada | A fila inteira espera | `crm-doente` | corrigido |
@@ -181,15 +181,15 @@ Os 17 críticos e altos. O registro completo, do P01 ao P70, está em [PROBLEMAS
 | | Quantidade |
 |---|---|
 | Existiam | 378 cenários em 10 suítes |
-| Existem agora | 469 em 15 suítes |
-| Criados | 92 |
+| Existem agora | 473 em 15 suítes |
+| Criados | 96 |
 | Trocados | 4 antigos viraram 3 |
-| Realizados na rodada final | 469 |
+| Realizados na rodada final | 469. Depois dela entraram mais 4, e as duas suítes que mudaram foram repetidas inteiras: 33 de 33 |
 | Aprovados de primeira | 467 |
 | Reprovados | 2, por defeito do próprio teste; acertados e aprovados ao repetir |
 | Não executados | gravação no CRM real, login real do Paulo, atualização pelo Tampermonkey, celular |
 | Validados no CRM real | só leituras: formatos, tempos e datas de mudança |
-| Validados em simulação | todos os 469 |
+| Validados em simulação | todos os 473 |
 | Dependem de validação posterior | a primeira gravação real de cada tipo |
 
 Detalhes, inclusive as falhas do caminho, em [TESTES.md](TESTES.md).
@@ -201,7 +201,7 @@ Detalhes, inclusive as falhas do caminho, em [TESTES.md](TESTES.md).
   - A conferência do lote valia 60 segundos. Vale 15, e qualquer mudança no card cancela.
   - Uma recusa desligava o envio direto. Agora precisa acontecer em 3 cards.
   - A fila esperava a internet voltar mesmo quando o problema era a sessão. Agora pergunta e descobre.
-- **Regressões que eu tinha criado:** P41, P47, P50, P51, P54 e P64. Nenhuma chegou a ser publicada.
+- **Regressões que eu tinha criado:** P41, P47, P50, P51, P54 e P64. Outras quatro (P29, P30, P31 e P37) já tinham sido acertadas na primeira. Nenhuma chegou a ser publicada.
 - **Melhorias a mais:** a primeira leitura de 600 cards caiu de 13,3 para 3,7 segundos de trabalho; aviso ao fechar a página; tentar ou descartar várias de uma vez; hora da conferência nos pagamentos.
 - **Preço:** o lote de 20 etapas ficou 2,5 segundos mais lento do que no fim da primeira, para não gravar por cima de mudança recente.
 - **Validação final:** todas as suítes, as medições e os 27 roteiros dos revisores repetidos na versão corrigida.

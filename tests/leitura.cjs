@@ -34,6 +34,11 @@ const segura=(s,r)=>{let solta;const porta=new Promise(z=>solta=z);s.espera=x=>x
   s.le=r=>['data','stage_cards'].includes(r)?500:0;await pula(p,16*MIN);await p.t(/Leitura parou/);await pula(p,61e3);await p.t(/Leitura parou/);await W(1500);await pula(p,61e3);await W(2500);await p.aba('Clientes');
   for(const nome of ['Clínica Vale Verde','Hotel Beira Rio'])await p.linha(nome).waitFor();assert.equal(await p.linha('Sem Dono Exemplo').count(),0);await p.b('Etapa').click();await p.ficha.getByRole('button',{name:'Negociação'}).click();await p.ficha.getByRole('button',{name:'Ver 1 cliente'}).click();await p.linha('Hotel Beira Rio').waitFor();
  });
+ await test('Card que muda de etapa no meio da leitura do Kanban: conta de novo sozinho, sem erro nem lista de reserva',{s:crm(base())},async(p,s)=>{
+  let n=0;s.espera=r=>{if(r==='stage_cards'&&!n++)s.cards.get('203').stage=2;return null;};const de=s.log.length,minhas=()=>s.log.slice(de).filter(x=>x.rota==='data'&&/pipeline_id=1\b/.test(x.url)&&/owner_id=137/.test(x.url)).length;
+  await p.b('Atualizar').click();await ate(()=>minhas()===2,'contar de novo');await p.t(/^Lendo os cards de todos/);await p.lido();assert.equal(minhas(),2);assert.equal(s.log.slice(de).filter(x=>/\/opportunities$/.test(x.rota)).length,0,'pediu a lista de reserva');
+  await p.aba('Clientes');await p.linha('Oficina Rota Sul').getByText(/Quente/).waitFor();
+ });
  const dois=()=>{const l=Array.from({length:16},(_,i)=>card(400+i,'Empresa R'+(400+i),'2',1,util(day(5))));l[0].acts.push({kind:'activity',activity_id:mais(),interaction_id:0,opportunity_id:400,owner_id:24,status:'pending',completed_at:null,due_at:util(day(20))+' 10:00:00',created_at:day(-3)+' 10:00:00'});return crm(l);};
  await test('Card com dois compromissos: resolvido o segundo, ele volta a ser usado mesmo depois do robô da madrugada',{s:dois(),p:'2'},async(p,s)=>{
   const c=s.cards.get('400'),ficha=async()=>{await p.aba('Clientes');await p.linha('Empresa R400').locator('.nm').click();const t=await p.ficha.innerText();await p.ficha.getByRole('button',{name:'Voltar',exact:true}).click();return t;};
@@ -71,10 +76,10 @@ const segura=(s,r)=>{let solta;const porta=new Promise(z=>solta=z);s.espera=x=>x
 
  // ---------- Pagamentos em Resultados ----------
  const br=d=>d.split('-').reverse().join('/'),NOME={1:'ALFA EXEMPLO',2:'BETA EXEMPLO',3:'GAMA EXEMPLO'},cli=c=>'<a href="https://teste.invalid/admin/clients/client/'+c+'">'+NOME[c]+'</a>',tab=rows=>({json:{recordsFiltered:rows.length,data:rows}});
- // s.fin = {pays:[[número,cliente,valor]],cards:{número:oportunidade},busca:{ALFA:[números]},cai}
+ // s.fin = {pays:[[número,cliente,valor]],cards:{número:oportunidade},busca:{ALFA:[números]},cai,espera}
  const fin=async(cx,s)=>{s.fin={cai:0,buscas:0,pays:[[90,1,900],[91,2,450],[92,3,300]],cards:{11:{client_id:1,status:'won',won_at:day(-300)+' 10:00:00',created_at:day(-320)+' 09:00:00',owner_id:137},12:{client_id:2,status:'won',won_at:day(0)+' 10:00:00',created_at:day(-10)+' 09:00:00',owner_id:137},13:{client_id:3,status:'open',won_at:null,created_at:day(-10)+' 09:00:00',owner_id:24}},busca:{ALFA:[11],BETA:[12],GAMA:[13]}};
-  await cx.route(/\/admin\/(payments|invoices|contracts)\/table|\/crm_kanban360\/opportunities\?|\/opportunity_center\/(bootstrap|load)\/1\d$/,r=>{const u=new URL(r.request().url()),f=s.fin,c=/contracts\/table\/(\d+)/.exec(u.pathname),k=/\/(1\d)$/.exec(u.pathname);
-   if(f.cai)return r.fulfill({status:f.cai,body:'erro'});
+  await cx.route(/\/admin\/(payments|invoices|contracts)\/table|\/crm_kanban360\/opportunities\?|\/opportunity_center\/(bootstrap|load)\/1\d$/,async r=>{const u=new URL(r.request().url()),f=s.fin,c=/contracts\/table\/(\d+)/.exec(u.pathname),k=/\/(1\d)$/.exec(u.pathname);
+   await f.espera;if(f.cai)return r.fulfill({status:f.cai,body:'erro'});
    if(/opportunities$/.test(u.pathname)){f.buscas++;return r.fulfill({contentType:'text/html',body:'<table><tbody>'+(f.busca[(u.searchParams.get('q')||'').split(' ')[0]]||[]).map(i=>'<tr><td><a href="https://teste.invalid'+K+'opportunities/detail/'+i+'">x</a></td></tr>').join('')+'</tbody></table>'});}
    if(c)return r.fulfill(tab([['7'+c[1],'Contrato',cli(c[1]),'Serviço','R$ 100,00',br(day(-5)),br(day(360)),'Assinado','']]));
    if(k)return r.fulfill({json:{success:true,data:{bootstrap:{opportunity:{id:+k[1],pipeline_id:1,...f.cards[k[1]]},rnv_panel:{}}}}});
@@ -89,6 +94,10 @@ const segura=(s,r)=>{let solta;const porta=new Promise(z=>solta=z);s.espera=x=>x
  await test('Pagamentos: venda nova em outro card do mesmo cliente é achada ao conferir de novo',{s:crm(base()),antes:fin},async(p,s)=>{
   await p.aba('Resultados');await p.b('Conferir agora').click();await p.t(/Venda já estava em Ganho antes deste pagamento/);await ate(async()=>/Falta marcar Ganho/.test(await txt(p)),'conferir os três');await p.t(/^Conferido às/);
   s.fin.cards[15]={client_id:1,status:'open',won_at:null,created_at:day(-1)+' 09:00:00',owner_id:137};s.fin.busca.ALFA=[11,15];const b=s.fin.buscas;await p.b('Conferir agora').click();await ate(async()=>/ALFA EXEMPLO[^]*?Falta marcar Ganho \|/.test(await txt(p)),'achar o card novo');assert.equal(s.fin.buscas-b,1);
+ });
+ await test('Pagamentos: o que a conferência acha aparece em Hoje na hora, sem clique',{s:crm(base()),antes:fin},async(p,s)=>{
+  let solta;s.fin.espera=new Promise(z=>solta=z);await p.aba('Resultados');await p.b('Conferir agora').click();await p.aba('Hoje');await W(1000);assert.doesNotMatch(await txt(p),/pagamentos? novos?/);
+  solta();await ate(async()=>/2 \| pagamentos novos/.test(await txt(p)),'aparecer em Hoje',8000);
  });
  await browser.close();if(ruim){console.error(ruim+' cenários da leitura falharam');process.exitCode=1;}else console.log('leitura: '+n+' cenários aprovados');
 })().catch(e=>{console.error('FALHOU',e.stack);process.exit(1);});

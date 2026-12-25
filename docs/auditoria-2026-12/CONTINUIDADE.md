@@ -47,7 +47,7 @@ Um userscript do Tampermonkey sobre o Kanban do CRM SPHubs (Perfex com o módulo
 - `cards-status` só devolve cards de quem está logado.
 - O histórico traz o compromisso vencido como `overdue`, não `pending`.
 - Perder um card cancela a tarefa futura, mas não a vencida.
-- `atendimento.cjs` testa sempre o arquivo do repositório; não aceita `SPHUBS=`.
+- `SPHUBS=arquivo` troca a versão testada só nas suítes que usam `crm-ficticio.cjs`. As outras (`atendimento`, `janela`, `monitor`, `perdidos`, `lote`, `saneamento`, `filtrar`, `usuario`) testam sempre o arquivo do repositório, mesmo com `SPHUBS=`. Para outra versão, copie `tests/` para uma pasta que tenha o outro `sphubs-gerenciador.user.js` ao lado.
 - Duas interfaces convivem. A nova usa `jnRun`, `jnRead` e `ifV`; a antiga usa `busy`, `scanning` e `journal`. Uma respeita a outra pela trava `sphubs-execution-v040`.
 
 ## O que ainda não se sabe
