@@ -15,8 +15,8 @@ async function open(browser,s){
   const q=r.request(),u=new URL(q.url());if(q.isNavigationRequest())return r.fulfill({contentType:'text/html',body:'<!doctype html><html><head><meta charset="utf-8"></head><body></body></html>'});
   if(u.pathname.endsWith('/kanban/cards-status')){s.blocos++;if(s.semBloco?.(s.blocos))return r.fulfill({status:500,json:{}});const ids=new URLSearchParams(q.postData()).getAll('opportunity_ids[]');
    return r.fulfill({json:{success:true,data:{changed:ids.map(k=>s.cards.get(k)).filter(c=>c?.owner===137).map(c=>({id:c.id,card:card(c)}))}}});}
-  const m=u.pathname.match(/\/opportunity_center\/(load|mark_lost)\/(\d+)$/);if(!m)return r.abort();
-  const c=s.cards.get(m[2]);if(m[1]==='load'){s.loads++;return r.fulfill({json:{success:true,data:{html:'',bootstrap:{current_staff_id:137,staff:[{id:137,name:'Caio'},{id:24,name:'Thiago'}],timeline:{items:c.act?[{kind:'activity',activity_id:c.act,status:'overdue',due_at:c.due+':00',completed_at:null}]:[]},permissions:{mark_lost:s.perm},loss_reasons:Object.entries(s.reasons).map(([id,name])=>({id,name})),opportunity:c.owner===137?card(c):(({next_activity_id,next_due_at,...o})=>o)(card(c))}}}});}
+  const m=u.pathname.match(/\/opportunity_center\/(bootstrap|load|mark_lost)\/(\d+)$/);if(!m)return r.abort();
+  const c=s.cards.get(m[2]);if(m[1]!=='mark_lost'){s.loads++;return r.fulfill({json:{success:true,data:{html:'',bootstrap:{current_staff_id:137,staff:[{id:137,name:'Caio'},{id:24,name:'Thiago'}],timeline:{items:c.act?[{kind:'activity',activity_id:c.act,status:'overdue',due_at:c.due+':00',completed_at:null}]:[]},permissions:{mark_lost:s.perm},loss_reasons:Object.entries(s.reasons).map(([id,name])=>({id,name})),opportunity:c.owner===137?card(c):(({next_activity_id,next_due_at,...o})=>o)(card(c))}}}});}
   const f=Object.fromEntries(new URLSearchParams(q.postData()));assert.equal(q.method(),'POST');assert.equal(f.csrf_token_name,'ficticio');s.posts.push({id:m[2],f});
   const act=s.on?s.on(m[2],s.posts.length):null;if(typeof act==='number')return r.fulfill({status:act,json:{success:false}});
   if(act==='sumiu')return r.abort();if(act==='recusa')return r.fulfill({json:{success:false,message:'Sem permissão para este card.'}});if(act==='mentira')return r.fulfill({json:{success:true}});
@@ -25,15 +25,18 @@ async function open(browser,s){
   if(act==='perdida')return r.abort();
   return r.fulfill({json:{success:true,card:card(c)}});
  });
- await p.goto(url);await p.addScriptTag({content:jq});
+ const monta=async(cards=[...s.cards.values()])=>{await p.addScriptTag({content:jq});
  await p.evaluate(cs=>{localStorage.setItem('sphubs-silent-alerts-v058','off');localStorage.setItem('sphubs-interface-v1','{"mode":"antiga"}');localStorage.setItem('sphubs-monitor-auto-v1','off');window.app={user_id:'137'};window.csrfData={token_name:'csrf_token_name',hash:'ficticio'};window.CRM360_JS_BUILD='occ-kanban-no-dom-autopen-fix-20260828';
   window.crm360KanbanUpdateCard=(c,o)=>{document.querySelector('[data-opportunity-id="'+o.opportunityId+'"]')?.remove();};
   const b=jQuery('<div id="crm360-kanban-board"><div id="crm360-stage-1"></div></div>').appendTo('body').children();
   for(const c of cs)b.append('<div class="crm360-card crm360-kanban-card" data-opportunity-id="'+c.id+'"><a class="crm360-card-title crm360-kanban-card-title" data-crm360-open-opportunity="'+c.id+'">Empresa '+c.id+'</a><span class="crm360-card-task-signal"></span></div>');
   jQuery('body').on('click','a',()=>{window.abriu=true;});
- },[...s.cards.values()]);
- await p.addScriptTag({content:script});p.painel=p.locator('#sphubs-carteira-v02');return p;
+ },cards);
+ await p.addScriptTag({content:script});};
+ await p.goto(url);await monta();p.recarregar=async()=>{await p.reload();await monta([...s.cards.values()].filter(c=>c.status==='open'));};p.painel=p.locator('#sphubs-carteira-v02');return p;
 }
+// Perdas que entraram nos números de quem usa (banco de eventos do navegador).
+const perdasMinhas=p=>p.evaluate(()=>new Promise((ok,no)=>{const r=indexedDB.open('sphubs-eventos');r.onerror=()=>no(r.error);r.onsuccess=()=>{const q=r.result.transaction('eventos').objectStore('eventos').getAll();q.onsuccess=()=>{r.result.close();ok(q.result.filter(e=>['oportunidade_perdida','motivo_perda_identificado'].includes(e.eventType)).map(e=>String(e.opportunityId)));};};}));
 const log=p=>p.evaluate(()=>JSON.parse(localStorage.getItem('sphubs-saneamento-journal-v050')||'{}'));
 async function conferir(p,{motivo='4',nota='',espera=true}={}){
  const x=p.painel;await x.getByText('Abrir',{exact:true}).click();await x.getByRole('button',{name:/^Mais/}).first().click();await x.getByRole('button',{name:'Carteira',exact:true}).click();
@@ -76,7 +79,7 @@ const fim=(p,t=90000)=>p.painel.getByText(/Lote de perdidos (finalizado|parado)/
   await conferir(p);await p.painel.getByText(/20 para perder \(17 de outros responsáveis\) · 0 bloqueados/).waitFor();await p.painel.getByText(/Responsável: Thiago/).first().waitFor();await p.painel.getByText(/Responsável: nº 31/).waitFor();await foto(p,'3-outros');
   await executar(p,20);await fim(p);await p.painel.getByText(/20 de 20 confirmados/).first().waitFor();assert.match(p.avisos[0],/De outros responsáveis: 17/);
   const by=Object.fromEntries(s.posts.map(v=>[v.id,v.f]));assert.equal(s.posts.length,20);assert.equal(by['201'].closed_owner_id,'24');assert.equal(by['217'].closed_owner_id,'');assert.equal(by['220'].closed_owner_id,'137');
-  const perdas=await p.evaluate(()=>new Promise((ok,no)=>{const r=indexedDB.open('sphubs-eventos');r.onerror=()=>no(r.error);r.onsuccess=()=>{const q=r.result.transaction('eventos').objectStore('eventos').getAll();q.onsuccess=()=>{r.result.close();ok(q.result.filter(e=>['oportunidade_perdida','motivo_perda_identificado'].includes(e.eventType)).map(e=>String(e.opportunityId)));};};}));
+  const perdas=await perdasMinhas(p);
   assert.deepEqual([...new Set(perdas)].sort(),['218','219','220']);
   assert.equal(s.cards.get('201').owner,24);assert.ok([...s.cards.values()].every(c=>c.status==='lost'));
  });
@@ -95,6 +98,13 @@ const fim=(p,t=90000)=>p.painel.getByText(/Lote de perdidos (finalizado|parado)/
   s.on=()=>'mentira';await conferir(p);await executar(p,3);await fim(p);assert.equal(s.posts.length,3);assert.ok((await log(p)).items.every(i=>i.status==='uncertain'));
   s.cards.get('201').status='lost';s.cards.get('201').lost_at='2026-12-22 17:00:00';s.cards.get('201').reason='Sem retorno';
   await p.painel.getByText('Conferir de novo no CRM',{exact:true}).click();await p.painel.getByText(/2 ainda sem confirmação/).first().waitFor({timeout:30000});assert.equal((await log(p)).items[0].status,'done');assert.equal(s.posts.length,3);
+ });
+ test('Outros: sem confirmação e conferida só depois do F5, continua fora dos meus números',crm(2,i=>i===1?{owner:24}:{}),async(p,s)=>{
+  s.on=()=>'mentira';await conferir(p);await executar(p,2);await fim(p);assert.ok((await log(p)).items.every(i=>i.status==='uncertain'));
+  for(const k of ['201','202'])Object.assign(s.cards.get(k),{status:'lost',lost_at:'2026-12-22 17:00:00',reason:'Sem retorno'});
+  await p.recarregar();const x=p.painel;await x.getByText('Abrir',{exact:true}).click();await x.getByRole('button',{name:/^Mais/}).first().click();await x.getByRole('button',{name:'Lote',exact:true}).click();await x.getByText('Perdidos',{exact:true}).click();
+  await x.getByText('Conferir de novo no CRM',{exact:true}).click();await x.getByText(/Conferido no CRM/).first().waitFor({timeout:30000});assert.deepEqual((await log(p)).items.map(i=>i.status),['done','done']);
+  await p.waitForTimeout(500);assert.deepEqual([...new Set(await perdasMinhas(p))],['202']);assert.equal(s.posts.length,2);
  });
  test('Motivo gravado diferente do pedido: aponta o card',crm(1),async(p,s)=>{s.on=()=>'motivo';await conferir(p);await executar(p,1);await fim(p);await p.painel.getByText(/perdido, mas com outro motivo/).last().waitFor();});
  test('Sessão expira no meio: para e deixa o resto não iniciado',crm(5),async(p,s)=>{

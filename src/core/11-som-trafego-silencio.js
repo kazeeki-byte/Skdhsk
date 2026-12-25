@@ -40,7 +40,9 @@ const traffic=(()=>{
  const memory=new Map(),recent=new Map(),handled=new WeakMap(),failed=new WeakSet();
  const get=k=>{try{return Number(localStorage.getItem('sphubs-net-'+k)??memory.get(k))||0;}catch{return memory.get(k)||0;}};
  const put=(k,n)=>{memory.set(k,n);try{localStorage.setItem('sphubs-net-'+k,String(n));}catch{}};
- const names={all:'CRM',alerts:'Avisos',board:'Carteira',batch:'Leitura',finance:'Financeiro',due:'Vencidos',native:'Kanban',proof:'Conferência'};
+ // auto (0.12.0.0): consultas que o CRM repete sozinho em cada aba (cards novos, situação dos cards, avisos). Falha delas não para nada do Gerenciador:
+ // antes contavam como 'native' e um erro 500 a cada 30 s deixava a fila de gravação parada enquanto durasse.
+ const names={all:'CRM',alerts:'Avisos',auto:'Consultas automáticas do CRM',board:'Carteira',batch:'Leitura',finance:'Financeiro',due:'Vencidos',native:'Kanban',proof:'Conferência'};
  const scopes=Object.keys(names);
  const reasons={1:'erro HTTP no aviso',2:'sem progresso por 45 s',3:'tempo de espera esgotado',4:'falha de rede',5:'resposta inválida',6:'leitura recusada',7:'recusas HTTP 403 repetidas'};
  const describe=n=>reasons[n]||(n>=100&&n<=599?'HTTP '+n:'espera da versão anterior');
@@ -52,31 +54,38 @@ const traffic=(()=>{
   if([3,4,5,6,403,500,502,504].includes(get(key('proof','cause'))))for(const f of ['until','cause','slow'])put(key('proof',f),0);
   put('829-cleanup',Date.now());
  }
- // 0.8.6.1: 419 (token vencido) e 401 (sessão encerrada) só se resolvem recarregando a página. Sem contador:
- // bloqueia as abas abertas antes do erro, em todas as abas do perfil; uma aba carregada depois dele segue normal.
+ // 0.8.6.1: 419 (token vencido) e 401 (sessão encerrada) só se resolvem recarregando a página. Sem contador.
+ // 0.12.0.0: a marca guarda quando a página que recebeu o erro foi aberta. Ela vale para essa página e para as abertas antes dela; as mais novas
+ // descobrem sozinhas. Antes valia para todas: uma aba esquecida desde a véspera derrubava, a cada 30 s, a aba recém-aberta.
  const loadedAt=Date.now();
  const SESSION=[401,419];
+ // Marca "do futuro": o relógio do computador foi acertado para trás depois dela. Sem apagar, toda página nova nasceria com a sessão expirada.
+ if(get('reload')>loadedAt)put('reload',0);
  const expired=()=>get('reload')>=loadedAt;
  const reloadText=()=>'Sessão do CRM expirou (HTTP '+(get('reload-status')||419)+'). Recarregue a página (F5) para continuar. Nenhuma ação foi repetida.';
  // Pausas com contador gravadas por versões anteriores para 401/419 não servem para nada: apagar.
  if(SESSION.includes(get(key('all','cause'))))for(const f of ['until','cause','slow'])put(key('all',f),0);
  const DENIED_LIMIT=3;
+ // Resposta demorada só vira sinal de CRM em dificuldade perto do limite. Até a 0.11.1.1 eram 2 s, e a consulta normal do Kanban com 100 cards leva
+ // de 2,3 a 3,9 s (medido em 24/12/2026): o intervalo de 1 s entre consultas ficava ligado quase o dia todo.
+ const SLOW_MS=15000;
  const paused=(s='all')=>expired()||until('all')>Date.now()||until(s)>Date.now();
  const slow=(s='all')=>get('slow')>Date.now()||get(key(s,'slow'))>Date.now();
  const guard=(s='all')=>{
   if(expired())throw Error(reloadText());
   const blocked=paused()?'all':s;
-  if(paused(s))throw Error('Proteção ativa · '+names[blocked]+' · '+describe(get(key(blocked,'cause')))+'. Aguarde o contador.');
+  if(paused(s))throw Object.assign(Error('Proteção ativa · '+names[blocked]+' · '+describe(get(key(blocked,'cause')))+'. Aguarde o contador.'),{held:true});
  };
  function caution(s='all'){const k=key(s,'slow');put(k,Math.max(get(k),Date.now()+60000));}
  function failure(status=4,retry='',scope='native',url='',method='GET'){
   stats.failures++;
   const now=Date.now();
-  if(SESSION.includes(status)){put('reload',now);put('reload-status',status);put(key(scope,'failure'),now);put(key(scope,'last'),status);return;}
+  if(SESSION.includes(status)){put('reload',Math.max(get('reload'),loadedAt));put('reload-status',status);put(key(scope,'failure'),now);put(key(scope,'last'),status);return;}
   if(status===403){deniedLog.push({at:new Date(now).toISOString(),method:String(method||'GET').toUpperCase(),scope,path:safePath(url)});if(deniedLog.length>10)deniedLog.shift();}
-  // Uma recusa isolada afeta só a operação. Várias em um minuto, em qualquer aba, pausam todas as rotinas.
+  // Uma recusa isolada afeta só a operação. Várias em um minuto, em qualquer aba, pausam todas as rotinas. 0.12.0.0: só contam os pedidos do
+  // Gerenciador. O que o próprio CRM pede e recusa (consulta repetida sozinha, tela sem permissão) não diz nada sobre as gravações.
   let denied=false;
-  if(status===403){
+  if(status===403&&!['auto','native'].includes(scope)){
    const fresh=now-get('403-since')>=60000;
    if(fresh)put('403-since',now);
    const n=fresh?1:get('403-count')+1;put('403-count',n);
@@ -105,18 +114,27 @@ const traffic=(()=>{
   return {...stats,deniedRecent:deniedLog.slice(),reload:expired()?get('reload-status')||419:0,state:expired()?'Recarregue a página':paused()?'Instabilidade':holds.length||scopes.some(s=>slow(s))?'Atenção':'Normal',
    waitSeconds:Math.max(0,...holds.map(h=>h.waitSeconds)),holds,recentErrors};
  }
- // 0.9.6.2: leituras de fundo (escopo Leitura: Desempenho, Perdas, Renovações) dão a vez às leituras do card aberto
- // (contrato, compromissos, conferências) desta aba. A fila única e o intervalo entre consultas continuam valendo para todas.
- let front=0;
- // slowMs: a leitura em bloco demora mais por natureza e não é sinal de CRM lento.
- async function read(fn,scope,slowMs=2000){
+ // Leitura de fundo (escopo Leitura: carteira, Desempenho, Perdas, pagamentos) dá a vez ao que a pessoa está esperando: gravações, conferências e o
+ // card aberto. 0.12.0.0: vale entre abas. A marca 'front' vence sozinha em 8 s se a aba que a escreveu for fechada; a espera tem teto de 30 s.
+ let front=0;const free=new Set();
+ const frontMark=ms=>put('front',Date.now()+ms);
+ async function first(fn){
+  front++;frontMark(8000);
+  try{return await fn();}finally{if(!--front){frontMark(0);for(const go of [...free])go();}}
+ }
+ async function yieldFront(){
+  const end=Date.now()+30000;
+  while(Date.now()<end&&(front>0||get('front')>Date.now())){
+   let go;await Promise.race([new Promise(r=>{go=r;free.add(r);}),wait(250)]);free.delete(go);
+  }
+ }
+ async function read(fn,scope){
   guard(scope);
   if(!navigator.locks?.request)throw Error('Trava de leitura indisponível.');
-  if(scope==='batch'){for(let n=0;front>0&&n<600;n++)await new Promise(r=>setTimeout(r,50));guard(scope);return locked(fn,scope,slowMs);}
-  front++;
-  try{return await locked(fn,scope,slowMs);}finally{front--;}
+  if(scope!=='batch')return first(()=>locked(fn,scope));
+  await yieldFront();guard(scope);return locked(fn,scope);
  }
- function locked(fn,scope,slowMs){
+ function locked(fn,scope){
   return navigator.locks.request('sphubs-reads-826',async()=>{
    guard(scope);
    while(true){
@@ -124,12 +142,12 @@ const traffic=(()=>{
     if(delay<=0||delay>1000)break;
     await wait(delay);guard(scope);
    }
-   guard(scope);const start=Date.now();put('read',start);stats.reads++;
+   guard(scope);const start=Date.now();put('read',start);stats.reads++;if(scope!=='batch')frontMark(8000);
    try{
     const result=await fn();
     if(get(key(scope,'failure'))>=start-60000)put(key(scope,'failure'),0);
     return result;
-   }finally{if(Date.now()-start>=slowMs)caution(scope);}
+   }finally{if(Date.now()-start>=SLOW_MS)caution(scope);}
   });
  }
  function alertError(d){
@@ -156,7 +174,13 @@ const traffic=(()=>{
   if(now-get('alert')<(slow('alerts')?1500:350))return false;
   put('alert',now);recent.set(key,now+60000);handled.set(d,key);stats.alertClicks++;return true;
  }
- return {names,reloadText,guard,slow,paused,read,alertError,allow,caution,failure,snapshot,stats,safePath};
+ // Recusa provada como só daquele card (a leitura dele veio em seguida): não é bloqueio da conta.
+ const absolve=()=>{put('403-count',0);put('403-since',0);};
+ // Última vez que o CRM respondeu bem a alguma coisa nesta aba, inclusive aos pedidos dele mesmo. Separa "CRM fora do ar" de "problema neste card".
+ let okAt=-1;const answered=()=>{okAt=performance.now();},lastOk=()=>okAt;
+ // Quando a pausa deste escopo termina (0 = não há pausa).
+ const freeAt=s=>Math.max(until('all'),until(s));
+ return {names,reloadText,guard,slow,paused,freeAt,absolve,answered,lastOk,read,first,alertError,allow,caution,failure,snapshot,stats,safePath,SLOW_MS};
 })();
 // Escuta passiva. Nunca cancela cliques manuais nem repete gravações do CRM.
 if(typeof window.jQuery==='function'){
@@ -167,18 +191,23 @@ if(typeof window.jQuery==='function'){
    if(u.origin===location.origin&&u.pathname.startsWith('/admin/crm_kanban360/')){
     // Painéis opcionais da Central que o gerenciador não usa. Sem permissão, o CRM responde 403 a cada card aberto.
     if(IGNORED_PATHS.test(u.pathname)){ignored.add(x);return;}
-    const scope=/commitment|snooze|overdue/i.test(u.pathname)?'alerts':/load_more|load_stage|load_column/i.test(u.pathname)?'board':'native';
+    const scope=/commitment|snooze|overdue/i.test(u.pathname)?'alerts':/load_more|load_stage|load_column|\/kanban\/(?:data|stage_cards)$/i.test(u.pathname)?'board':/\/kanban\/(?:cards-status|new_opportunities)$|\/task_alerts\//.test(u.pathname)?'auto':'native';
     const write=scope==='native'&&u.pathname.includes('/opportunity_center/')&&!/^GET$/i.test(opts.type||opts.method||'GET');
-    started.set(x,{at:performance.now(),scope,operation:write?currentExecution:null,url:u.pathname,method:opts.type||opts.method||'GET'});
+    // Número do card: gravação pelos botões do CRM avisa a janela e as outras abas; leitura do card diz de quando é o que está na tela.
+    const card=scope==='native'&&/\/opportunity_center\/\w+\/(\d+)\/?$/.exec(u.pathname)?.[1]||'';
+    started.set(x,{at:performance.now(),scope,operation:write?currentExecution:null,url:u.pathname,method:opts.type||opts.method||'GET',write,card});
+    if(card)jnCrmDid(card,write,null);
     if(!/^GET$/i.test(opts.type||opts.method||'GET'))recentHistory.clear();
    }
   }catch{}
  }).on('ajaxComplete.sphubsTraffic',(_e,x)=>{
   if(ignored.has(x)){ignored.delete(x);if(x.status===403)traffic.stats.ignoredDenied++;return;}
   if(!started.has(x))return;
-  const {at,scope,operation,url,method}=started.get(x),ms=performance.now()-at;started.delete(x);
+  const {at,scope,operation,url,method,write,card}=started.get(x),ms=performance.now()-at;started.delete(x);
+  if(card&&write)try{jnCrmDid(card,true,x.status>=200&&x.status<300);}catch{}
   if(operation&&x.status===403)operation.denied=true;
-  if(ms>=2000)traffic.caution(scope);
+  if(x.status>=200&&x.status<300)traffic.answered();
+  if(ms>=traffic.SLOW_MS)traffic.caution(scope);
   if(x.status===429||x.status>=500||[401,403,419].includes(x.status)){
    traffic.failure(x.status,x.getResponseHeader?.('Retry-After')||'',scope,url,method);
   }

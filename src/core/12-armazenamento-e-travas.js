@@ -39,6 +39,16 @@ function persistChecked(storage,key,value){
  try{if(storage.getItem(key)!==raw)storage.setItem(key,raw);if(storage.getItem(key)!==raw)throw Error();}
  catch{storageBlocked();throw Error(storageFault);}
 }
+// 0.12.0.0: guarda o resultado de ler e conferir um registro enquanto o texto gravado e o dia forem os mesmos; outra aba gravou, lê de novo. Com 300 cards
+// na cadência, montar a lista relia e conferia tudo milhares de vezes (6,4 s de tela parada, medido). Quem recebe não altera o resultado: copia antes.
+function storedOnce(keys,build){
+ let last=null,day='',value;
+ return ()=>{
+  const now=keys.map(k=>localStorage.getItem(k)),today=dateKey(new Date());
+  if(!last||today!==day||now.some((t,i)=>t!==last[i])){value=build();last=now;day=today;}
+  return value;
+ };
+}
 async function executionLock(fn,waitMs=0){
  traffic.guard();
  if(!navigator.locks?.request)throw Error('Trava entre abas indisponível.');
@@ -63,7 +73,7 @@ function safeFields(obj,keys){
  return out;
 }
 function recordOnly(i){
- const obj=safeFields(i,'id status issue saveProofMs completionProofMs serverConfirmed serverConflict reusedSaveProof reusedCompletionProof newProofMode saveReply completionReply recheck phase total completed updatedAt reviewedAt date time channel state oldKey newKey oldSlot elapsedMs openMs replaceFuture keep');
+ const obj=safeFields(i,'id status issue saveProofMs completionProofMs serverConfirmed serverConflict reusedSaveProof reusedCompletionProof newProofMode saveReply completionReply recheck phase total completed updatedAt reviewedAt date time channel state oldKey newKey oldSlot elapsedMs openMs replaceFuture keep mine');
  if(i.error&&!obj.issue)obj.issue=issueCode(i.error);
  if(Array.isArray(i.steps))obj.steps=i.steps.map(t=>{
   const step=safeFields(t,'kind issue activityId due desiredDue httpStatus notSent writeConfirmed confirmationMode historyStatusAtConfirmation liveProofMs modalMs openMs closeMs elapsedMs postMs idempotent dirtyAfterPost scheduleEditModeAfterPost discardWarning');

@@ -1,31 +1,39 @@
 // 0.9.1.0: configuração central. Versão num lugar só (a identidade do usuário fica em 09-usuario.js); as conferências de identidade continuam onde estavam.
-const VERSION='0.11.1.1';
+const VERSION='0.12.0.0';
 // 0.9.1.0: registro central de falhas. Guarda só o que ajuda a diagnosticar: quando, versão, módulo, operação, etapa,
 // categoria (critica | operacional | visual), um código técnico, se a operação pode ser recuperada e quantas vezes repetiu.
 // Não guarda nomes, telefones, valores, respostas do CRM nem tokens: o texto do erro perde números, aspas e trechos longos.
 // Até 60 tipos de falha (as mais antigas saem), gravação no navegador no máximo a cada 5 s. Nunca interrompe a operação que chamou.
+// 0.12.0.0: cada aba soma o que registrou ao que já está salvo (antes, a última a salvar apagava as falhas das outras), o código HTTP é mantido
+// (todo número virava 0, então 403, 500 e 503 pareciam iguais) e erros sem código técnico deixam de ser juntados num só.
 const FAULT_KEY='sphubs-falhas-v1',FAULT_MAX=60;
-const faultLog={list:null,timer:0,dirty:false};
+const faultLog={add:new Map(),timer:0}; // o que esta aba registrou e ainda não salvou
+// <pure:falhas>
 function faultHint(e){
- return String(e?.message||e||'').replace(/(["'«“]).*?(["'»”])/g,'…').replace(/[A-Za-z0-9_\-]{24,}/g,'…').replace(/\d+/g,'0').replace(/\s+/g,' ').trim().slice(0,120);
+ return String(e?.message||e||'').replace(/(["'«“]).*?(["'»”])/g,'…').replace(/[A-Za-z0-9_\-]{24,}/g,'…')
+  .replace(/\b(HTTP|C[oó]digo)\s+([1-5]\d{2})\b|\d+/gi,(_,word,n)=>word?word+' '+n:'0').replace(/\s+/g,' ').trim().slice(0,120);
 }
+// </pure:falhas>
+// O que está salvo, por qualquer aba, mais o que esta ainda não salvou. As mais recentes por último.
 function faultList(){
- if(!faultLog.list){try{const v=JSON.parse(localStorage.getItem(FAULT_KEY)||'[]');faultLog.list=Array.isArray(v)?v.filter(x=>x&&typeof x.k==='string').slice(-FAULT_MAX):[];}catch{faultLog.list=[];}}
- return faultLog.list;
+ let saved=[];try{const v=JSON.parse(localStorage.getItem(FAULT_KEY)||'[]');if(Array.isArray(v))saved=v.filter(x=>x&&typeof x.k==='string');}catch{}
+ const out=new Map(saved.map(x=>[x.k,x]));
+ for(const [k,f] of faultLog.add){const old=out.get(k);out.delete(k);out.set(k,old?{...old,...f,first:old.first||f.first,n:(Number(old.n)||0)+f.n}:f);}
+ return [...out.values()].slice(-FAULT_MAX);
 }
 function faultFlush(){
- faultLog.timer=0;if(!faultLog.dirty)return;faultLog.dirty=false;
+ faultLog.timer=0;if(!faultLog.add.size)return;
  // Falha ao gravar o próprio registro não pode virar outra falha: fica só na memória desta aba.
- try{localStorage.setItem(FAULT_KEY,JSON.stringify(faultLog.list));}catch{}
+ try{localStorage.setItem(FAULT_KEY,JSON.stringify(faultList()));faultLog.add.clear();}catch{}
 }
 function fault(module,op,step,cat,err,extra={}){
  try{
-  const list=faultList(),hint=faultHint(err),code=typeof issueCode==='function'?issueCode(hint):'',now=new Date().toISOString();
-  const k=[module,op,step,cat,code||hint].join('|');
-  let f=list.find(x=>x.k===k);
-  if(f){f.n++;f.last=now;f.v=VERSION;if(extra.state)f.state=extra.state;}
-  else{f={k,module,op,step,cat,code,hint,first:now,last:now,n:1,v:VERSION,recoverable:extra.recoverable??null,state:extra.state||''};list.push(f);if(list.length>FAULT_MAX)list.splice(0,list.length-FAULT_MAX);}
-  faultLog.dirty=true;if(!faultLog.timer)faultLog.timer=setTimeout(faultFlush,5000);
+  const hint=faultHint(err),code=typeof issueCode==='function'?issueCode(hint):'',now=new Date().toISOString();
+  const k=[module,op,step,cat,code&&code!=='precondition_or_ui'?code:hint].join('|'),add=faultLog.add;
+  const f=add.get(k)||{k,module,op,step,cat,code,hint,first:now,last:now,n:0,v:VERSION,recoverable:extra.recoverable??null,state:''};
+  f.n++;f.last=now;if(extra.state)f.state=extra.state;
+  add.delete(k);add.set(k,f);if(add.size>FAULT_MAX)add.delete(add.keys().next().value);
+  if(!faultLog.timer)faultLog.timer=setTimeout(faultFlush,5000);
   return f;
  }catch{return null;}
 }

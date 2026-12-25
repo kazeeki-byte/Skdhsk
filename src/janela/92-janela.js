@@ -7,20 +7,27 @@ const jnName=k=>jnInfo.get(k)?.nome||ifNames.get(k)||'Card #'+k;
 const jnUtil=day=>{while(rbOff(day))day=rbAddDays(day,1);return day;};
 const jnDays=(c,i)=>{const P=cadCfg()[c];return i<P.passos.length?P.passos[i][0]:P.perdido;};
 function jnSay(t){jnView.msg=t;jnDrawFoot();}
+// 0.12.0.0: ao gravar, o cliente seguinte aparece no mesmo lugar, com o mesmo botão. O segundo clique de um clique duplo, ou a tecla Enter segurada, caía
+// nele e gravava um atendimento que não houve. uiTwice só vale durante o próprio clique; as ações que gravam olham antes de começar.
+let uiRepeat=false,uiTwice=false;
+window.addEventListener('keydown',e=>{uiRepeat=e.repeat;},true);window.addEventListener('keyup',()=>{uiRepeat=false;},true);
+window.addEventListener('click',e=>{uiTwice=e.detail>1||uiRepeat;if(uiTwice)setTimeout(()=>{uiTwice=false;},0);},true);
 // Situação de um card na tela: o que está na espera do desfazer ou na fila vale mais que o gravado.
-function jnRow(k,all,queue){
+// queue e held: pedidos da fila e do Desfazer por número do card, montados uma vez por desenho.
+const jnJobs=()=>new Map(jnQueue().map(j=>[j.id,j])),jnHeld=()=>new Map((jnPending?.items||[]).map(x=>[x.id,x]));
+function jnRow(k,all,queue,held){
  const info=jnInfo.get(k),p=info?.p||Object.keys(all).find(x=>all[x][k]);if(!p)return null;
- const wait=jnPending?.items.find(x=>x.id===k),job=queue.find(j=>j.id===k),s=wait?wait.next:job&&job.st!=='erro'&&job.next||all[p]?.[k]||null;
+ const wait=held.get(k),job=queue.get(k),s=wait?wait.next:job&&job.st!=='erro'&&job.next||all[p]?.[k]||null;
  const c=jnCards()[k],today=followDate(0),P=s&&cadCfg()[s.c];
  const kind=!s&&!c?'lendo':!s||s.st==='removida'||s.st==='perdido'?'fora':s.st==='respondeu'?'conv':s.n>=P.passos.length?'fim':s.next<=today?'hoje':'prox';
  return {id:k,p,info,s,P,c,job,wait:!!wait,kind,late:kind==='hoje'&&s.next<today,nome:jnName(k)};
 }
 function jnRows(){
- const all=cadAll(),queue=jnQueue(),ids=new Set(jnInfo.keys());
+ const all=cadAll(),queue=jnJobs(),held=jnHeld(),ids=new Set(jnInfo.keys());
  // Antes de a lista chegar, mostra a cadência que este navegador já conhece. Depois, só o que segue aberto no CRM.
  if(!jnRead.complete)for(const m of Object.values(all))for(const [k,s] of Object.entries(m))if(s.st==='ativa')ids.add(k);
- for(const j of queue)ids.add(j.id);
- return [...ids].map(k=>jnRow(k,all,queue)).filter(Boolean);
+ for(const k of queue.keys())ids.add(k);
+ return [...ids].map(k=>jnRow(k,all,queue,held)).filter(Boolean);
 }
 const jnIn=(r,f)=>f==='todos'?!['fora','lendo'].includes(r.kind):r.kind===f;
 function jnShown(rows){
@@ -44,7 +51,7 @@ function jnJob(r,o,used){
   for(let n=0;n<30&&!time;n++){time=jnFreeTime(date,used,how==='adiar'?old.due.slice(11):'');if(!time&&o.fixo)time=old?.due.slice(11)||'09:00';if(!time)date=jnUtil(rbAddDays(date,1));}
   if(!time)throw Error('Sem horário livre.');used.add(date+' '+time);
  }
- return {jid:Date.now().toString(36)+'-'+r.id+'-'+Math.random().toString(36).slice(2,7),p:r.p,id:r.id,how,ch,note:o.note,date,time,key:old?.key||'',...(r.c.lite?{lite:true,due:old?.due||''}:{}),outcome:o.outcome||'',st:'fila',base:null,sent:0};
+ return {jid:Date.now().toString(36)+'-'+r.id+'-'+Math.random().toString(36).slice(2,7),p:r.p,id:r.id,how,ch,note:o.note,date,time,key:old?.key||'',due:old?.due||'',...(r.c.lite?{lite:true}:{}),outcome:o.outcome||'',st:'fila',base:null,sent:0};
 }
 const jnGap=(s,from,to)=>jnUtil(rbAddDays(followDate(0),Math.max(1,jnDays(s.c,to)-jnDays(s.c,from))));
 const JN_ACTS={
@@ -100,6 +107,7 @@ function jnBlock(r){
 }
 // opts: ajustes de cada card ({número: {…}}), somados a opt.
 function jnAct(ids,name,opt={},opts={}){
+ if(uiTwice)return false;
  jnCommit();
  const rows=jnRows(),before=jnShown(rows),used=jnUsed(),items=[],bad=[];let what='';
  for(const k of ids){
@@ -125,7 +133,7 @@ function jnAct(ids,name,opt={},opts={}){
  return true;
 }
 // Dia do último contato no histórico. Aviso automático do CRM não conta como contato.
-function jnLastContact(t){const day=t.inter.find(i=>!/^\s*Tarefa alterada .*sistema/i.test(i.text))?.at.slice(0,10)||'';return validDay(day)&&day<=followDate(0)?day:'';}
+function jnLastContact(t){const day=t.inter.find(i=>!JN_AUTO.test(i.text))?.at.slice(0,10)||'';return validDay(day)&&day<=followDate(0)?day:'';}
 // Vários de uma vez. Na Renovação a abertura é padrão e vem antes da cadência (regra do Caio, 23/12/2026): quem já teve contato entra
 // com a 1ª tentativa feita nesse dia. Quem não pôde ser lido fica de fora, sem gravar.
 async function jnIncMany(ids,c){
@@ -163,12 +171,12 @@ function jnDrawInc(a,r){
  const q=el('div',undefined,g,'do'),go=b(q,'Incluir',()=>{const o={c:x.c,n:x.n,day:x.day};v.inc=null;jnAct([r.id],'incluir',o);},'main');go.disabled=!next;go.dataset.fk='incgo';b(q,'Cancelar',()=>{v.inc=null;jnDraw();});
 }
 // Só o lote espera o Desfazer. Um cliente só é gravado logo em seguida por quem chamou.
-function jnHold(items){jnPending={items,timer:items.length>1?setTimeout(jnCommit,JN_UNDO_MS):0};}
+function jnHold(items){jnPending={items,timer:items.length>1?setTimeout(jnCommit,JN_UNDO_MS):0};if(items.length>1)jnWarm(jnPending);}
 function jnCommit(){
  const w=jnPending;if(!w)return;clearTimeout(w.timer);
  try{
   const jobs=w.items.filter(x=>x.job).map(x=>x.job);
-  if(jobs.length)jnQueueSave([...jnQueue(),...jobs]);
+  if(jobs.length)jnQueueAdd(jobs);
   jnPending=null;
   for(const x of w.items)if(x.run)x.run();
  }catch(e){jnPending=null;fault('janela','acao','guardar','critica',e);jnSay('Não consegui guardar a ação: '+e.message);}
@@ -238,8 +246,8 @@ function jnDrawFoot(){
  if(!u||!jnView.open)return;const err=q.filter(j=>j.st==='erro').length,n=q.length-err,set=(e,t)=>{if(e.textContent!==t)e.textContent=t;};
  set(u.msg,jnRun.pause&&n?jnRun.pause+' Nada se perdeu: '+n+(n===1?' gravação espera.':' gravações esperam.'):jnView.msg);
  u.undo.hidden=!jnPending;u.go.hidden=!(jnRun.pause&&n);set(u.go,jnRun.reload?'Recarregar e continuar':'Continuar');
- const cur=q.find(j=>j.jid===jnRun.job);
- set(u.queue,(jnPending?'Esperando para gravar: '+jnPending.items.length+(err?', ':''):cur?'Gravando '+jnName(cur.id)+' ('+(jnRun.step||'preparando')+')'+(n>1?', faltam '+(n-1):'')+(err?', ':''):n?n+' na fila'+(jnRun.step?', '+jnRun.step:'')+(err?', ':''):err?'':'Tudo gravado')+(err?err+(err===1?' gravação':' gravações')+' com problema':''));
+ const cur=q.find(j=>j.jid===jnRun.job),rest=q.filter(j=>j.st!=='erro'&&!j.later).length-1;
+ set(u.queue,(jnPending?'Esperando para gravar: '+jnPending.items.length+(err?', ':''):cur?'Gravando '+jnName(cur.id)+' ('+(jnRun.step||'preparando')+')'+(rest>0?', faltam '+rest:'')+(err?', ':''):n?n+' na fila'+(jnRun.step?', '+jnRun.step:'')+(err?', ':''):err?'':'Tudo gravado')+(err?err+(err===1?' gravação':' gravações')+' com problema':''));
  set(u.read,jnRead.running?jnRead.text:jnRead.error?'Leitura parou: '+jnRead.error:jnRead.at?'Lido às '+new Date(jnRead.at).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}):'');
  set(u.reload,jnRead.running?'Parar leitura':'Atualizar');
 }
@@ -276,7 +284,7 @@ function jnDrawAll(){
    const tr=el('tr',undefined,tb,v.mark.has(r.id)?'sel':r.id===v.cur&&!v.mark.size?'cur':'');tr.dataset.id=r.id;const s=r.s;
    const cb=el('input',undefined,el('td',undefined,tr));cb.type='checkbox';cb.checked=v.mark.has(r.id);cb.dataset.fk='m'+r.id;cb.setAttribute('aria-label','Marcar '+r.nome);cb.onchange=()=>{cb.checked?v.mark.add(r.id):v.mark.delete(r.id);jnDraw();};
    const nh=el('th',undefined,tr);nh.scope='row';const nb=b(nh,'',()=>{v.cur=r.id;v.mark.clear();v.hist=false;jnDraw();},'nm');nb.dataset.fk='n'+r.id;el('b',r.nome,nb);el('br',undefined,nb);el('small',out?(r.p==='2'?'Renovações':'Comercial')+(r.info?.sub?' · '+r.info.sub:''):r.P.rot,nb);
-   if(r.job?.st==='erro'){const e=el('div',undefined,nh,'err');el('span',r.job.err||'Não gravou.',e);const x=el('div',undefined,e,'do');b(x,'Tentar de novo',()=>jnRetry(r.job.jid));b(x,'Descartar',()=>{jnJobDrop(r.job.jid);jnView.msg=r.nome+': pedido descartado.';jnTimeline(r.id).then(z=>{jnStore(r.p,r.id,z);jnSaveCards();jnDraw();}).catch(()=>{});jnDraw();});}
+   if(r.job?.st==='erro'){const e=el('div',undefined,nh,'err');el('span',r.job.err||'Não gravou.',e);const x=el('div',undefined,e,'do');b(x,'Tentar de novo',()=>jnRetry(r.job.jid));b(x,'Descartar',()=>{jnView.msg=r.nome+': pedido descartado.';jnDiscard(r.job.jid);});}
    else if(r.job||r.wait)el('small',r.job?.jid===jnRun.job?'gravando…':'na fila',nh,'mut');
    if(out){el('td',r.info?.stage||'',tr);el('td',r.c?.pend[0]?dm(r.c.pend[0].due.slice(0,10)):r.c?'sem data':'lendo…',tr);const c=r.p==='2'?'renovacao':/novo lead/.test(fold(r.info?.stage))?'novo':'proposta';b(el('td',undefined,tr),'Pôr na cadência',()=>jnIncOpen(r.id,c)).title='Pergunta a última tentativa feita antes de gravar';continue;}
    const total=r.P.passos.length,live=s.st==='ativa'&&s.n<total;

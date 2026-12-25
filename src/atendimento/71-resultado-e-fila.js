@@ -611,7 +611,9 @@ const RESULT_WAIT_NOTE='Aguardando retorno do cliente para continuidade do atend
 const resultResumeNote=date=>'Cliente pediu retorno em '+date.split('-').reverse().slice(0,2).join('/')+'. Retomar o atendimento nessa data.';
 let resultPending=null,resultResumeOpen=null,resultMsg=null,resultRunning=false,resultLostWatch=null,quickMoreOpen=false;
 function resultAll(){const v=read(localStorage,RESULT_KEY),limit=followDate(-45),out={};for(const [p,m] of Object.entries(v||{})){if(!DEFAULTS[p]||!m||typeof m!=='object')continue;for(const [k,e] of Object.entries(m)){if(!/^\d+$/.test(k)||!e||!/^\d{4}-\d{2}-\d{2}$/.test(e.day||'')||e.day<limit)continue;(out[p]||(out[p]={}))[k]={day:e.day,slot:/^\d{4}-\d{2}-\d{2} ([01]\d|2[0-3]):[0-5]\d$/.test(e.slot||'')?e.slot:'',misses:Number.isInteger(e.misses)&&e.misses>0?Math.min(e.misses,3):0,attended:e.attended??(e.result!=='perdido'),result:Object.hasOwn(RESULT_LABEL,e.result)?e.result:null,until:/^\d{4}-\d{2}-\d{2}$/.test(e.until||'')?e.until:'',set:/^\d{4}-\d{2}-\d{2}$/.test(e.set||'')?e.set:''};}}return out;}
-function resultGet(p,k){return resultAll()[p]?.[k]||null;}
+// resultAll() devolve uma cópia para quem vai gravar; resultNow() é só para consultar e não relê o que não mudou.
+const resultNow=storedOnce([RESULT_KEY],resultAll);
+function resultGet(p,k){return resultNow()[p]?.[k]||null;}
 function resultSave(v,deferHidden=false){
  try{persistChecked(localStorage,RESULT_KEY,v);}
  catch{say('Não foi possível salvar o resultado local. Confira o card sem repetir o atendimento.');return false;}
@@ -640,7 +642,7 @@ function resultStatusText(rec){if(!rec)return 'Sem resultado registrado pelo ger
  return RESULT_LABEL[rec.result]+' desde '+dm(rec.set||rec.day)+'.';}
 function resultStageText(d){try{const b=one('header .crm360-center-status-btn.is-active[data-status]',d);return b&&alertVisible(b)?fold(b.innerText):'';}catch{return '';}}
 // Prévia (nada gravado aqui). mode: register = novo atendimento com resultado; label = só marca no gerenciador; reschedule = só muda o prazo.
-// Prazos relativos dos atalhos: pulam sábado, domingo e feriado nacional de data fixa. Não altera o calendário global nem datas digitadas.
+// Prazos relativos dos atalhos: pulam sábado, domingo e feriado nacional. Não altera o calendário global nem datas digitadas.
 function quickDay(days){
  let date=followDate(days);
  while(rbOff(date))date=rbAddDays(date,1);
@@ -656,7 +658,7 @@ function quickSlot(ctx,date,exact){
   dates.set(k,slot.slice(0,10));used.add(slot);
  }
  for(const [k,item] of Object.entries(rbLedger()[p]||{}))if(k!==r.id&&!dates.has(k))dates.set(k,item.day);
- for(const [k,item] of Object.entries(resultAll()[p]||{})){
+ for(const [k,item] of Object.entries(resultNow()[p]||{})){
   if(k===r.id||!item.slot||dates.has(k)||item.slot.slice(0,10)<followDate(0))continue;
   dates.set(k,item.slot.slice(0,10));used.add(item.slot);
  }
@@ -762,8 +764,10 @@ async function resultConfirm(ctx,prev){
 // Se o CRM redesenhar o cabeçalho, volta a pôr; se o botão Ganho sumir, os dois voltam para o menu ⋯.
 function headSync(d,h){
  const head=h._head,won=one('header .crm360-occ-mark-won[data-id]',d);
- if(won){if(head.previousElementSibling!==won)won.after(head);head.classList.remove('sphubs-head-menu');}
- else{const box=h.querySelector('.sr-menu-card');if(box&&head.parentElement!==box)box.prepend(head);head.classList.add('sphubs-head-menu');}
+ // 0.12.0.0: classList.remove regrava o atributo mesmo sem a classe. O observador do card via uma mudança e refazia tudo, ~8 vezes por segundo com o card parado.
+ const menu=on=>{if(head.classList.contains('sphubs-head-menu')!==on)head.classList.toggle('sphubs-head-menu',on);};
+ if(won){if(head.previousElementSibling!==won)won.after(head);menu(false);}
+ else{const box=h.querySelector('.sr-menu-card');if(box&&head.parentElement!==box)box.prepend(head);menu(true);}
 }
 function resultSync(ctx,host){
  const {d,r,p}=ctx;let h=host.querySelector(':scope > [data-sphubs-result]');
@@ -820,7 +824,7 @@ function resultSync(ctx,host){
  headSync(d,h);
  receiptBadge(ctx,h);
  {const sen=h.querySelector('.sr-sentinel'),t=sentinelText('card')||sentinelText('kanban');if(sen&&sen.textContent!==t){sen.textContent=t;sen.hidden=!t;}}
- const results=resultAll()[p]||{},rec=results[r.id],today=followDate(0),attended=rec?.attended&&rec.day===today;
+ const results=resultNow()[p]||{},rec=results[r.id],today=followDate(0),attended=rec?.attended&&rec.day===today;
  const total=Object.values(results).filter(x=>x.attended&&x.day===today).length;
  const count=h.querySelector('.sr-count'),tally=total+(total===1?' card atendido hoje':' cards atendidos hoje');
  if(count.textContent!==tally)count.textContent=tally;

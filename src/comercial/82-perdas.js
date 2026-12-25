@@ -65,13 +65,12 @@ function lossRecord(o,{stageName='',source='perdido',status='confirmado_crm'}={}
  if(source==='importacao'&&day)evRecord({...base,type:'oportunidade_perdida',key:day});
  return evRecord({...base,type:'motivo_perda_identificado',lossReason:String(o.loss_reason_snapshot||''),lossCategory:c.cat,lossVia:c.via,stageName,amount:Number.isFinite(amount)?amount:undefined,key:(lostAt.replace(/\D/g,'').slice(0,12)||followDate(0).replace(/\D/g,''))});
 }
-const lossLoadURL=k=>'/admin/crm_kanban360/opportunity_center/load/'+k;
 // Depois que o CRM confirmou a perda, lê o card uma vez (duas se o motivo ainda não chegou) para pegar o motivo. Nunca grava no CRM.
 async function lossCapture(p,k,stageName){
  try{
   for(const ms of [1500,4000]){
    await wait(ms);
-   const o=(await readFinancialJSON(lossLoadURL(k),{},'batch'))?.data?.bootstrap?.opportunity;
+   const o=(await crmCardJSON(k))?.data?.bootstrap?.opportunity;
    if(o&&String(o.id??k)===String(k)&&o.status==='lost'){lossRecord({...o,id:k,pipeline_id:o.pipeline_id??p},{stageName});return true;}
   }
  }catch(e){fault('perdas','capturar','ler','operacional',e,{recoverable:true});}
@@ -105,7 +104,7 @@ function lossRowId(tr){
 }
 async function lossListPage(page){
  const url='/admin/crm_kanban360/opportunities?status=lost&per_page=100&page='+page;
- return traffic.read(async()=>{const r=await fetch(url,{credentials:'same-origin',redirect:'error'});if(!r.ok)throw Error('Lista de perdidas: código '+r.status+'.');return r.text();},'batch');
+ return readPage(url);
 }
 async function lossImportRun(){
  if(lossImport.running){lossImport.stop=true;return;}
@@ -126,7 +125,7 @@ async function lossImportRun(){
    if(lossImport.stop)break;
    lossImport.text='Importando '+(i+1)+' de '+todo.length+' · só leitura';lossSync();
    try{
-    const o=(await readFinancialJSON(lossLoadURL(k),{},'batch'))?.data?.bootstrap?.opportunity;
+    const o=(await crmCardJSON(k))?.data?.bootstrap?.opportunity;
     if(o&&String(o.owner_id)===ME_ID&&o.status==='lost'){const r=await lossRecord({...o,id:k},{source:'importacao',status:'confirmado_crm'});if(r==='falhou')failed++;else saved++;}
     else other++;
     st.done[k]=1;

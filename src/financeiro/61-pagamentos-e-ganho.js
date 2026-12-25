@@ -22,32 +22,6 @@ function payText(h){
  return norm(t.content.textContent);
 }
 const payCents=v=>Math.round(v*100);
-async function readFinancialJSON(url,opts={},scope='batch'){
- const {slowMs,...rest}=opts;
- return traffic.read(()=>performRead(url,rest,scope),scope,slowMs);
-}
-async function performRead(url,opts,scope){
- const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),opts.timeoutMs||(opts.cache==='no-store'?8000:20000));
- try{
-  const response=await fetch(url,{...opts,credentials:'same-origin',redirect:'error',signal:abort.signal,headers:{'X-Requested-With':'XMLHttpRequest'}});
-  if(response.ok===false)traffic.failure(response.status,response.headers?.get?.('Retry-After')||'',scope,url,opts.method);
-  if(response.status===403){
-   if(scope==='proof'&&currentExecution)currentExecution.denied=true;
-   throw Error('HTTP 403. Acesso recusado nesta consulta. Confira suas permissões no CRM.');
-  }
-  if([401,419].includes(response.status))throw Error(traffic.reloadText());
-  if(response.redirected)throw Error('Sessão expirada. Entre de novo e recarregue a página (F5).');
-  if(!response.ok)throw Object.assign(Error('Falha de leitura no CRM. Código '+response.status+'.'),{transient:[500,502,504].includes(response.status)});
-  const data=await response.json();
-  if(!data||data.error||data.success===false){traffic.failure(6,'',scope);throw Error('Leitura recusada. Confira sua sessão e recarregue a página.');}
-  return data;
- }catch(e){
-  if(['AbortError','SyntaxError','TypeError'].includes(e.name))traffic.failure(({AbortError:3,SyntaxError:5,TypeError:4})[e.name],'',scope);
-  if(e.name==='AbortError')throw Object.assign(Error('O CRM demorou para responder. Atualize a leitura manualmente.'),{transient:true});
-  if(e.name==='SyntaxError'||e.name==='TypeError')throw Object.assign(Error('Falha de rede ou sessão expirada. Confira a conexão e recarregue a página.'),{transient:e.name==='TypeError'});
-  throw e;
- }finally{clearTimeout(timer);}
-}
 function payRowKey(path,html,cells,row){
  const kind=path.split('/')[0];
  if(kind==='contracts')return id(cells[0]);
@@ -117,15 +91,22 @@ async function payTable(path,ncols,label,scope='finance'){
 
 }
 const payClientOf=html=>(String(html).match(/clients\/client\/(\d+)/)||[])[1]||'';
-async function payInvoices(cid='',scope='finance'){
- return (await payTable('invoices/table'+(cid?'/'+cid:''),11,'faturas',scope)).map(({html,cells,key})=>{
+// bad = lista que recebe o motivo de cada linha fora do padrão; ela é pulada e quem chamou avisa. Sem bad (conferência de uma venda), qualquer linha estranha
+// interrompe: ali uma cobrança a menos daria um resultado errado.
+function payEach(rows,read,bad=null){
+ const out=[];for(const r of rows)try{out.push(read(r));}catch(e){if(!bad)throw e;bad.push(e.message);}
+ if(bad?.length&&rows.length&&!out.length)throw Error(bad.at(-1));
+ return out;
+}
+async function payInvoices(cid='',scope='finance',bad=null){
+ return payEach(await payTable('invoices/table'+(cid?'/'+cid:''),11,'faturas',scope),({html,cells,key})=>{
   const ds=cells.flatMap(payDates),st=fold(cells[10]);
   if(!/^(pago|nao pago|vencido|parcialmente pago|cancelado|rascunho)$/.test(st))throw Error('Situação de fatura não reconhecida na última coluna. Confira a listagem.');
   const amount=payNum(cells.find(t=>/R\$/.test(t))||'');
   if(!st||!ds.length||!Number.isFinite(amount))throw Error('Valor, data ou situação de fatura não reconhecidos. Confira a listagem no CRM.');
   const client=requireClient(html,cid);
   return {key,client,name:monName(html)||'Cliente '+client,amount,date:ds[0],due:ds[ds.length-1],status:st};
- });
+ },bad);
 
 }
 async function payContracts(cid='',scope='finance'){
@@ -148,7 +129,7 @@ async function payCardInfo(cid,stamp){
  if(!id(cid)||String(cid)==='0')throw Error('Card inválido.');
  const k=cid+'|'+stamp,fresh=String(stamp).startsWith('won-'),cached=payClientCache.get(k);
  if(!fresh&&stamp&&cached&&Date.now()-cached.at<300000)return cached.value;
- const j=await readFinancialJSON('/admin/crm_kanban360/opportunity_center/load/'+cid,{},'finance');
+ const j=await crmCardJSON(cid,{},'finance',['rnv_panel']);
  const o=j?.data?.bootstrap?.opportunity;
  if(!o||[o.id,o.opportunity_id,j?.data?.opportunity_id].some(v=>v!=null&&String(v)!==String(cid))||o.pipeline_id!=null&&String(o.pipeline_id)!==activePipeline())throw Error('Identificação do card divergente na leitura do CRM.');
 

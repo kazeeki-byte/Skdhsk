@@ -67,9 +67,9 @@ const IF_SHEETS={
  cadencia(x,s){
   const {ok,out}=ifSplit(s.ids,ifWhyNot),p=s.pick,cfg=cadCfg(),P=cfg[p.c],one=s.ids.length===1;
   x.head('Pôr na cadência',ifWhom(s.ids.length)+' A próxima tentativa já fica agendada.');
-  x.group('Qual cadência',Object.entries(cfg).map(([c,Q])=>[c,Q.rot]),p.c,k=>{p.c=k;p.n=Math.min(p.n,cfg[k].passos.length-1);if(one&&k==='renovacao'&&!p.n&&s.last)Object.assign(p,{n:1,day:s.last});});
-  x.group('Última tentativa que você já fez',[[0,one||p.c!=='renovacao'?'Nenhuma':'Só a abertura, se já houve contato'],...P.passos.slice(0,-1).map((_,i)=>[i+1,(i+1)+'ª'])],p.n,k=>{p.n=k;if(k&&!p.day)p.day=s.last||followDate(0);});
-  let next='';if(one&&p.n){const d=x.input('Feita em','date',p.day,v=>{p.day=v;show();});d.max=followDate(0);}
+  x.group('Qual cadência',Object.entries(cfg).map(([c,Q])=>[c,Q.rot]),p.c,k=>{p.c=k;p.n=Math.min(p.n,cfg[k].passos.length-1);if(one&&k==='renovacao'&&!s.own&&!p.n&&s.last)Object.assign(p,{n:1,day:s.last});});
+  x.group('Última tentativa que você já fez',[[0,one||p.c!=='renovacao'?'Nenhuma':'Só a abertura, se já houve contato'],...P.passos.slice(0,-1).map((_,i)=>[i+1,(i+1)+'ª'])],p.n,k=>{s.own=true;p.n=k;if(k&&!p.day)p.day=s.last||followDate(0);});
+  let next='';if(one&&p.n){const d=x.input('Feita em','date',p.day,v=>{s.own=true;p.day=v;show();});d.max=followDate(0);}
   if(s.note)el('p',s.note,x.box,'mut');else if(!one&&(p.n||p.c==='renovacao'))el('p','A data da última tentativa vem do último contato no histórico de cada cliente. Quem não tem contato começa na 1ª.',x.box,'mut');
   x.out(out);const line=one?el('p','',x.box):null,b=x.go('',true,()=>ifInclude(ok.map(c=>c.id),{...p}));
   const show=()=>{next='';if(one&&ok[0])try{next=JN_ACTS.incluir(ok[0].r,{c:p.c,n:p.n,day:p.day}).next.next;}catch{}if(line)line.textContent=next?(p.n+1)+'ª tentativa em '+dm(next)+'.':ok.length?'Informe a data da última tentativa, até hoje.':'';const ready=ok.length>0&&(!one||!!next)&&!s.busy;b.disabled=!ready;b.className='go'+(ready?'':' off');b.textContent=ok.length?'Pôr '+ifS(ok.length,'cliente','clientes')+' na cadência':'Nenhum pode entrar na cadência';};show();
@@ -103,11 +103,13 @@ const IF_SHEETS={
   x.input('Texto (pode mudar se quiser)','area',s.body,v=>{s.body=v;});
   x.go('Copiar mensagem',true,async()=>{if(!await copyPhoneText(s.body))throw Error('O navegador não deixou copiar. Selecione o texto e copie.');ifCloseSheet();ifSay('Mensagem copiada. Cole no WhatsApp.');});
  },
- conferir(x){
-  const l=ifChecks();x.head('Para conferir',l.length?'Veja o card no CRM antes de repetir.':'Nada para conferir.');
+ conferir(x,s){
+  const l=ifChecks(),js=l.filter(e=>e.job).map(e=>e.job.jid);x.head('Para conferir',l.length?'Veja o card no CRM antes de repetir.':'Nada para conferir.');
+  // Muitos de uma vez (sem permissão, CRM fora do ar): resolver um por um seria um clique por card.
+  if(js.length>1){const w=ifWrap(x.box);ifB(w,'Tentar as '+js.length+' de novo',()=>{if(uiTwice)return;jnRetry(...js);ifCloseSheet();});ifB(w,s.all?'Confirmar: descartar as '+js.length:'Descartar as '+js.length,()=>{if(uiTwice)return;if(!s.all){s.all=true;ifSheet();return;}s.all=false;jnDiscard(...js);ifSheet();ifDraw();});}
   for(const e of l){
    const r=x.row(ifFind(e.id).nome,e.text,'late'),w=ifWrap(x.box);r.style.borderBottom='0';ifB(w,'Abrir card',()=>ifOpenCard(e.id,e.p));
-   if(e.job){ifB(w,'Tentar de novo',()=>{jnRetry(e.job.jid);ifSheet();});ifB(w,'Descartar',()=>{jnJobDrop(e.job.jid);if(jnInfo.has(e.id))jnTimeline(e.id).then(z=>{jnStore(e.p,e.id,z);jnSaveCards();ifDraw();}).catch(()=>{});ifSheet();ifDraw();});}
+   if(e.job){ifB(w,'Tentar de novo',()=>{if(uiTwice)return;jnRetry(e.job.jid);ifSheet();});ifB(w,'Descartar',()=>{if(uiTwice)return;jnDiscard(e.job.jid);ifSheet();ifDraw();});}
    else ifB(w,'Resolver no painel antigo',()=>{ifCloseSheet();ifSwitch('antiga');showTab('holds');});
   }
   x.go('Pronto',true,ifCloseSheet);

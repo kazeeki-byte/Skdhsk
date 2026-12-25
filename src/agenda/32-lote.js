@@ -15,9 +15,11 @@ rbPauseButton.onclick=()=>{
 followGlobalStop.addEventListener('click',()=>{if(rbRunning&&!rbStopRequested){rbStopRequested=true;followGlobalStop.textContent='Parando após este card…';}});
 function rbAddDays(day,n){return followDate(n,new Date(day+'T12:00:00'));}
 function rbWeekend(day){const w=new Date(day+'T12:00:00').getDay();return w===0||w===6;}
-// Feriados nacionais de data fixa: o lote pula junto com sábado e domingo. Desde a 0.10.9.0, a cadência e os prazos sugeridos dentro do card também.
+// Feriados nacionais: o lote pula junto com sábado e domingo. Desde a 0.10.9.0, a cadência e os prazos sugeridos dentro do card também.
+// 0.12.0.0: entrou a Sexta-feira Santa, dois dias antes da Páscoa (conta de Meeus). Carnaval e Corpus Christi são ponto facultativo e não entram.
 const RB_HOLIDAYS=['01-01','04-21','05-01','09-07','10-12','11-02','11-15','11-20','12-25'];
-function rbOff(day){return rbWeekend(day)||RB_HOLIDAYS.includes(day.slice(5));}
+function rbGoodFriday(y){const a=y%19,b=Math.floor(y/100),c=y%100,h=(19*a+b-Math.floor(b/4)-Math.floor((b-Math.floor((b+8)/25)+1)/3)+15)%30,l=(32+2*(b%4)+2*Math.floor(c/4)-h-c%4)%7,m=Math.floor((a+11*h+22*l)/451),n=h+l-7*m+114;return rbAddDays(y+'-'+String(Math.floor(n/31)).padStart(2,'0')+'-'+String(n%31+1).padStart(2,'0'),-2);}
+function rbOff(day){return rbWeekend(day)||RB_HOLIDAYS.includes(day.slice(5))||/-0[34]-/.test(day)&&day===rbGoodFriday(+day.slice(0,4));}
 function rbOptions(){return {date:rbUI.date.value,keepTime:rbUI.timeMode.value==='keep',time:rbUI.time.value,skipWeekend:rbUI.weekend.checked};}
 // Ajustes lembrados neste navegador (menos a data). Nada de cliente.
 const RB_PREFS_KEY='sphubs-rb-ajustes-v097';
@@ -174,7 +176,7 @@ async function rbLoadJSON(r,p,confirmation=false){
   checkOperationAccess();
   if(currentExecution?.proofFailure)throw currentExecution.proofFailure;
  }
- const read=()=>readFinancialJSON('/admin/crm_kanban360/opportunity_center/load/'+r.id,confirmation?{cache:'no-store'}:{},confirmation?'proof':'due');
+ const read=()=>crmCardJSON(r.id,confirmation?{cache:'no-store'}:{},confirmation?'proof':'due');
  let j;
  try{j=await read();}catch(e){
   // Uma segunda consulta GET somente após falha de transporte. Nunca repete o clique.
@@ -264,7 +266,6 @@ async function rbReadServer(r,p){
 }
 // 0.9.8.0: grava sem abrir o card. É o mesmo pedido do botão Reagendar do CRM (atividade, data, hora, observação vazia), então não espera
 // a tela do card nem o painel de WhatsApp. O registro é salvo ANTES do envio e nada é reenviado sem reler o servidor.
-const RB_SLOW_MS=60000;
 function rbPost(k,x,step,onSend){
  return crmPost('/admin/crm_kanban360/opportunity_center/postpone_activity/'+k,{activity_id:x.key,next_date:x.date,next_time:x.time,notes:x.note||''},onSend);
 }
@@ -313,6 +314,7 @@ function rbFaultKind(message,{transient=false,session=false,denied=false,status=
 // Resposta do POST de reagendamento: 'ok', 'refused' (o CRM respondeu que não aceitou), 'reload' (sessão, token ou permissão) ou 'lost' (não dá para saber).
 function rbReply(status,j){
  if([401,403,419].includes(status))return 'reload';
+ if([400,404,405,409,422].includes(status))return 'refused'; // o CRM disse não com todas as letras: campo, regra ou card mudado
  if(status<200||status>299||!j||typeof j!=='object')return 'lost';
  return j.success===true?'ok':j.success===false?'refused':'lost';
 }
@@ -354,7 +356,7 @@ async function rbSettle(r,p,item,waits=[0,3000,6000,10000]){
   if(ms){rbNote='relendo o card no servidor';await wait(ms);}
   if(stopScan||rbSessionLost()||traffic.paused('proof'))break;
   try{
-   const j=await readFinancialJSON('/admin/crm_kanban360/opportunity_center/load/'+r.id,{cache:'no-store',timeoutMs:25000},'proof'),b=j.data?.bootstrap,o=b?.opportunity;
+   const j=await crmCardJSON(r.id,{cache:'no-store',timeoutMs:25000},'proof'),b=j.data?.bootstrap,o=b?.opportunity;
    if(!o||id(o.id??o.opportunity_id)!==r.id||id(o.pipeline_id)!==p||id(b.current_staff_id)!==ME_ID)break;
    state=rbServerState(b,{opp:r.id,key,old,desired,owner:ME_ID});
    if(state==='done'||state==='old'&&step.httpStatus)break;
@@ -677,7 +679,7 @@ function rbRenderResults(){
  u.timeMode=field(cfg,'Horário','select',[['keep','Manter o horário de cada compromisso'],['fixed','Usar um horário fixo']]);
  u.timeRow=el('div',undefined,cfg);u.time=field(u.timeRow,'Horário fixo','time');u.time.value='09:00';
  const check=(text,on)=>{const l=el('label',undefined,cfg),c=el('input',undefined,l);c.type='checkbox';c.checked=on;l.append(document.createTextNode(' '+text));return c;};
- u.weekend=check('Pular sábado, domingo e feriados nacionais de data fixa',true);
+ u.weekend=check('Pular sábado, domingo e feriados nacionais',true);
  const res=el('details',undefined,v,'section');el('summary','Último lote',res);u.result=el('div',undefined,res,'sanList');
  rbUI=u;
  try{rbApply(JSON.parse(localStorage.getItem(RB_PREFS_KEY)||'{}')||{});}catch{}
