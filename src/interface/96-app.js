@@ -144,7 +144,7 @@ const IF_RET_KEY='sphubs-retorno-padrao-v1';
 function ifRet(){const v=read(localStorage,IF_RET_KEY),n=Number(v.dias);return {dias:Number.isInteger(n)&&n>=1&&n<=60?n:5,hora:/^([01]\d|2[0-3]):[0-5]\d$/.test(v.hora)?v.hora:'09:00'};}
 const ifRetTime=(date,prefer)=>jnFreeTime(date,jnUsed(),prefer||ifRet().hora)||prefer||ifRet().hora;
 function ifGuess(c){const s=fold(c.stage||'');return s.includes('ass')&&s.includes('pag')?'assinatura':c.s?.c==='proposta'||s.includes('negocia')?'proposta':c.p==='2'?'renovacao':c.s?.n?'ligacao':'contato';}
-function ifStart(ids){const cs=ids.map(k=>ifFind(k)),one=cs.length===1?cs[0]:null;ifOpen({k:'cadencia',ids,pick:{c:cs.every(c=>c.p==='2')?'renovacao':cs.every(c=>/novo lead/.test(fold(c.stage)))?'novo':'proposta',n:0,day:''}});if(one)ifLast(one);}
+function ifStart(ids){const snap=ids.length>1?ifSnap():null,cs=ids.map(k=>ifFind(k,snap)),one=cs.length===1?cs[0]:null;ifOpen({k:'cadencia',ids,pick:{c:cs.every(c=>c.p==='2')?'renovacao':cs.every(c=>/novo lead/.test(fold(c.stage)))?'novo':'proposta',n:0,day:''}});if(one)ifLast(one);}
 // Último contato do histórico, para sugerir a tentativa já feita. Só leitura.
 async function ifLast(c){
  const x=ifV.sheet;x.note='Lendo o último contato…';ifSheet();

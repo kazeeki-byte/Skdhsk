@@ -77,7 +77,7 @@ async function open(browser,s){
   }
   if(m[1]==='load'&&q.resourceType()==='xhr')s.abertos=(s.abertos||0)+1;
   s.gets++;const bad=s.onGet?s.onGet(m[2],s.gets,q):null;if(bad)return r.fulfill({status:bad,json:{}});
-  if(m[1]==='timeline')return r.fulfill({json:{data:{opportunity_id:c.id,items:boot(s,c).timeline.items,counts:{activity_pending:1,activity_overdue:new Date(c.due.replace(' ','T')+'-03:00')<new Date()?1:0}}}});
+  if(m[1]==='timeline')return r.fulfill({json:{data:{opportunity_id:c.id,items:boot(s,c).timeline.items,counts:{activity_pending:c.dois?2:1,activity_overdue:new Date(c.due.replace(' ','T')+'-03:00')<new Date()?1:0}}}});
   return r.fulfill({json:{success:true,data:{bootstrap:boot(s,c)},card:c}});
  });
  const load=async()=>{await p.addScriptTag({content:jq});await p.evaluate('window.CARDS='+JSON.stringify([...s.cards.values()]));await p.evaluate('('+pageCode+')()');await p.addScriptTag({content:script});};
@@ -132,6 +132,9 @@ const jobs=p=>p.evaluate(()=>localStorage.getItem('sphubs-rb-fila-v097'));
  });
  await test('CRM recusa um card: pula com o motivo e segue',crm(3),async(p,s)=>{
   s.onPost=(id,k)=>k===1?'recusa':null;await abrirLote(p);await p.painel.getByText('Reagendar 3 cards',{exact:true}).click();await fim(p);await texto(p,/2 reagendados · 1 pulados/);assert.equal(s.posts.length,3);
+ });
+ await test('Card com dois compromissos abertos: fica de fora com o motivo, e os outros seguem',crm(3,{102:{dois:true}}),async(p,s)=>{
+  await abrirLote(p);await p.painel.getByText('Reagendar 3 cards',{exact:true}).click();await fim(p);await texto(p,/2 reagendados · 1 pulados/);await p.painel.getByText(/#102[^]*uma única pendência/).first().waitFor({state:'attached'});assert.deepEqual([...new Set(s.posts)].sort(),['101','103']);
  });
  await test('Dois cards seguidos sem confirmação: para e não repete',crm(4),async(p,s)=>{
   s.onPost=()=>'sumiu';await abrirLote(p);await p.painel.getByText('Reagendar 4 cards',{exact:true}).click();await texto(p,/não confirmou 2 cards seguidos/,120000);assert.equal(s.posts.length,2);assert.equal(new Set(s.posts).size,2);
