@@ -4,7 +4,7 @@ Registro do andamento. Para retomar o projeto, comece por [CONTINUIDADE.md](CONT
 
 - **Objetivo:** deixar o que já existe estável, rápido e fácil de manter, em dois ciclos de auditoria, e só depois propor um novo roadmap. Pedido do Caio em 24/12/2026, 11h30.
 - **Versão de origem:** 0.11.1.1 (`main` em `8901374`, PR 84).
-- **Estado atual:** 0.12.0.0 pronta no branch `claude/project-thread-nw8n45` (@@PR@@). **Não publicada.**
+- **Estado atual:** 0.12.0.0 pronta no branch `claude/project-thread-nw8n45` ([PR 85](https://github.com/kazeeki-byte/Skdhsk/pull/85), em rascunho). **Não publicada.**
 - **Fase em execução:** nenhuma. As 13 fases terminaram; falta o teste com gravação no CRM real e a publicação, que dependem do Caio.
 
 ## Estado das fases

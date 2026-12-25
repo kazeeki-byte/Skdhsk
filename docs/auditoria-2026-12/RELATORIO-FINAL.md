@@ -226,9 +226,9 @@ Lista completa em [LIMITACOES.md](LIMITACOES.md).
 |---|---|
 | Versão final | 0.12.0.0 |
 | Branch | `claude/project-thread-nw8n45` |
-| Pedido de revisão | @@PR@@ |
-| Commits | @@COMMITS@@ |
-| Arquivos alterados | @@ARQ@@ |
+| Pedido de revisão | [PR 85](https://github.com/kazeeki-byte/Skdhsk/pull/85), em rascunho, esperando você |
+| Commits | 14 até esta entrega ([lista](https://github.com/kazeeki-byte/Skdhsk/pull/85/commits)), cada um com o que mudou e por quê |
+| Arquivos alterados | 75: 34 de código em `src/`, o programa montado, 19 de testes, 19 de documentação, o README e a conferência do GitHub ([lista](https://github.com/kazeeki-byte/Skdhsk/pull/85/files)) |
 | Documentação | esta pasta, [ARCHITECTURE.md](../ARCHITECTURE.md), [HISTORICO-VERSOES.md](../HISTORICO-VERSOES.md), [ROADMAP.md](../ROADMAP.md), [tests/README.md](../../tests/README.md) e o [README](../../README.md) da entrada |
 | Programa | `sphubs-gerenciador.user.js`, na raiz do repositório |
 | Publicação | **não publicada.** A versão em uso continua a 0.11.1.1 |

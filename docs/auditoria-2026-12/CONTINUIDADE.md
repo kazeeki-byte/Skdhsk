@@ -7,7 +7,7 @@ Para quem abrir este projeto sem ter visto as conversas anteriores. Situação e
 | | |
 |---|---|
 | Em uso | 0.11.1.1, na `main` |
-| Pronta, esperando o Caio | 0.12.0.0, no branch `claude/project-thread-nw8n45` (@@PR@@) |
+| Pronta, esperando o Caio | 0.12.0.0, no branch `claude/project-thread-nw8n45` ([PR 85](https://github.com/kazeeki-byte/Skdhsk/pull/85), em rascunho) |
 | O que falta para publicar | o "pode publicar" do Caio; antes, de preferência, o teste em poucos clientes que está no [relatório final](RELATORIO-FINAL.md), parte J |
 | Depois disso | escolher no [roadmap](../ROADMAP.md). A sugestão é o item 1, aviso de lead novo. Nada foi começado. |
 
