@@ -165,8 +165,11 @@ async function monCheck(auto=false){
  }catch(e){monState.err=e.message;monState.next=Date.now()+MON_RETRY;}
  finally{monState.busy=false;monState.note='';monRender();}
 }
+// A carteira vem primeiro: enquanto esta aba lê os cards (os da pessoa e, depois, os de todos), a conferência que anda sozinha espera, no máximo 2 min. Juntas,
+// elas se revezavam no CRM e a leitura terminava 3 a 4 s mais tarde (visto no CRM real em 24/12/2026).
+const monYields=()=>!!ifV.feeding&&Date.now()<monState.next+12e4;
 function monTick(){
- if(monState.busy||!monAuto()||monBlocked()||traffic.paused('batch'))return;
+ if(monState.busy||!monAuto()||monBlocked()||monYields()||traffic.paused('batch'))return;
  if(Date.now()>=monState.next){monCheck(true);return;}
  // Cards que ficaram por conferir porque havia um card aberto ou um lote andando.
  if(monState.pays&&!monState.err&&monState.groups.some(g=>monVerdicts.get(g.key)?.round!==monState.round)){

@@ -219,7 +219,7 @@ function ifHoje(m){
  task(gone.length,'card de quem saiu','cards de quem saiu','Conferir e marcar como perdidos',mark(gone,()=>ifOpen({k:'perdido',ids:ids(gone)})));
  task(monState.groups.length,'pagamento novo','pagamentos novos','Conferir a venda',()=>ifTab('resultados'));
  task(check.length,'gravação para conferir','gravações para conferir','O CRM não confirmou',()=>ifOpen({k:'conferir'}),'late');
- if(!n)el('p',jnRead.complete?'Tudo resolvido por hoje.':ifV.wait?'Outra aba do CRM está lendo seus clientes. A lista aparece aqui assim que ela terminar.':ifReading()?'Lendo seus clientes no CRM…':'Toque em Atualizar para ler seus clientes.',m);
+ if(!n)el('p',jnRead.complete||jnRead.have.has(ifV.p)?'Tudo resolvido por hoje.':ifV.wait?'Outra aba do CRM está lendo seus clientes. A lista aparece aqui assim que ela terminar.':ifReading()?'Lendo seus clientes no CRM…':'Toque em Atualizar para ler seus clientes.',m);
 }
 function ifRow(m,c){
  const r=el('div',undefined,m,'row tight');ifTick(r,c);const b=ifB(r,'',()=>ifOpen({k:'cliente',ids:[c.id]}),'nm','n'+c.id);el('strong',c.nome,b);el('small',ifBusyText(c)||[ifWho(c.ownerId),c.stage,ifTagText(c)].filter(Boolean).join(', '),b,c.job?.st==='erro'?'late':'');

@@ -145,11 +145,11 @@ function ifCardDraw(){
 // ---------- Ligar, desligar e acompanhar a tela ----------
 function ifSwitch(mode){
  ifV.mode=mode;ifSave();const on=ifOn();document.documentElement.classList.toggle('sphubs-nova',on);root.style.display=on?'none':'';
- if(on){if(jnView.open)jnToggle(false);if(!ifUI)ifBuild();ifUI.host.hidden=false;ifV.p=activePipeline()||ifV.p||'1';ifDrawNow();ifFeed();jnWork();return;}
+ if(on){if(jnView.open)jnToggle(false);if(!ifUI)ifBuild();ifUI.host.hidden=false;ifPipe=activePipeline();ifV.p=ifPipe||ifV.p||'1';ifDrawNow();ifFeed();jnWork();return;}
  if(ifUI){ifCloseSheet();ifUI.host.hidden=true;}ifCardDraw();ifClear();if(boardMode){boardMode=false;try{syncBoardMarks();}catch{}}
  if(body.hidden)toggle.click();
 }
-let ifPipe='',ifDrawerOn=false,ifToday=followDate(0);
+let ifPipe='',ifDrawerOn=false,ifToday=followDate(0); // ifPipe = funil do Kanban visto por último: a janela só acompanha quando ele muda
 function ifTickNow(){
  if(!ifOn()||!ifUI||document.hidden||ifV.press)return;
  const p=activePipeline(),d=drawer(),bt=window.crm360CenterState?.bootstrap;

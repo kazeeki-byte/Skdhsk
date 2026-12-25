@@ -49,6 +49,25 @@ const segura=(s,r)=>{let solta;const porta=new Promise(z=>solta=z);s.espera=x=>x
   const q=await aba(cx,s,{});for(let d=0;d<7;d++){for(const a of [p,q])await pula(a,24*60*MIN-(d===6?5*MIN:0));await W(900);}for(const a of [p,q])await pula(a,10*MIN);await W(700);const h=s.historicos;
   await q.b('Não respondeu').first().click();await q.gravou(2);await p.b('Não respondeu').first().click();await p.gravou(4);assert.equal(s.historicos,h);assert.equal(await p.evaluate(()=>Object.keys(JSON.parse(localStorage.getItem('sphubs-janela-cards-v1')).cards).length),6);
  });
+ // Segura (ou falha) só a leitura dos cards da pessoa num funil: o pedido de agora é o último do registro.
+ const doFunil=(s,f)=>{const u=s.log.at(-1)?.url||'';return u.includes('pipeline_id='+f)&&u.includes('owner_id=137');},seguraFunil=(s,f)=>{let solta;const porta=new Promise(z=>solta=z);s.espera=r=>r==='data'&&doFunil(s,f)?porta:null;return ()=>{s.espera=null;solta();};};
+ for(const [f,outro,nome,um,dois] of [['1','2','Comercial','Clínica Vale Verde','Padaria Dois Irmãos'],['2','1','Renovações','Lavanderia Clara','']])
+ await test('Página recém-aberta em '+nome+': a lista do dia aparece sem esperar o outro funil, e já dá para gravar',{s:crm(base()),p:f},async(p,s)=>{
+  const solta=seguraFunil(s,outro),de=s.log.length;await p.recarregar();await p.j.locator('.hero',{hasText:um}).waitFor();assert.equal(await txt(p,'.read span'),'Lendo a lista de cards…');
+  assert.match(s.log.slice(de).find(x=>x.rota==='data').url,new RegExp('pipeline_id='+f));
+  // Gravado enquanto o outro funil ainda vinha: a lista que termina depois não traz o cliente de volta.
+  await p.b('Não respondeu').first().click();await p.t('Gravando '+um+'…');solta();await p.gravou(2);await p.lido();if(dois)await p.j.locator('.hero',{hasText:dois}).waitFor();else await p.t('Nenhuma tentativa para hoje.');
+  assert.deepEqual(s.posts.map(x=>x.r),['save_interaction','complete_activity']);await p.b(nome,{exact:true}).click();await p.lido();await p.aba('Clientes');await p.linha(f==='1'?'Lavanderia Clara':'Clínica Vale Verde').waitFor();
+ });
+ await test('Página recém-aberta sem nada a fazer no funil da tela: diz isso só do funil que já leu',{s:crm([card(700,'Empresa em dia','1',1,util(day(4))),card(701,'Renovação de hoje','2',1,day(0))])},async(p,s)=>{
+  const solta=seguraFunil(s,'2');await p.recarregar();await p.t('Tudo resolvido por hoje.');await p.b('Comercial',{exact:true}).click();await p.t('Lendo seus clientes no CRM…');assert.doesNotMatch(await txt(p),/Tudo resolvido/);
+  solta();await p.j.locator('.hero',{hasText:'Renovação de hoje'}).waitFor();await p.lido();
+ });
+ await test('Página recém-aberta e o segundo funil falha: o da tela continua à vista, nada guardado se perde e a leitura volta sozinha',{s:crm(base())},async(p,s)=>{
+  const guardados=()=>p.evaluate(()=>Object.keys(JSON.parse(localStorage.getItem('sphubs-janela-cards-v1')).cards).sort().join()),antes=await guardados();s.le=r=>r==='data'&&doFunil(s,'2')?500:0;
+  await p.recarregar();await p.t(/Leitura parou: .*Tento de novo às \d{2}:\d{2}/);await p.j.locator('.hero',{hasText:'Clínica Vale Verde'}).waitFor();assert.equal(await guardados(),antes);
+  s.le=null;await pula(p,31e3);await p.lido();await p.b('Comercial',{exact:true}).click();await p.j.locator('.hero',{hasText:'Lavanderia Clara'}).waitFor();
+ });
  await test('Guarda dos cards estragada: lê de novo do CRM e grava normalmente',{s:crm(base())},async(p,s)=>{
   await p.evaluate(()=>localStorage.setItem('sphubs-janela-cards-v1','{"cards":{"201":{"p"'));await p.recarregar();await p.lido();await p.b('Não respondeu').first().click();await p.gravou(2);assert.equal(s.posts[0].r,'save_interaction');
  });
@@ -79,7 +98,7 @@ const segura=(s,r)=>{let solta;const porta=new Promise(z=>solta=z);s.espera=x=>x
  // s.fin = {pays:[[número,cliente,valor]],cards:{número:oportunidade},busca:{ALFA:[números]},cai,espera}
  const fin=async(cx,s)=>{s.fin={cai:0,buscas:0,pays:[[90,1,900],[91,2,450],[92,3,300]],cards:{11:{client_id:1,status:'won',won_at:day(-300)+' 10:00:00',created_at:day(-320)+' 09:00:00',owner_id:137},12:{client_id:2,status:'won',won_at:day(0)+' 10:00:00',created_at:day(-10)+' 09:00:00',owner_id:137},13:{client_id:3,status:'open',won_at:null,created_at:day(-10)+' 09:00:00',owner_id:24}},busca:{ALFA:[11],BETA:[12],GAMA:[13]}};
   await cx.route(/\/admin\/(payments|invoices|contracts)\/table|\/crm_kanban360\/opportunities\?|\/opportunity_center\/(bootstrap|load)\/1\d$/,async r=>{const u=new URL(r.request().url()),f=s.fin,c=/contracts\/table\/(\d+)/.exec(u.pathname),k=/\/(1\d)$/.exec(u.pathname);
-   await f.espera;if(f.cai)return r.fulfill({status:f.cai,body:'erro'});
+   s.log.push({rota:'pagamentos',url:u.pathname+u.search});await f.espera;if(f.cai)return r.fulfill({status:f.cai,body:'erro'});
    if(/opportunities$/.test(u.pathname)){f.buscas++;return r.fulfill({contentType:'text/html',body:'<table><tbody>'+(f.busca[(u.searchParams.get('q')||'').split(' ')[0]]||[]).map(i=>'<tr><td><a href="https://teste.invalid'+K+'opportunities/detail/'+i+'">x</a></td></tr>').join('')+'</tbody></table>'});}
    if(c)return r.fulfill(tab([['7'+c[1],'Contrato',cli(c[1]),'Serviço','R$ 100,00',br(day(-5)),br(day(360)),'Assinado','']]));
    if(k)return r.fulfill({json:{success:true,data:{bootstrap:{opportunity:{id:+k[1],pipeline_id:1,...f.cards[k[1]]},rnv_panel:{}}}}});
@@ -98,6 +117,14 @@ const segura=(s,r)=>{let solta;const porta=new Promise(z=>solta=z);s.espera=x=>x
  await test('Pagamentos: o que a conferência acha aparece em Hoje na hora, sem clique',{s:crm(base()),antes:fin},async(p,s)=>{
   let solta;s.fin.espera=new Promise(z=>solta=z);await p.aba('Resultados');await p.b('Conferir agora').click();await p.aba('Hoje');await W(1000);assert.doesNotMatch(await txt(p),/pagamentos? novos?/);
   solta();await ate(async()=>/2 \| pagamentos novos/.test(await txt(p)),'aparecer em Hoje',8000);
+ });
+ await test('Pagamentos: a conferência que anda sozinha espera a leitura dos clientes, no máximo 2 min',{s:crm(base()),antes:fin,ligar:false},async(p,s)=>{
+  // Segura a leitura dos cards de todos (sem owner_id), a que vem por último.
+  const todos=x=>['data','stage_cards'].includes(x?.rota)&&!/owner_id=/.test(x.url);let solta;const segura=()=>{const porta=new Promise(z=>solta=z);s.espera=r=>r==='data'&&todos(s.log.at(-1))?porta:null;},pagos=()=>s.log.findIndex(x=>x.rota==='pagamentos');
+  await p.evaluate(()=>localStorage.setItem('sphubs-monitor-auto-v1','on'));segura();await p.ligar();await p.t('Lendo os cards de todos…');await p.aba('Resultados');await pula(p,20e3);await W(6000);await p.t('A primeira conferência começa em alguns segundos.');
+  solta();s.espera=null;await p.lido();await p.t(/^Conferido às/);assert.ok(pagos()>s.log.findLastIndex(todos),'pagamentos no meio da leitura');
+  // Leitura que não termina: passados 2 min da hora, a conferência entra na fila do mesmo jeito.
+  segura();await pula(p,16*MIN);await p.t('Lendo os cards de todos…');await W(6000);assert.match(await txt(p),/Conferido às/);await pula(p,121e3);await p.t('Lendo pagamentos e faturas…');solta();s.espera=null;await p.lido();await p.t(/^Conferido às/);
  });
  await browser.close();if(ruim){console.error(ruim+' cenários da leitura falharam');process.exitCode=1;}else console.log('leitura: '+n+' cenários aprovados');
 })().catch(e=>{console.error('FALHOU',e.stack);process.exit(1);});

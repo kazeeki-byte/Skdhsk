@@ -77,7 +77,7 @@ function jnLite(old,p,due,now,u=''){
 const JN_CARDS_KEY='sphubs-janela-cards-v1',JN_MAX_PAGES=40;
 const JN_GROUP=3; // históricos por vez; medido em 23/12/2026: 3 juntos 0,32 s por card, 6 juntos 0,31 s
 const JN_MANY=12; // a partir de quantos cards a separar compensa pedir a lista de parados ou a leitura em bloco, em vez de abrir os históricos
-const jnRead={running:false,stop:false,text:'',done:0,total:0,error:'',at:0,complete:false};
+const jnRead={running:false,stop:false,text:'',done:0,total:0,error:'',at:0,complete:false,have:new Set()}; // have = funil já listado antes de a leitura inteira terminar
 const jnInfo=new Map(); // número do card → {p,nome,sub,stage,valor,u}. Só memória da aba.
 // O que já foi lido de cada card, guardado no navegador e comum às abas. Cada aba grava só os cards em que mexeu; o resto vem do que estiver salvo.
 // Até a 0.11.1.1 cada aba tinha a sua cópia e a última a salvar apagava o que a outra tinha lido.
@@ -117,10 +117,14 @@ function jnListRows(html){
 const jnGate=async()=>{await jnWaitWriter();if(jnRead.stop)throw jnStop('',{halt:true});};
 const jnOwnCard=c=>id(c?.id)&&String(c.owner_id)===ME_ID&&c.status==='open';
 const jnOwnOnly=a=>{if(String(a?.owner_id)!==ME_ID)throw Error('O CRM não filtrou os seus cards.');};
-async function jnBoard(){
+// O funil da tela vem primeiro. each(o que já veio, funil) roda a cada funil terminado.
+async function jnBoard(each=()=>{}){
  const seen=new Map();
- for(const p of Object.keys(DEFAULTS))for(const s of await boardStages(p,{pipeline_id:p,owner_id:ME_ID},jnOwnOnly,jnGate))for(const c of s.cards)if(jnOwnCard(c))
-  seen.set(String(c.id),{id:String(c.id),p,nome:norm(c.title),sub:norm(c.lead_display_name||c.company_display_name),stage:s.name,owner:ME_NAME,valor:norm(c.amount_display),due:blockSlot(c.next_due_at),ownerId:ME_ID,stageId:id(s.id),tags:ifTagIds(c.tags),u:jnListSign(c)});
+ for(const p of Object.keys(DEFAULTS).sort((a,b)=>(b===ifV.p)-(a===ifV.p))){
+  for(const s of await boardStages(p,{pipeline_id:p,owner_id:ME_ID},jnOwnOnly,jnGate))for(const c of s.cards)if(jnOwnCard(c))
+   seen.set(String(c.id),{id:String(c.id),p,nome:norm(c.title),sub:norm(c.lead_display_name||c.company_display_name),stage:s.name,owner:ME_NAME,valor:norm(c.amount_display),due:blockSlot(c.next_due_at),ownerId:ME_ID,stageId:id(s.id),tags:ifTagIds(c.tags),u:jnListSign(c)});
+  each(seen,p);
+ }
  return seen;
 }
 // Cards sem contato desde antes de existir a nota "Retomada": não têm tentativa e dispensam o histórico. Só vale a pena com muitos cards novos.
@@ -182,8 +186,10 @@ async function jnReadAll(force=false){
  Object.assign(jnRead,{running:true,stop:false,error:'',done:0,total:0,text:'Lendo a lista de cards…'});jnDraw();
  try{
   if(force||!jnRead.complete||Date.now()-jnRead.at>6e5){
-   let seen;const since=Date.now();
-   try{seen=await jnBoard();jnRead.miss=0;}
+   // Primeira leitura desta aba: o funil da tela aparece assim que chega, sem esperar o outro. No CRM real, com 318 cards e as consultas do próprio CRM no
+   // meio, a tela ficava 10 s vazia (24/12/2026). Só a lista completa vale como carteira (complete); até lá, nada do que estava guardado é apagado.
+   let seen;const since=Date.now(),first=!jnRead.complete;jnRead.have.clear();
+   try{seen=await jnBoard((got,p)=>{if(!first||jnRead.have.size)return;for(const [k,x] of got)jnInfo.set(k,x);jnRead.have.add(p);ifRetouch(since);jnDraw();});jnRead.miss=0;}
    // A lista antiga, bem mais pesada, só entra quando o Kanban mudou de formato ou falhou três vezes seguidas: com o CRM em dificuldade, ela só atrapalha.
    // No painel antigo a leitura não volta sozinha, então a lista entra na primeira falha.
    catch(e){if(e.halt||traffic.paused('batch')||e.transient&&ifOn()&&(jnRead.miss=(jnRead.miss||0)+1)<3)throw e;fault('janela','leitura','kanban','operacional',e,{recoverable:true});seen=await jnOldList();}
