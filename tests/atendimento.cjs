@@ -672,7 +672,8 @@ async function run(browser){
  // Vencidos do painel antigo. Até a 0.9.6 havia uma prévia em blocos de 20; desde a 0.9.7.0 o lote é um botão só, com a conferência dentro dele (tests/lote.cjs).
  const vencer=(p,lista)=>p.evaluate(lista=>{
   const pad=n=>String(n).padStart(2,'0'),day=n=>{const d=new Date();d.setDate(d.getDate()-n);return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())+' 09:00:00';};
-  window.calls=[];window.fetch=async url=>{calls.push(String(url));throw new TypeError('sem rede');};
+  // A pergunta curta que a 0.12 faz depois de uma falha de rede (a sessão caiu?) aparece com #sessao no fim.
+  window.calls=[];window.fetch=async(url,o={})=>{calls.push(String(url)+(o.redirect==='manual'?'#sessao':''));throw new TypeError('sem rede');};
   const base=document.querySelector('.crm360-card[data-opportunity-id="11"]');
   for(const {k,owner,late,tag} of lista){
    let c=document.querySelector('.crm360-card[data-opportunity-id="'+k+'"]');
@@ -696,8 +697,8 @@ async function run(browser){
   await ui.getByText('3 cards para reagendar',{exact:true}).waitFor();await ui.getByText('Escolher cards',{exact:true}).click();
   await ui.getByText(/^3 vencidos seus: 3 fora da cadência e 0 em cadência \(não marcados\)\. 1 de outros · 0 sem responsável identificado/).waitFor();
   await ui.getByText(/Vencido há 4 dias .*Seu \(pela tag Caio\)/).waitFor();await ui.getByText(/Vencido há 10 dias .*Seu \(pelo card\)/).waitFor();
-  // Só o card sem o responsável escrito é perguntado ao CRM, num pedido. Sem resposta, vale a tag.
-  await ui.getByText(/Não consegui conferir todos os responsáveis/).waitFor();assert.deepEqual(await p.evaluate(()=>calls.map(u=>u.split('/').pop())),['cards-status']);
+  // Só o card sem o responsável escrito é perguntado ao CRM, num pedido, e a falha não é repetida. Sem resposta, vale a tag.
+  await ui.getByText(/Não consegui conferir todos os responsáveis/).waitFor();assert.deepEqual(await p.evaluate(()=>calls.map(u=>u.split('/').pop())),['cards-status','cards-status#sessao']);
   await ui.getByLabel('Atraso mínimo').selectOption('7');assert.equal(await ui.getByLabel('Selecionar vencido 22').count(),0);
   await ui.getByText('Desmarcar os da lista',{exact:true}).click();await ui.getByText('2 cards para reagendar',{exact:true}).waitFor();
   await ui.getByLabel('Atraso mínimo').selectOption('0');await ui.getByLabel('Selecionar vencido 44').uncheck();await ui.getByText('1 card para reagendar',{exact:true}).waitFor();
@@ -1991,7 +1992,8 @@ async function run(browser){
  await test('Sem comprovação do CRM, não repete nem abre outro card',async p=>{
   await p.evaluate(()=>{window.semProva=true;});
   await p.click('[data-result=whatsapp]');await p.click('.sr-go');
-  await status(p,/Pendência deste card/i,65000);
+  // Desde a 0.10.9.1 a conferência espera a resposta do CRM por até 60 s, e os passos antes dela somam uns 6 s. O limite antigo, 65 s, era menor que isso.
+  await status(p,/Pendência deste card/i,90000);
   assert.deepEqual(await p.evaluate(()=>[abertos,gravados.length,localStorage['sphubs-resultados-v070']||null]),[['22'],1,null]);
  });
  // 0.8.13.0: painéis novos do CRM começam recolhidos ao abrir o card; abrir um deles à mão vale até trocar de card.

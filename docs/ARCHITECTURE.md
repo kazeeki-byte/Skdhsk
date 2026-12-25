@@ -1,10 +1,10 @@
 # Arquitetura do SPHubs Gerenciador (0.12.0.0)
 
-Atualizado em 24/12/2026, na auditoria integral. Substitui a versão de 0.9.2.0.
+Atualizado em 25/12/2026, no fim da auditoria integral. Substitui a versão de 0.9.2.0.
 
 ## Regra de ouro
 
-O Tampermonkey baixa **um arquivo só**, `sphubs-gerenciador.user.js` (978 KB), sempre da mesma URL. Ele é a junção, byte a byte, dos 40 pedaços de `src/`, na ordem de `src/ordem.json`. Não há bundler, dependência, servidor nem custo. Todos os pedaços vivem dentro da mesma função e enxergam as mesmas variáveis.
+O Tampermonkey baixa **um arquivo só**, `sphubs-gerenciador.user.js` (1001 KB), sempre da mesma URL. Ele é a junção, byte a byte, dos 40 pedaços de `src/`, na ordem de `src/ordem.json`. Não há bundler, dependência, servidor nem custo. Todos os pedaços vivem dentro da mesma função e enxergam as mesmas variáveis.
 
 **Para mudar algo:** edite o pedaço em `src/`, rode `node tools/montar.cjs`, depois os testes (`tests/README.md`), e faça o commit dos dois. Nunca edite o `.user.js` direto: `node tools/montar.cjs --check` e o GitHub recusam. **Publicar** é mesclar na `main`, só com o "pode publicar" do Caio. **Voltar atrás** é reverter o commit.
 
@@ -38,10 +38,10 @@ O CRM atende **um pedido por vez** para cada login (limite do servidor, não nos
 | `01-inicio.js` | 0,1 | Abertura do programa. |
 | `core/09-usuario.js` | 3,4 | Quem está logado, quem pode usar (`USERS`) e o armazenamento separado por usuário. |
 | `core/10-configuracao-e-falhas.js` | 8,9 | `VERSION`, funis, registro de falhas (`fault`) e utilitários (`norm`, `fold`, `id`, `reAll`). |
-| `core/11-som-trafego-silencio.js` | 26,6 | Proteção de tráfego (`traffic`), silenciar avisos do CRM e som da agenda. |
+| `core/11-som-trafego-silencio.js` | 27,9 | Proteção de tráfego (`traffic`), silenciar avisos do CRM e som da agenda. |
 | `core/12-armazenamento-e-travas.js` | 8,7 | Ler e guardar com conferência (`read`, `persistChecked`, `storedOnce`), trava de execução (`executionLock`), pendências por card. |
 | `core/13-eventos-comerciais.js` | 14,1 | Histórico comercial no IndexedDB. Ver `COMMERCIAL_EVENTS.md`. |
-| `core/14-pedidos-ao-crm.js` | 5,2 | As quatro portas para o CRM: dados, página, situação de um card e gravação. |
+| `core/14-pedidos-ao-crm.js` | 5,9 | As quatro portas para o CRM: dados, página, situação de um card e gravação. Reconhece sessão encerrada (`crmLoggedOut`). |
 | `crm/20-leitura-do-crm.js` | 45,8 | Painel antigo (base), leitura do Kanban e do card na tela, esperas que acordam com mudanças da página. |
 | `crm/23-leitura-em-bloco.js` | 3,1 | Até 100 cards seus num pedido (`crmBlock`) e as regras de comparação. |
 | `crm/24-saneamento-direto.js` | 17,0 | Mudar responsável, tag e etapa sem abrir o card. |
@@ -53,38 +53,52 @@ O CRM atende **um pedido por vez** para cada login (limite do servidor, não nos
 | `financeiro/60-contrato.js` | 21,9 | Contrato no card de renovação. |
 | `atendimento/70-acompanhamento.js` | 54,6 | Registro de acompanhamento no card e recarga da Central do CRM. |
 | `agenda/31-reagendar.js` | 41,1 | Reagendar individual do painel antigo. |
-| `agenda/32-lote.js` | 52,1 | Reagendar em lote do painel antigo; `rbPost` (adiar) e `rbBoardCard` (atualizar o card na tela) servem também à interface nova. |
+| `agenda/32-lote.js` | 52,7 | Reagendar em lote do painel antigo; `rbPost` (adiar) e `rbBoardCard` (atualizar o card na tela) servem também à interface nova. |
 | `atendimento/71-resultado-e-fila.js` | 65,5 | Faixa de resultado, Atender marcados, Preparar venda e WhatsApp do card. |
-| `comercial/80-cadencia.js` | 65,1 | Regras da cadência, notas "Retomada N/M" e o painel da cadência no card. |
+| `comercial/80-cadencia.js` | 65,8 | Regras da cadência, notas "Retomada N/M" e o painel da cadência no card. |
 | `ui/51-meu-dia.js` | 7,2 | Meu dia do painel antigo. |
 | `financeiro/61-pagamentos-e-ganho.js` | 31,9 | Contratos e faturas, Conferir ganho. |
-| `financeiro/62-monitor-pagamentos.js` | 16,7 | Monitor de pagamentos (uma aba confere por todas). |
+| `financeiro/62-monitor-pagamentos.js` | 17,3 | Monitor de pagamentos (uma aba confere por todas). |
 | `ui/52-faixa-e-tema.js` | 4,7 | Estilo da faixa do card. |
 | `comercial/81-renovacoes.js` | 40,8 | Análise de renovações, perda percebida no CRM e telefone. |
 | `comercial/82-perdas.js` | 16,0 | Motivos de perda. Ver `LOSS_REASONS.md`. |
 | `comercial/84-perdidos-lote.js` | 22,5 | Perdidos em lote do painel antigo e as regras da perda, usadas também pela interface nova. |
-| `crm/25-filtrar-e-marcar.js` | 12,8 | Páginas do quadro (`ffPages`), filtros do CRM e marcar pelo filtro. |
+| `crm/25-filtrar-e-marcar.js` | 13,1 | Páginas do quadro (`boardStages`), filtros do CRM e marcar pelo filtro. |
 | `comercial/83-desempenho.js` | 29,3 | Funil e desempenho. Ver `PERFORMANCE_FUNNEL.md`. |
-| `janela/90-leitura.js` | 16,9 | Leitura da carteira: lista do Kanban, histórico só de quem mudou, cache por card. |
-| `janela/91-gravacao.js` | 23,5 | Fila de gravação: um registro por pedido, envio direto, reserva pelo formulário, reenvio seguro. |
-| `janela/92-janela.js` | 32,8 | Regras de cada ação da cadência (`JN_ACTS`), Desfazer e a tabela antiga da cadência. |
-| `janela/93-entre-abas.js` | 2,2 | O que uma aba leu ou gravou passa para as outras. |
-| `interface/95-gravar.js` | 14,9 | Perdido, tag, responsável e etapa pela fila; cards de todos do funil; card aberto por link. |
-| `interface/96-app.js` | 31,1 | As quatro abas e Ajustes. |
-| `interface/97-fichas.js` | 18,3 | As fichas de cada ação. |
-| `interface/98-janela-e-card.js` | 20,7 | Lugar da janela, barra dos marcados, botões dentro do card e o acompanhamento da tela. |
+| `janela/90-leitura.js` | 18,7 | Leitura da carteira: lista do Kanban, histórico só de quem mudou, cache por card. |
+| `janela/91-gravacao.js` | 32,4 | Fila de gravação: um registro por pedido, envio direto, reserva pelo formulário, conferência do lote em bloco, espera quando o CRM cai, reenvio seguro. |
+| `janela/92-janela.js` | 33,4 | Regras de cada ação da cadência (`JN_ACTS`), Desfazer, proteção contra clique duplo (`uiTwice`) e a tabela antiga da cadência. |
+| `janela/93-entre-abas.js` | 2,8 | O que uma aba leu ou gravou passa para as outras, e o que você faz pelos botões do próprio CRM também (`jnCrmDid`). |
+| `interface/95-gravar.js` | 18,2 | Perdido, tag, responsável e etapa pela fila; cards de todos do funil; card aberto por link. |
+| `interface/96-app.js` | 32,7 | As quatro abas e Ajustes. |
+| `interface/97-fichas.js` | 18,7 | As fichas de cada ação. |
+| `interface/98-janela-e-card.js` | 22,7 | Lugar da janela, barra dos marcados, botões dentro do card e o acompanhamento da tela. |
 | `crm/22-paineis-e-reagendar-nativo.js` | 13,6 | Recolher painéis do CRM, correções do Reagendar nativo e a partida do programa. |
 
 ## Como um atendimento é gravado
 
-1. A ação (`JN_ACTS` em `92`) calcula o novo estado e monta o pedido: card, nota, data e compromisso atual.
-2. O pedido ganha um registro próprio no navegador (`sphubs-janela-pedido-…`). Em lote, espera 6 segundos pelo Desfazer; um cliente só vai direto.
-3. Uma aba por vez trabalha na fila (trava `sphubs-janela-fila`). Se ela fechar, outra continua.
-4. O card é lido no CRM (`bootstrap/ID`). Se o compromisso não for o que você viu na tela, para e avisa.
-5. `save_interaction`, depois `complete_activity` do compromisso anterior. A resposta do CRM serve de prova quando traz o card, o número e a data certos (`writeReply`). Senão, o card é relido.
-6. Confirmado: cadência, resultado do dia e agenda são guardados, e as outras abas recebem o card novo.
+1. O clique vale uma vez (`uiTwice`): o segundo de um clique duplo, ou o Enter segurado, é ignorado. Enquanto o botão do mouse está apertado, a lista não se redesenha.
+2. A ação (`JN_ACTS` em `92`) calcula o novo estado e monta o pedido: card, nota, data nova, compromisso atual e a data dele.
+3. O pedido ganha um registro próprio no navegador (`sphubs-janela-pedido-…`). Em lote, espera 6 segundos pelo Desfazer; um cliente só vai direto e passa na frente do que falta do lote.
+4. Uma aba por vez trabalha na fila (trava `sphubs-janela-fila`), de preferência a do clique. Se ela fechar, outra continua.
+5. O card é conferido no CRM (`bootstrap/ID`). Se o compromisso ou a data dele não forem os que você viu na tela, para e avisa.
+6. `save_interaction`, depois `complete_activity` do compromisso anterior. A resposta do CRM serve de prova quando traz o card, o número e a data certos (`writeReply`). Senão, o card é relido.
+7. Confirmado: cadência, resultado do dia e agenda são guardados, e as outras abas recebem o card novo.
 
-**Se algo falha:** recusa clara para na hora, com o motivo. Sem internet, nada sai. Resposta perdida: o card é relido por até 90 segundos; se a gravação não estiver lá, vai mais uma vez com a mesma chave; se falhar de novo, espera você em Para conferir. O envio direto recusado passa pelo formulário do próprio CRM num quadro escondido, e a versão segue só por ele.
+**Em lote.** A partir de 6 cards, `jnPre` confere até 20 de uma vez, num pedido só. A conferência vale 15 segundos (`JN_PRE_MS`); passou disso, ou se o card foi mexido em qualquer aba ou pelos botões do CRM, ele é relido sozinho antes de gravar. No fim, outra leitura em bloco prova os que ficaram (`jnDefer`, `jnProve`); quem não aparece confirmado é relido um a um.
+
+## Quando algo falha
+
+| O que acontece | O que o Gerenciador faz |
+|---|---|
+| Recusa clara do CRM (400, 404, 405, 409, 422 ou "não aceito") | Põe o card em Para conferir, com o motivo. Os outros seguem. |
+| Sem permissão num card (403) | Lê o card de novo para saber se o problema é só dele. É: fica de lado, sem recarregar a página. Três seguidas no mesmo lote: para o lote e mostra uma tela para todos. |
+| Sem internet | Nada sai. A fila mostra que está esperando e volta sozinha. |
+| CRM fora do ar | A fila inteira espera (`JN_DOWN`) e tenta de novo em intervalos. O card só leva a culpa se o CRM estiver respondendo a outras coisas. |
+| Resposta perdida | O card é relido por até 90 segundos. Se a gravação não estiver lá, vai mais uma vez com a mesma chave. Se falhar de novo, espera você em Para conferir. |
+| Gravou uma parte (nota entrou, compromisso anterior não concluiu) | Diz o que entrou e o que falta (`kind: parte`), e Tentar de novo faz só o que falta. |
+| Sessão encerrada (401, 419 ou desvio para a entrada) | Pede para recarregar. Nada é repetido. |
+| Envio direto recusado pelo formato | O card passa pelo formulário do próprio CRM num quadro escondido. Em 3 cards diferentes, a versão inteira passa a usar só o formulário. |
 
 ## Como a carteira é lida
 
@@ -92,6 +106,8 @@ O CRM atende **um pedido por vez** para cada login (limite do servidor, não nos
 2. Cada card traz `updated_at` e `next_due_at`. Se forem iguais aos guardados, o histórico não é pedido.
 3. Cards novos ou mudados: `timeline/ID`, um por vez.
 4. Depois, os cards de todos do funil, para Clientes e "de quem saiu".
+
+A releitura acontece a cada 15 minutos com a tela à vista (`JN_FRESH`). Se falhar, tem hora marcada para tentar de novo: 30 segundos, 1 minuto, 2 minutos, até 5 (`ifV.again`). "Parar" espera 15 minutos. A lista antiga do CRM só entra se o Kanban mudar de formato ou falhar três vezes seguidas.
 
 Uma aba lê por vez (`sphubs-janela-leitura`); a que esperou recebe pronto. `updated_at` muda com contato, compromisso, etapa e dono, e não muda com tag (medido).
 
@@ -134,7 +150,7 @@ Nada de telefone, documento, e-mail ou conversa. Usuários diferentes têm chave
 | `sphubs-cadencia-v085`, `sphubs-cadencia-ajustes-v085`, `sphubs-cadencia-resultados-v087` | Tentativas por card, dias da cadência e resultados |
 | `sphubs-janela-pedido-<nº>` | Um pedido de gravação (com o texto da nota, até o CRM confirmar) |
 | `sphubs-janela-cards-v1` | Histórico resumido por card, com a marca da última mudança |
-| `sphubs-janela-direta-v1` | Versão em que o envio direto foi recusado |
+| `sphubs-janela-direta-v1` | Cards e versão em que o envio direto foi recusado |
 | `sphubs-resultados-v070`, `sphubs-retorno-padrao-v1`, `sphubs-interface-v1` | Resultado do dia, retorno padrão, posição e modo da janela |
 | `sphubs-monitor-pagamentos-v1`, `sphubs-monitor-auto-v1` | Pagamentos vistos e conferência automática |
 | `sphubs-rb-*` | Lote de reagendar do painel antigo |
@@ -171,5 +187,6 @@ Fora da tela, um worker mantém o ritmo dos lotes; o resto pausa.
 1. Duas interfaces. O painel antigo e as suas três filas (`30`, `32`, `21`) repetem o que a interface nova faz. Retirar depende do Caio confirmar que não usa.
 2. Estado solto compartilhado (`busy`, `scanning`, `journal`, `sanLog`, `quickRunning`…) no painel antigo. A interface nova usa `jnRun`, `jnRead`, `ifV`.
 3. Funções longas: `openSale`, `startNativeTrace`, `startGlobalSilence`, `resultSync`, `cadSync`, `followSync`.
-4. Nomes de atendentes e tags escritos no programa (`SAN_OWNERS`, `SAN_OWNER_TAG`, `IF_LEFT`). As etapas já vêm do CRM.
-5. Histórico comercial sem cópia fora do navegador.
+4. Os lotes conferem a permissão de mudar etapa pelo primeiro card. O CRM recusa os que não puderem, um a um.
+5. Nomes de atendentes e tags escritos no programa (`SAN_OWNERS`, `SAN_OWNER_TAG`, `IF_LEFT`). As etapas já vêm do CRM.
+6. Histórico comercial sem cópia fora do navegador.

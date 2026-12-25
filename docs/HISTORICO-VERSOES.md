@@ -4,7 +4,31 @@ O que mudou em cada versão do Gerenciador, da mais nova para a mais antiga. At�
 
 ## 0.12.0.0 (em revisão)
 
-@@NOVA@@
+Versão da auditoria integral. **Não tem recurso novo nem mudança de aparência.** Detalhes em [auditoria-2026-12](auditoria-2026-12/RELATORIO-FINAL.md).
+
+**Gravar**
+- Registrar um atendimento usa o mesmo pedido do botão Registrar do CRM, sem abrir a cópia escondida da página: 3 pedidos em vez de 10. A cópia continua de reserva.
+- Clique duplo, ou Enter segurado, não grava mais no cliente seguinte.
+- Lotes de reagendar, etapa e perdidos são conferidos em bloco. Se algo mudou no card enquanto o lote esperava, ele não grava por cima.
+- Um cliente só passa na frente do lote que ainda está gravando.
+- Sem internet, ou com o CRM fora do ar, a fila espera inteira e volta sozinha. Card que o CRM recusa fica de lado, com o motivo, e os outros seguem.
+- Para conferir ganhou Tentar as N de novo e Descartar as N.
+- O navegador pergunta antes de fechar a página se ainda houver gravação esperando.
+
+**Ler**
+- A leitura não usa mais a consulta mais lenta do CRM e só relê quem mudou. Uma aba lê por todas.
+- Leitura que falha espera a hora marcada na tela e volta sozinha. Parar para de verdade, por 15 minutos.
+- O que você faz pelos botões do próprio CRM aparece na janela na hora.
+
+**CRM e computador**
+- O modo lento só entra com resposta acima de 15 segundos, e as consultas que o CRM faz sozinho não contam.
+- A primeira leitura de 600 cards ocupa 5 vezes menos o computador, e o card aberto, 8 vezes menos.
+
+**Pagamentos**
+- Fatura estranha não derruba a lista, fatura paga em parte mostra só o que falta, uma aba confere por todas e a tela diz a hora e o motivo quando falha. Visto tem volta.
+
+**Regras corrigidas**
+- Sexta-feira Santa conta como feriado. Etapa criada ou renomeada no CRM é aceita. Aviso automático do CRM não conta como atendimento.
 
 ## 0.11.1.1 (24/12/2026, PR 84)
 

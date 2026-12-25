@@ -1,33 +1,33 @@
 # Inventário das funções
 
-Auditoria de dezembro de 2026, versão 0.12.0.0 (não publicada). 49 funções, com as mesmas 14 respostas para cada uma.
+Auditoria de dezembro de 2026, versão 0.12.0.0 (não publicada), atualizado no fim da 2ª auditoria. 49 funções, com as mesmas 14 respostas para cada uma.
 
-Como ler: "simulado" é o CRM fictício dos testes, com os tempos medidos no CRM real. Os números P01 a P33 estão em [PROBLEMAS.md](PROBLEMAS.md). Tempos em [DESEMPENHO.md](DESEMPENHO.md).
+Como ler: "simulado" é o CRM fictício dos testes, com os tempos medidos no CRM real. Os números P01 a P70 estão em [PROBLEMAS.md](PROBLEMAS.md). Tempos em [DESEMPENHO.md](DESEMPENHO.md).
 
 ## Interface nova
 
-| Função | Estado |
-|---|---|
-| [Janela: abrir, recolher e mover](#janela-abrir-recolher-e-mover) | estável |
-| [Leitura da carteira](#leitura-da-carteira) | reescrita |
-| [Hoje](#hoje) | estável |
-| [Clientes: busca e filtros](#clientes-busca-e-filtros) | estável |
-| [Cadência](#cadência) | estável |
-| [Resultados](#resultados) | estável |
-| [Ajustes](#ajustes) | estável |
-| [Marcar clientes e barra de ações](#marcar-clientes-e-barra-de-ações) | estável |
-| [Registrar atendimento](#registrar-atendimento) | reescrita por dentro |
-| [Reagendar](#reagendar) | otimizada |
-| [Pôr na cadência e ajustar a tentativa](#pôr-na-cadência-e-ajustar-a-tentativa) | otimizada |
-| [Tag, responsável e Assumir](#tag-responsável-e-assumir) | corrigida |
-| [Mudar etapa](#mudar-etapa) | corrigida |
-| [Perdido](#perdido) | otimizada |
-| [Atender um por um](#atender-um-por-um) | estável |
-| [Mensagens prontas](#mensagens-prontas) | estável |
-| [Botões dentro do card aberto](#botões-dentro-do-card-aberto) | otimizada |
-| [Conferir ganho](#conferir-ganho) | estável |
-| [Preparar venda](#preparar-venda) | estável |
-| [Fila de gravação, Desfazer e Para conferir](#fila-de-gravação-desfazer-e-para-conferir) | reescrita |
+| Função | Antes | Agora |
+|---|---|---|
+| [Janela: abrir, recolher e mover](#janela-abrir-recolher-e-mover) | funcionava bem | mantida |
+| [Leitura da carteira](#leitura-da-carteira) | funcionava, mas relia tudo e pesava com carteira grande | corrigida e mais rápida |
+| [Hoje](#hoje) | funcionava, com avisos atrasados | corrigida |
+| [Clientes: busca e filtros](#clientes-busca-e-filtros) | funcionava | corrigida |
+| [Cadência](#cadência) | funcionava, travando com muitos clientes | corrigida e mais leve |
+| [Resultados](#resultados) | funcionava, com dois números errados | corrigida |
+| [Ajustes](#ajustes) | funcionava bem | mantida |
+| [Marcar clientes e barra de ações](#marcar-clientes-e-barra-de-ações) | funcionava bem | mantida |
+| [Registrar atendimento](#registrar-atendimento) | funcionava, lento: 10 pedidos por atendimento | corrigido e 3 vezes mais rápido |
+| [Reagendar](#reagendar) | funcionava, lento em lote | corrigido e 2 vezes mais rápido em lote |
+| [Pôr na cadência e ajustar a tentativa](#pôr-na-cadência-e-ajustar-a-tentativa) | funcionava, lento | corrigida e 3 vezes mais rápida |
+| [Tag, responsável e Assumir](#tag-responsável-e-assumir) | funcionava, com recusa falsa se a etapa mudasse de nome | corrigida |
+| [Mudar etapa](#mudar-etapa) | funcionava, com recusa falsa se a etapa mudasse de nome | corrigida e mais rápida em lote |
+| [Perdido](#perdido) | funcionava, com leituras repetidas | corrigido e mais rápido em lote |
+| [Atender um por um](#atender-um-por-um) | funcionava | mantido |
+| [Mensagens prontas](#mensagens-prontas) | funcionava bem | mantidas |
+| [Botões dentro do card aberto](#botões-dentro-do-card-aberto) | funcionavam, gastando processador parados | corrigidos e mais leves |
+| [Conferir ganho](#conferir-ganho) | funcionava | mantido, com limite de tempo |
+| [Preparar venda](#preparar-venda) | funcionava bem | mantida |
+| [Fila de gravação, Desfazer e Para conferir](#fila-de-gravação-desfazer-e-para-conferir) | funcionava, com risco de perder pedido entre abas | reescrita |
 
 ### Janela: abrir, recolher e mover
 
@@ -54,14 +54,14 @@ Como ler: "simulado" é o CRM fictício dos testes, com os tempos medidos no CRM
 4. **Componentes:** `src/janela/90-leitura.js`, `93-entre-abas.js`, `src/crm/25` (páginas do quadro).
 5. **Conversa com o CRM:** `GET kanban/data`, `GET kanban/stage_cards`, `GET opportunity_center/timeline/ID` só de quem mudou. Deixou de usar `cards-status`, a rota mais lenta.
 6. **Interação:** Automática ao abrir; botão Atualizar para pedir na hora.
-7. **Problemas encontrados:** P02, P05, P19 e P30: relia tudo a cada abertura, travava a tela com carteira grande e uma aba apagava o que a outra tinha lido.
+7. **Problemas encontrados:** P02, P05, P19 e P30: relia tudo a cada abertura, travava a tela com carteira grande e uma aba apagava o que a outra tinha lido. Depois: P34, P37 e P38. Na 2ª auditoria: P55, P58, P59, P62, P64, P67, P69 e P70.
 8. **Riscos:** Se o CRM parar de informar a data da última mudança, o card volta a ser relido por inteiro (mais lento, nunca errado).
 9. **Oportunidade de otimização:** Feita. Possível no futuro: guardar o dia do último contato para o lote de cadência.
-10. **Desempenho:** Ver `DESEMPENHO.md`: F5, Atualizar e segunda aba.
-11. **Testes:** `janela.cjs`, `abas.cjs`, `interface.cjs`, `unit.cjs` (`<pure:janela>`).
-12. **O que mudou nesta auditoria:** Leitura pela data de mudança, cache por card, uma aba por vez, carteira passada de aba em aba.
+10. **Desempenho:** F5: de 7,4 para 4,3 segundos. Segunda aba: de 7,5 para 1,2. Primeira leitura: de 18,7 para 16,7 (simulado, 100 cards).
+11. **Testes:** `janela.cjs`, `abas.cjs`, `interface.cjs`, `unit.cjs` (`<pure:janela>`), `leitura.cjs`.
+12. **O que mudou nesta auditoria:** Leitura pela data de mudança, cache por card, uma aba por vez, carteira passada de aba em aba. Hora marcada para tentar de novo quando falha, Parar que para de verdade, lista de reserva correta, card com dois compromissos sempre relido e menos gravações no navegador.
 13. **Como foi validado:** A igualdade da data de mudança foi conferida no CRM real em 157 de 157 cards. O resto, no CRM fictício.
-14. **Resultado:** Menos pedidos e a segunda aba abre sem ler nada.
+14. **Resultado:** Menos pedidos, segunda aba pronta em 1 segundo e nenhuma repetição sem parar quando o CRM falha.
 
 ### Hoje
 
@@ -71,14 +71,14 @@ Como ler: "simulado" é o CRM fictício dos testes, com os tempos medidos no CRM
 4. **Componentes:** `src/interface/96-app.js` (`ifHoje`).
 5. **Conversa com o CRM:** Nenhuma própria; usa o que já foi lido. O vencimento dos contratos só é lido quando você pede.
 6. **Interação:** Um toque por tarefa.
-7. **Problemas encontrados:** P12: pagamento novo não aparecia até outra coisa mudar.
+7. **Problemas encontrados:** P12: pagamento novo não aparecia até outra coisa mudar. Na 2ª auditoria: P40 e P56.
 8. **Riscos:** As listas dependem da leitura completa; enquanto ela não termina, os números crescem.
 9. **Oportunidade de otimização:** Redesenhar só quando algo muda (já era assim).
-10. **Desempenho:** Um desenho com 600 cards: ver `DESEMPENHO.md`.
-11. **Testes:** `interface.cjs`.
-12. **O que mudou nesta auditoria:** Passou a acompanhar o monitor de pagamentos.
+10. **Desempenho:** Na primeira leitura de 600 cards, a maior parada da tela é de 0,1 segundo (simulado).
+11. **Testes:** `interface.cjs`, `leitura.cjs`.
+12. **O que mudou nesta auditoria:** Passou a acompanhar o monitor de pagamentos. Clique duplo grava uma vez. A lista acompanha os botões do próprio CRM e a virada do dia.
 13. **Como foi validado:** CRM fictício.
-14. **Resultado:** Pagamentos aparecem na hora.
+14. **Resultado:** A lista diz a verdade na hora, e um clique vale um cliente.
 
 ### Clientes: busca e filtros
 
@@ -88,12 +88,12 @@ Como ler: "simulado" é o CRM fictício dos testes, com os tempos medidos no CRM
 4. **Componentes:** `src/interface/96-app.js` (`ifClientes`, `ifMatch`), `97-fichas.js`, `src/crm/25`.
 5. **Conversa com o CRM:** `GET kanban/data` só no filtro de tempo.
 6. **Interação:** Digitar e tocar nos filtros.
-7. **Problemas encontrados:** P20: nome de etapa fixo no programa.
+7. **Problemas encontrados:** P20: nome de etapa fixo no programa. Na 2ª auditoria: P58 e P65.
 8. **Riscos:** Tempo no funil e na etapa dependem do filtro do CRM.
 9. **Oportunidade de otimização:** Nenhuma necessária.
 10. **Desempenho:** Filtro na memória, sem espera.
-11. **Testes:** `interface.cjs`, `filtrar.cjs`, `unit.cjs` (`<pure:filtrar>`).
-12. **O que mudou nesta auditoria:** Etapas novas e renomeadas aparecem sozinhas.
+11. **Testes:** `interface.cjs`, `filtrar.cjs`, `unit.cjs` (`<pure:filtrar>`), `leitura.cjs`.
+12. **O que mudou nesta auditoria:** Etapas novas e renomeadas aparecem sozinhas. Funciona também com a lista de reserva, e a busca diz que ignora os filtros.
 13. **Como foi validado:** CRM fictício.
 14. **Resultado:** Sem erro falso de etapa.
 
@@ -105,14 +105,14 @@ Como ler: "simulado" é o CRM fictício dos testes, com os tempos medidos no CRM
 4. **Componentes:** `src/interface/96-app.js` (`ifCadencia`), `src/comercial/80-cadencia.js`.
 5. **Conversa com o CRM:** Nenhuma própria.
 6. **Interação:** Não respondeu e Respondeu em cada linha.
-7. **Problemas encontrados:** P02: tela parada com muitos clientes na cadência.
+7. **Problemas encontrados:** P02: tela parada com muitos clientes na cadência. Na 2ª auditoria: P40, P57, P63, P68 e P69.
 8. **Riscos:** Nota apagada ou editada no CRM muda a tentativa que o Gerenciador entende.
 9. **Oportunidade de otimização:** Feita (P02).
-10. **Desempenho:** Ver `DESEMPENHO.md`.
-11. **Testes:** `interface.cjs`, `janela.cjs`, `atendimento.cjs`, `unit.cjs`.
-12. **O que mudou nesta auditoria:** Leitura guardada na memória enquanto nada muda.
+10. **Desempenho:** Primeira leitura de 600 cards: de 18,5 para 3,7 segundos de trabalho da página (simulado).
+11. **Testes:** `interface.cjs`, `janela.cjs`, `atendimento.cjs`, `unit.cjs`, `leitura.cjs`.
+12. **O que mudou nesta auditoria:** Leitura guardada na memória enquanto nada muda. Clique duplo, escolha da tentativa, aviso automático do CRM e Sexta-feira Santa corrigidos.
 13. **Como foi validado:** Medição antes e depois e CRM fictício.
-14. **Resultado:** Tela sem parada.
+14. **Resultado:** Tela sem parada e regras de data corretas.
 
 ### Resultados
 
@@ -122,14 +122,14 @@ Como ler: "simulado" é o CRM fictício dos testes, com os tempos medidos no CRM
 4. **Componentes:** `src/interface/96-app.js` (`ifResultados`), `src/comercial/82` e `83`, `src/financeiro/62`.
 5. **Conversa com o CRM:** Lista de oportunidades e cards fechados, só quando você pede.
 6. **Interação:** Três períodos: mês, 30 e 90 dias.
-7. **Problemas encontrados:** P14 (fatura parcial) e P21 (perda de outra pessoa nos seus números).
+7. **Problemas encontrados:** P14 (fatura parcial) e P21 (perda de outra pessoa nos seus números). Na 2ª auditoria: P60 e P66.
 8. **Riscos:** Tentativas e respostas só existem desde que o Gerenciador começou a registrar, e só neste navegador.
 9. **Oportunidade de otimização:** Nenhuma aplicada.
 10. **Desempenho:** Soma sob demanda, no máximo uma vez por minuto.
-11. **Testes:** `interface.cjs`, `atendimento.cjs`, `unit.cjs` (`perdas`, `desempenho`, `monitor`).
-12. **O que mudou nesta auditoria:** Valor correto da fatura parcial; perdas de outra pessoa ficam fora.
+11. **Testes:** `interface.cjs`, `atendimento.cjs`, `unit.cjs` (`perdas`, `desempenho`, `monitor`), `leitura.cjs`.
+12. **O que mudou nesta auditoria:** Valor correto da fatura parcial; perdas de outra pessoa ficam fora. Hora e motivo da conferência à vista; quem saiu sozinho aparece; Visto tem volta.
 13. **Como foi validado:** Testes que falham na versão antiga e passam na nova.
-14. **Resultado:** Números corretos.
+14. **Resultado:** Números corretos e conferência que não falha calada.
 
 ### Ajustes
 
@@ -173,14 +173,14 @@ Como ler: "simulado" é o CRM fictício dos testes, com os tempos medidos no CRM
 4. **Componentes:** `src/janela/91-gravacao.js`, `92-janela.js` (regras das ações), `src/core/14`, `src/agenda/30` (`writeReply`).
 5. **Conversa com o CRM:** `GET bootstrap/ID`, `POST save_interaction/ID`, `POST complete_activity/ID`.
 6. **Interação:** Botões na lista, em Hoje, na ficha e dentro do card.
-7. **Problemas encontrados:** P03, P09, P10, P17, P22, P33.
+7. **Problemas encontrados:** P03, P09, P10, P17, P22, P33. Na 2ª auditoria: P40, P42, P43, P45, P47, P49 e P50.
 8. **Riscos:** O CRM mudar os campos do formulário: nesse caso o envio direto é recusado e a gravação passa pelo formulário do próprio CRM.
 9. **Oportunidade de otimização:** Feita. Era a maior espera do dia a dia.
 10. **Desempenho:** 6,9 para 2,0 segundos e de 10 para 3 pedidos (simulado com os tempos do CRM).
-11. **Testes:** `interface.cjs`, `janela.cjs`, `abas.cjs`, `trafego.cjs`, `unit.cjs` (`respostaGravacao`, `janela`).
-12. **O que mudou nesta auditoria:** Envio direto, com reserva; um registro por pedido; nada é enviado sem internet.
+11. **Testes:** `interface.cjs`, `janela.cjs`, `abas.cjs`, `trafego.cjs`, `unit.cjs` (`respostaGravacao`, `janela`), `crm-doente.cjs`.
+12. **O que mudou nesta auditoria:** Envio direto, com reserva; um registro por pedido; nada é enviado sem internet. Recusa clara termina na hora, CRM fora do ar espera, e a tela diz quando gravou só uma parte.
 13. **Como foi validado:** CRM fictício com recusa, demora, resposta perdida e queda. **Falta** gravação real autorizada.
-14. **Resultado:** Três vezes mais rápido, com a mesma conferência.
+14. **Resultado:** Três vezes mais rápido, com a mesma conferência e sem prender a fila.
 
 ### Reagendar
 
@@ -190,14 +190,14 @@ Como ler: "simulado" é o CRM fictício dos testes, com os tempos medidos no CRM
 4. **Componentes:** `src/interface/97-fichas.js` (`reagendar`), `src/janela/91` (`jnPostpone`), `src/agenda/32` (`rbPost`).
 5. **Conversa com o CRM:** `GET bootstrap/ID`, `POST postpone_activity/ID`; no lote, uma leitura em bloco no lugar das individuais.
 6. **Interação:** Um botão que diz para que dia vai.
-7. **Problemas encontrados:** P01 (modo lento) e P09.
+7. **Problemas encontrados:** P01 (modo lento) e P09. Depois: P35. Na 2ª auditoria: P41, P44, P45, P51 e P68.
 8. **Riscos:** A resposta completa do CRM neste pedido não foi vista por nós: se vier incompleta, o card é relido.
 9. **Oportunidade de otimização:** Feita: menos leituras e sem o modo lento.
-10. **Desempenho:** Ver `DESEMPENHO.md`.
-11. **Testes:** `interface.cjs`, `abas.cjs`, `lote.cjs`.
-12. **O que mudou nesta auditoria:** Leitura leve, prova pela resposta quando completa.
+10. **Desempenho:** 20 de uma vez: de 47,5 para 24,1 segundos; com duas abas, de 116,5 para 34,3 (simulado).
+11. **Testes:** `interface.cjs`, `abas.cjs`, `lote.cjs`, `lote-janela.cjs`, `crm-doente.cjs`.
+12. **O que mudou nesta auditoria:** Leitura leve, prova pela resposta quando completa. Lote conferido em bloco, sem passar por cima de mudança recente nem da data que outra pessoa marcou.
 13. **Como foi validado:** CRM fictício.
-14. **Resultado:** Lotes sem a lentidão das consultas do CRM.
+14. **Resultado:** Lote de 20 na metade do tempo, e na terça parte com duas abas abertas.
 
 ### Pôr na cadência e ajustar a tentativa
 
@@ -207,12 +207,12 @@ Como ler: "simulado" é o CRM fictício dos testes, com os tempos medidos no CRM
 4. **Componentes:** `src/interface/96-app.js` (`ifStart`, `ifInclude`), `src/janela/92`.
 5. **Conversa com o CRM:** `GET timeline/ID` e a mesma gravação do atendimento.
 6. **Interação:** Ficha com prévia da próxima data.
-7. **Problemas encontrados:** Nenhum defeito próprio; herdava P03.
+7. **Problemas encontrados:** Nenhum defeito próprio; herdava P03. Na 2ª auditoria: P57 e P68.
 8. **Riscos:** Renovação com contato antigo entra com a abertura já feita (regra sua de 23/12).
 9. **Oportunidade de otimização:** Aproveitar o último contato já lido (deixado para depois: ganho pequeno).
-10. **Desempenho:** Ver `DESEMPENHO.md`.
-11. **Testes:** `interface.cjs`, `janela.cjs`.
-12. **O que mudou nesta auditoria:** Usa a gravação nova.
+10. **Desempenho:** De 4,9 para 1,4 segundo (simulado).
+11. **Testes:** `interface.cjs`, `janela.cjs`, `leitura.cjs`.
+12. **O que mudou nesta auditoria:** Usa a gravação nova. A tentativa escolhida não muda sozinha.
 13. **Como foi validado:** CRM fictício.
 14. **Resultado:** Mais rápida.
 
@@ -224,14 +224,14 @@ Como ler: "simulado" é o CRM fictício dos testes, com os tempos medidos no CRM
 4. **Componentes:** `src/interface/95-gravar.js` (`ifSteps`, `ifChange`), `src/crm/24`.
 5. **Conversa com o CRM:** `GET load/ID`, `POST update_opportunity`, `POST sync_tags`.
 6. **Interação:** Ficha com "Igual ao responsável".
-7. **Problemas encontrados:** P20.
+7. **Problemas encontrados:** P20. Depois: P37. Na 2ª auditoria: P42, P45 e P46.
 8. **Riscos:** O CRM recusa mexer em card de outra pessoa: o Gerenciador assume primeiro, quando é para você.
 9. **Oportunidade de otimização:** Prova pela resposta do CRM quando ela vem completa.
-10. **Desempenho:** Ver `DESEMPENHO.md`.
-11. **Testes:** `interface.cjs`, `saneamento.cjs`, `unit.cjs` (`sanDireto`).
-12. **O que mudou nesta auditoria:** Etapas do CRM no lugar da lista fixa.
+10. **Desempenho:** Um cliente: igual, 1,4 segundo (simulado).
+11. **Testes:** `interface.cjs`, `saneamento.cjs`, `unit.cjs` (`sanDireto`), `crm-doente.cjs`.
+12. **O que mudou nesta auditoria:** Etapas do CRM no lugar da lista fixa. Assumir que para no meio termina depois; recusa num card não prende os outros.
 13. **Como foi validado:** CRM fictício com etapa nova e renomeada.
-14. **Resultado:** Sem recusa falsa.
+14. **Resultado:** Sem recusa falsa e sem ficar pela metade.
 
 ### Mudar etapa
 
@@ -241,14 +241,14 @@ Como ler: "simulado" é o CRM fictício dos testes, com os tempos medidos no CRM
 4. **Componentes:** `src/interface/95-gravar.js`, `97-fichas.js`.
 5. **Conversa com o CRM:** `GET load/ID`, `POST move_stage`.
 6. **Interação:** Ficha com as etapas do funil.
-7. **Problemas encontrados:** P20.
+7. **Problemas encontrados:** P20. Depois: P35 e P37. Na 2ª auditoria: P41, P42 e P45.
 8. **Riscos:** Etapas de Ganho e Perdido não entram: têm formulário próprio.
 9. **Oportunidade de otimização:** A mesma da tag.
-10. **Desempenho:** Ver `DESEMPENHO.md`.
-11. **Testes:** `interface.cjs`, `saneamento.cjs`.
-12. **O que mudou nesta auditoria:** Etapas do CRM.
+10. **Desempenho:** 20 de uma vez: de 35,3 para 22,0 segundos (simulado). Um só: igual.
+11. **Testes:** `interface.cjs`, `saneamento.cjs`, `lote-janela.cjs`, `crm-doente.cjs`.
+12. **O que mudou nesta auditoria:** Etapas do CRM. Lote em bloco e recusa que não prende a fila.
 13. **Como foi validado:** CRM fictício.
-14. **Resultado:** Funciona com etapa criada ou renomeada.
+14. **Resultado:** Funciona com etapa criada ou renomeada, e o lote de 20 leva 38% menos.
 
 ### Perdido
 
@@ -258,12 +258,12 @@ Como ler: "simulado" é o CRM fictício dos testes, com os tempos medidos no CRM
 4. **Componentes:** `src/interface/95-gravar.js` (`ifLose`), `src/comercial/84`.
 5. **Conversa com o CRM:** `GET bootstrap/ID` ou leitura em bloco, `POST mark_lost/ID`.
 6. **Interação:** Ficha com motivo e "Tirar" em cada linha.
-7. **Problemas encontrados:** P21 e P24.
+7. **Problemas encontrados:** P21 e P24. Depois: P35. Na 2ª auditoria: P41, P42 e P45.
 8. **Riscos:** Não tem desfazer no CRM: só reabrindo um por um. Por isso nunca é reenviado sem conferir.
 9. **Oportunidade de otimização:** Feita: uma leitura vale para o lote.
-10. **Desempenho:** Ver `DESEMPENHO.md`.
-11. **Testes:** `interface.cjs`, `perdidos.cjs`, `abas.cjs`.
-12. **O que mudou nesta auditoria:** Prova pela resposta quando completa; chave fixa por pedido.
+10. **Desempenho:** 10 de uma vez: de 21,8 para 14,5 segundos (simulado). Um só: igual.
+11. **Testes:** `interface.cjs`, `perdidos.cjs`, `abas.cjs`, `lote-janela.cjs`, `crm-doente.cjs`.
+12. **O que mudou nesta auditoria:** Prova pela resposta quando completa; chave fixa por pedido. Lote em bloco e recusa que não prende a fila.
 13. **Como foi validado:** CRM fictício. O lote já foi usado por você no CRM real em 23/12 (68 cards), na versão anterior.
 14. **Resultado:** Menos leituras, mesma segurança.
 
@@ -275,12 +275,12 @@ Como ler: "simulado" é o CRM fictício dos testes, com os tempos medidos no CRM
 4. **Componentes:** `src/interface/96-app.js`, `98`.
 5. **Conversa com o CRM:** Nenhuma própria.
 6. **Interação:** Barra no rodapé.
-7. **Problemas encontrados:** Nenhum.
+7. **Problemas encontrados:** Nenhum na 1ª auditoria. Na 2ª auditoria: herdava P40.
 8. **Riscos:** Nenhum relevante.
 9. **Oportunidade de otimização:** Nenhuma.
 10. **Desempenho:** Imediato.
 11. **Testes:** `interface.cjs`.
-12. **O que mudou nesta auditoria:** Nada.
+12. **O que mudou nesta auditoria:** Herda a proteção contra clique duplo.
 13. **Como foi validado:** CRM fictício.
 14. **Resultado:** Mantido.
 
@@ -309,12 +309,12 @@ Como ler: "simulado" é o CRM fictício dos testes, com os tempos medidos no CRM
 4. **Componentes:** `src/interface/98-janela-e-card.js` (`ifCardDraw`), `95-gravar.js` (`ifLoose`).
 5. **Conversa com o CRM:** `GET timeline/ID` só quando o card tem mais de 15 registros.
 6. **Interação:** Botões e atalhos do card.
-7. **Problemas encontrados:** P11, P18, P26 e P27.
+7. **Problemas encontrados:** P11, P18, P26 e P27. Na 2ª auditoria: P40 e P56.
 8. **Riscos:** O CRM redesenha o card inteiro e os botões são recolocados.
 9. **Oportunidade de otimização:** Feita: lê só o card aberto e só redesenha quando muda.
-10. **Desempenho:** De 3,4% a 10,2% de um núcleo para menos de 1,3% com o card parado (simulado).
-11. **Testes:** `interface.cjs`, `atendimento.cjs`.
-12. **O que mudou nesta auditoria:** Fim do redesenho constante e das teclas invisíveis.
+10. **Desempenho:** Card aberto e parado, 600 cards: de 4,8% para 0,6% do tempo da página (simulado).
+11. **Testes:** `interface.cjs`, `atendimento.cjs`, `leitura.cjs`.
+12. **O que mudou nesta auditoria:** Fim do redesenho constante e das teclas invisíveis. Clique duplo grava uma vez, e a janela sabe o que o botão do CRM gravou.
 13. **Como foi validado:** Medição e CRM fictício.
 14. **Resultado:** Card aberto sem gastar processador.
 
@@ -360,30 +360,30 @@ Como ler: "simulado" é o CRM fictício dos testes, com os tempos medidos no CRM
 4. **Componentes:** `src/janela/91-gravacao.js`.
 5. **Conversa com o CRM:** A do pedido. Sempre confere antes de repetir.
 6. **Interação:** Rodapé da janela mostra o passo; aviso ao sair da página com gravação andando.
-7. **Problemas encontrados:** P09, P10, P17, P22, P23, P31, P33.
+7. **Problemas encontrados:** P09, P10, P17, P22, P23, P31, P33. Depois: P36 e P39. Na 2ª auditoria: P41 a P43, P47 a P54.
 8. **Riscos:** Computador desligado no meio: o pedido continua na próxima vez que o CRM for aberto.
 9. **Oportunidade de otimização:** Feita.
-10. **Desempenho:** 10 atendimentos seguidos: de 67,9 para 19,2 segundos (simulado).
-11. **Testes:** `abas.cjs`, `interface.cjs`, `janela.cjs`, `unit.cjs`.
-12. **O que mudou nesta auditoria:** Um registro por pedido, troca de aba, queda de internet, reenvio único com a mesma chave.
+10. **Desempenho:** 10 atendimentos seguidos: de 68,0 para 19,2 segundos (simulado).
+11. **Testes:** `abas.cjs`, `interface.cjs`, `janela.cjs`, `unit.cjs`, `lote-janela.cjs`, `crm-doente.cjs`.
+12. **O que mudou nesta auditoria:** Um registro por pedido, troca de aba, queda de internet, reenvio único com a mesma chave. Um cliente passa na frente do lote; CRM fora do ar espera; recusa fica no card; tentar e descartar em grupo; aviso ao fechar a página.
 13. **Como foi validado:** CRM fictício com várias abas.
-14. **Resultado:** Nenhum pedido perdido ou repetido nos testes.
+14. **Resultado:** Nenhum pedido perdido ou repetido em cerca de 7.500 gravações simuladas com falhas.
 
 ## Por trás das telas
 
-| Função | Estado |
-|---|---|
-| [Proteção de tráfego](#proteção-de-tráfego) | corrigida |
-| [Várias abas](#várias-abas) | nova por dentro |
-| [Usuário logado](#usuário-logado) | estável |
-| [Dados guardados no navegador](#dados-guardados-no-navegador) | otimizada |
-| [Histórico comercial](#histórico-comercial) | estável |
-| [Monitor de pagamentos](#monitor-de-pagamentos) | corrigida |
-| [Silenciar avisos do CRM e o som da agenda](#silenciar-avisos-do-crm-e-o-som-da-agenda) | estável |
-| [Painéis do card e Reagendar do CRM](#painéis-do-card-e-reagendar-do-crm) | estável |
-| [Contrato no card de renovação](#contrato-no-card-de-renovação) | estável |
-| [Telefone e WhatsApp do card](#telefone-e-whatsapp-do-card) | corrigida |
-| [Diagnóstico, registro de falhas e Sentinela](#diagnóstico-registro-de-falhas-e-sentinela) | corrigida |
+| Função | Antes | Agora |
+|---|---|---|
+| [Proteção de tráfego](#proteção-de-tráfego) | atrapalhava: modo lento quase sempre ligado | corrigida |
+| [Várias abas](#várias-abas) | cada aba trabalhava sozinha | reescrita |
+| [Usuário logado](#usuário-logado) | funcionava bem | mantido |
+| [Dados guardados no navegador](#dados-guardados-no-navegador) | funcionavam, com leitura pesada e disputa entre abas | corrigidos |
+| [Histórico comercial](#histórico-comercial) | funcionava, com dois registros errados | corrigido |
+| [Monitor de pagamentos](#monitor-de-pagamentos) | funcionava, mas uma linha estranha derrubava tudo | corrigido |
+| [Silenciar avisos do CRM e o som da agenda](#silenciar-avisos-do-crm-e-o-som-da-agenda) | funcionava bem | mantido |
+| [Painéis do card e Reagendar do CRM](#painéis-do-card-e-reagendar-do-crm) | funcionavam, redesenhando sem parar | mantidos, mais leves |
+| [Contrato no card de renovação](#contrato-no-card-de-renovação) | funcionava | mantido, com limite de tempo |
+| [Telefone e WhatsApp do card](#telefone-e-whatsapp-do-card) | funcionava | corrigido |
+| [Diagnóstico, registro de falhas e Sentinela](#diagnóstico-registro-de-falhas-e-sentinela) | funcionava, escondendo o código do erro | corrigido |
 
 ### Proteção de tráfego
 
@@ -393,14 +393,14 @@ Como ler: "simulado" é o CRM fictício dos testes, com os tempos medidos no CRM
 4. **Componentes:** `src/core/11-som-trafego-silencio.js`, `src/core/14-pedidos-ao-crm.js`.
 5. **Conversa com o CRM:** Observa os pedidos do Gerenciador e os do próprio CRM.
 6. **Interação:** Nenhuma. O estado aparece em Diagnóstico.
-7. **Problemas encontrados:** P01, P06, P07, P08, P10.
+7. **Problemas encontrados:** P01, P06, P07, P08, P10. Na 2ª auditoria: P47, P48 e P53.
 8. **Riscos:** Ritmo rápido demais poderia incomodar o servidor: o intervalo e o limite de um pedido por vez foram mantidos.
 9. **Oportunidade de otimização:** Feita.
-10. **Desempenho:** Reagendar 45 cards com as consultas do CRM ligadas: de 238 a 295 segundos para 95 a 141 (simulado).
-11. **Testes:** `trafego.cjs` (15 testes, com relógio simulado).
-12. **O que mudou nesta auditoria:** Limite de lentidão de 15 segundos, categoria própria para as consultas do CRM, sessão vencida por página, limite de tempo em tudo.
+10. **Desempenho:** Reagendar 45 cards com as consultas do CRM ligadas: de 238 a 295 segundos para 107 a 141 (simulado).
+11. **Testes:** `trafego.cjs` (16 testes, com relógio simulado). `crm-doente.cjs`.
+12. **O que mudou nesta auditoria:** Limite de lentidão de 15 segundos, categoria própria para as consultas do CRM, sessão vencida por página, limite de tempo em tudo. Desvio para a entrada é reconhecido, e recusa de consulta do CRM não para as gravações.
 13. **Como foi validado:** Simulação com o código real.
-14. **Resultado:** Fila só para quando há motivo.
+14. **Resultado:** A pausa só entra quando há motivo.
 
 ### Várias abas
 
@@ -410,12 +410,12 @@ Como ler: "simulado" é o CRM fictício dos testes, com os tempos medidos no CRM
 4. **Componentes:** `src/janela/93-entre-abas.js` e as travas do navegador (Web Locks).
 5. **Conversa com o CRM:** Nenhuma própria: serve para pedir menos.
 6. **Interação:** Nenhuma.
-7. **Problemas encontrados:** P15, P19, P22, P23, P30, P31.
+7. **Problemas encontrados:** P15, P19, P22, P23, P30, P31. Na 2ª auditoria: P54, P56 e P64.
 8. **Riscos:** Navegador muito antigo sem esses recursos: cada aba volta a ler por conta própria.
 9. **Oportunidade de otimização:** Feita.
 10. **Desempenho:** Abrir a segunda aba: de 7,5 para 1,2 segundo (simulado, 100 cards).
-11. **Testes:** `abas.cjs` (7 cenários), `monitor.cjs`.
-12. **O que mudou nesta auditoria:** Troca de dados entre abas e travas separadas por assunto.
+11. **Testes:** `abas.cjs` (7 cenários), `monitor.cjs`, `leitura.cjs`, `crm-doente.cjs`.
+12. **O que mudou nesta auditoria:** Troca de dados entre abas e travas separadas por assunto. A aba do clique avisa, mesmo se a outra gravou.
 13. **Como foi validado:** CRM fictício com 2 e 3 abas.
 14. **Resultado:** Sem leitura repetida nem pedido perdido.
 
@@ -444,14 +444,14 @@ Como ler: "simulado" é o CRM fictício dos testes, com os tempos medidos no CRM
 4. **Componentes:** `src/core/12-armazenamento-e-travas.js`, `09-usuario.js`.
 5. **Conversa com o CRM:** Nenhuma.
 6. **Interação:** Nenhuma.
-7. **Problemas encontrados:** P02, P19, P22.
+7. **Problemas encontrados:** P02, P19, P22. Na 2ª auditoria: P59, P67 e P70.
 8. **Riscos:** Limpar os dados do Chrome apaga cadência local e histórico comercial; a tentativa volta pelas notas do CRM, o histórico não.
 9. **Oportunidade de otimização:** Feita: leitura conferida fica na memória.
 10. **Desempenho:** Leitura da cadência: de 2 para 0,04 milissegundo com 600 cards (simulado).
-11. **Testes:** `unit.cjs`, `atendimento.cjs`.
-12. **O que mudou nesta auditoria:** `storedOnce`, registros separados por card e por pedido.
+11. **Testes:** `unit.cjs`, `atendimento.cjs`, `leitura.cjs`.
+12. **O que mudou nesta auditoria:** `storedOnce`, registros separados por card e por pedido. Gravações juntas durante a leitura, e texto estragado é descartado sem travar nada.
 13. **Como foi validado:** Medição e testes.
-14. **Resultado:** Sem parada de tela.
+14. **Resultado:** Cinco vezes menos gravações na primeira leitura de uma carteira grande.
 
 ### Histórico comercial
 
@@ -478,14 +478,14 @@ Como ler: "simulado" é o CRM fictício dos testes, com os tempos medidos no CRM
 4. **Componentes:** `src/financeiro/62-monitor-pagamentos.js`, `61`.
 5. **Conversa com o CRM:** `POST payments/table`, `POST invoices/table`, busca de cards e página do contrato.
 6. **Interação:** Visto, Cobrar e Abrir card.
-7. **Problemas encontrados:** P12, P13, P14, P15.
+7. **Problemas encontrados:** P12, P13, P14, P15. Na 2ª auditoria: P60, P61 e P66.
 8. **Riscos:** Muitos clientes novos juntos: a primeira conferência leva perto de 2 minutos (22 pagamentos, medido por você no CRM).
 9. **Oportunidade de otimização:** Feita: uma aba confere por todas.
 10. **Desempenho:** Com 2 abas, metade dos pedidos (simulado).
-11. **Testes:** `monitor.cjs` (9 cenários), `unit.cjs`.
-12. **O que mudou nesta auditoria:** Linha estranha fica de fora, valor parcial correto, uma aba só.
+11. **Testes:** `monitor.cjs` (9 cenários), `unit.cjs`, `leitura.cjs`.
+12. **O que mudou nesta auditoria:** Linha estranha fica de fora, valor parcial correto, uma aba só. Diz a hora, o motivo da falha e de quem é o card; acha venda em card novo.
 13. **Como foi validado:** CRM fictício; dois cenários falham na versão antiga.
-14. **Resultado:** Uma linha ruim não esconde mais os pagamentos.
+14. **Resultado:** Uma linha ruim não esconde mais os pagamentos, e falha não fica calada.
 
 ### Silenciar avisos do CRM e o som da agenda
 
@@ -574,26 +574,26 @@ Como ler: "simulado" é o CRM fictício dos testes, com os tempos medidos no CRM
 
 ## Painel antigo
 
-| Função | Estado |
-|---|---|
-| [Painel antigo](#painel-antigo) | mantido |
-| [Ler Kanban e Carregar carteira completa](#ler-kanban-e-carregar-carteira-completa) | estável |
-| [Meu dia](#meu-dia) | estável |
-| [Faixa do card e teclas](#faixa-do-card-e-teclas) | corrigida |
-| [Cadência no painel antigo](#cadência-no-painel-antigo) | otimizada |
-| [Reagendar em lote](#reagendar-em-lote) | otimizada |
-| [Reagendar no card](#reagendar-no-card) | estável |
-| [Agenda: sem compromisso para a fila](#agenda-sem-compromisso-para-a-fila) | estável |
-| [Saneamento](#saneamento) | corrigida |
-| [Perdidos em lote](#perdidos-em-lote) | corrigida |
-| [Filtrar e marcar](#filtrar-e-marcar) | estável |
-| [Atender marcados](#atender-marcados) | estável |
-| [Pendências](#pendências) | estável |
-| [Análise de renovações](#análise-de-renovações) | corrigida |
-| [Pagamentos e contratos](#pagamentos-e-contratos) | estável |
-| [Motivos de perda](#motivos-de-perda) | estável |
-| [Desempenho e funil](#desempenho-e-funil) | estável |
-| [Acompanhamento no card](#acompanhamento-no-card) | estável |
+| Função | Antes | Agora |
+|---|---|---|
+| [Painel antigo](#painel-antigo) | funcionava | mantido |
+| [Ler Kanban e Carregar carteira completa](#ler-kanban-e-carregar-carteira-completa) | funcionava bem | mantidos |
+| [Meu dia](#meu-dia) | funcionava | mantido, mais leve |
+| [Faixa do card e teclas](#faixa-do-card-e-teclas) | funcionava, com redesenho constante | corrigida e mais leve |
+| [Cadência no painel antigo](#cadência-no-painel-antigo) | funcionava, travando com muitos clientes | corrigida |
+| [Reagendar em lote](#reagendar-em-lote) | funcionava, lento com as consultas do CRM | corrigido |
+| [Reagendar no card](#reagendar-no-card) | funcionava | mantido |
+| [Agenda: sem compromisso para a fila](#agenda-sem-compromisso-para-a-fila) | funcionava bem | mantida |
+| [Saneamento](#saneamento) | funcionava, com recusa falsa de etapa | corrigido |
+| [Perdidos em lote](#perdidos-em-lote) | funcionava, com perda de outra pessoa nos seus números | corrigido |
+| [Filtrar e marcar](#filtrar-e-marcar) | funcionava bem | mantido |
+| [Atender marcados](#atender-marcados) | funcionava bem | mantido |
+| [Pendências](#pendências) | funcionava bem | mantidas |
+| [Análise de renovações](#análise-de-renovações) | funcionava | mantida, com limite de tempo |
+| [Pagamentos e contratos](#pagamentos-e-contratos) | funcionava | mantidos, com limite de tempo |
+| [Motivos de perda](#motivos-de-perda) | funcionava, com perda de outra pessoa nos seus números | corrigido |
+| [Desempenho e funil](#desempenho-e-funil) | funcionava bem | mantido |
+| [Acompanhamento no card](#acompanhamento-no-card) | funcionava bem | mantido |
 
 ### Painel antigo
 
@@ -671,12 +671,12 @@ Como ler: "simulado" é o CRM fictício dos testes, com os tempos medidos no CRM
 4. **Componentes:** `src/comercial/80-cadencia.js`.
 5. **Conversa com o CRM:** O formulário do próprio CRM.
 6. **Interação:** Botões na faixa.
-7. **Problemas encontrados:** P02.
+7. **Problemas encontrados:** P02. Na 2ª auditoria: P63, P68, P69 e P70.
 8. **Riscos:** As mesmas da aba Cadência.
 9. **Oportunidade de otimização:** Feita.
 10. **Desempenho:** Ver P02.
-11. **Testes:** `atendimento.cjs`, `unit.cjs` (`cadencia`).
-12. **O que mudou nesta auditoria:** Leitura em memória.
+11. **Testes:** `atendimento.cjs`, `unit.cjs` (`cadencia`), `leitura.cjs`.
+12. **O que mudou nesta auditoria:** Leitura em memória. As mesmas regras corrigidas da interface nova.
 13. **Como foi validado:** Suíte longa.
 14. **Resultado:** Mantida.
 
@@ -688,12 +688,12 @@ Como ler: "simulado" é o CRM fictício dos testes, com os tempos medidos no CRM
 4. **Componentes:** `src/agenda/32-lote.js`, `src/crm/23`.
 5. **Conversa com o CRM:** Leitura em bloco e `POST postpone_activity/ID`.
 6. **Interação:** Pausar, Parar e Retomar.
-7. **Problemas encontrados:** P01.
+7. **Problemas encontrados:** P01. Na 2ª auditoria: P45 e P68.
 8. **Riscos:** Sessão vencida no meio: recarrega sozinho e retoma.
 9. **Oportunidade de otimização:** Feita (modo lento).
 10. **Desempenho:** No CRM real, 1,4 segundo por card (23/12).
-11. **Testes:** `lote.cjs` (18 cenários), `unit.cjs`.
-12. **O que mudou nesta auditoria:** Sai do modo lento falso.
+11. **Testes:** `lote.cjs` (19 cenários), `unit.cjs`.
+12. **O que mudou nesta auditoria:** Sai do modo lento falso. Recusa clara termina na hora; Sexta-feira Santa é pulada.
 13. **Como foi validado:** CRM fictício.
 14. **Resultado:** Ritmo estável.
 
@@ -739,12 +739,12 @@ Como ler: "simulado" é o CRM fictício dos testes, com os tempos medidos no CRM
 4. **Componentes:** `src/crm/21` e `24`.
 5. **Conversa com o CRM:** `load`, `update_opportunity`, `sync_tags`, `move_stage`, leitura em bloco.
 6. **Interação:** Prévia e aprovação.
-7. **Problemas encontrados:** P20.
+7. **Problemas encontrados:** P20. Na 2ª auditoria: P45.
 8. **Riscos:** Card que muda no meio é pulado com o motivo.
 9. **Oportunidade de otimização:** Prova pela resposta quando completa.
 10. **Desempenho:** Não medido no CRM.
 11. **Testes:** `saneamento.cjs` (13 cenários), `unit.cjs`.
-12. **O que mudou nesta auditoria:** Etapas do CRM.
+12. **O que mudou nesta auditoria:** Etapas do CRM. Recusa clara termina na hora.
 13. **Como foi validado:** CRM fictício.
 14. **Resultado:** Sem recusa falsa.
 
@@ -756,12 +756,12 @@ Como ler: "simulado" é o CRM fictício dos testes, com os tempos medidos no CRM
 4. **Componentes:** `src/comercial/84-perdidos-lote.js`.
 5. **Conversa com o CRM:** Leitura em bloco, `mark_lost`.
 6. **Interação:** Motivo do lote, com troca por card.
-7. **Problemas encontrados:** P21, P32.
+7. **Problemas encontrados:** P21, P32. Na 2ª auditoria: P45.
 8. **Riscos:** Compromisso vencido continua aberto no CRM (limite do CRM; você decidiu deixar assim).
 9. **Oportunidade de otimização:** Nenhuma.
 10. **Desempenho:** 55 cards em 1 minuto e 7 segundos no CRM real (23/12).
 11. **Testes:** `perdidos.cjs` (18 cenários), `unit.cjs`.
-12. **O que mudou nesta auditoria:** Responsável guardado no registro; conferência depois do F5.
+12. **O que mudou nesta auditoria:** Responsável guardado no registro; conferência depois do F5. Recusa clara termina na hora.
 13. **Como foi validado:** Teste que falha na versão antiga.
 14. **Resultado:** Números corretos.
 

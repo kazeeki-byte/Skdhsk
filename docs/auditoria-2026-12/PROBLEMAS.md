@@ -6,6 +6,8 @@ Como ler: **medido no CRM** = visto no CRM real, só com leitura. **Simulado** =
 
 ## Resumo
 
+70 problemas: 2 críticos, 15 altos, 35 médios e 18 baixos. 61 já existiam (um deles, o P28, nos testes) e 9 nasceram nas minhas próprias mudanças, corrigidos antes de qualquer publicação. Do P01 ao P39 são da primeira auditoria; do P40 ao P70, da segunda.
+
 | Nº | Problema | Gravidade | Situação |
 |---|---|---|---|
 | P01 | O Gerenciador entrava em "modo lento" quase o tempo todo | alta | corrigido |
@@ -47,6 +49,37 @@ Como ler: **medido no CRM** = visto no CRM real, só com leitura. **Simulado** =
 | P37 | Mudar etapa ou tag fazia o histórico do card ser baixado de novo | baixa | corrigido |
 | P38 | Card que entrava no meio da contagem derrubava a leitura | média | corrigido |
 | P39 | O aviso "Gravado no CRM: N clientes" contava a menos com nomes iguais | baixa | corrigido |
+| P40 | Clique duplo gravava também no cliente seguinte | crítica | corrigido |
+| P41 | (da própria 0.12) o lote gravava por cima de uma mudança recente | crítica | corrigido |
+| P42 | Um card sem permissão prendia a fila inteira | alta | corrigido |
+| P43 | CRM fora do ar marcava o lote inteiro como não gravado | alta | corrigido |
+| P44 | Reagendar passava por cima da data que outra pessoa mudou | média | corrigido |
+| P45 | Recusa clara do CRM tratada como resposta perdida | média | corrigido |
+| P46 | Assumir que parava no meio não terminava | média | corrigido |
+| P47 | (da própria 0.12) sessão encerrada parecia falta de internet e a fila esperava sem fim | média | corrigido |
+| P48 | Consulta automática recusada parava as gravações | média | corrigido |
+| P49 | "Não gravou" com o atendimento já no CRM | média | corrigido |
+| P50 | (da própria 0.12) uma recusa isolada desligava o envio direto | média | corrigido |
+| P51 | (da própria 0.12) lote não via compromisso novo de outra pessoa | baixa | corrigido |
+| P52 | Fechar a página com gravação esperando não avisava | baixa | corrigido |
+| P53 | Relógio do computador acertado para trás prendia a gravação | baixa | corrigido |
+| P54 | (da própria 0.12) a aba do clique não avisava quando a outra gravava | baixa | corrigido |
+| P55 | Leitura que falhava se repetia sem parar e engolia cliques | alta | corrigido |
+| P56 | A janela não sabia do que você fazia pelos botões do CRM | média | corrigido |
+| P57 | A tentativa escolhida em Pôr na cadência era trocada sozinha | média | corrigido |
+| P58 | Lista de reserva deixava Clientes vazia | média | corrigido |
+| P59 | Card parado há uma semana era relido à toa | média | corrigido |
+| P60 | Conferência de pagamentos falhava em silêncio | média | corrigido |
+| P61 | Venda nova do mesmo cliente não era achada | média | corrigido |
+| P62 | Card continuava bloqueado depois de resolvido | média | corrigido |
+| P63 | Aviso automático do CRM tirava o card da cadência | média | corrigido |
+| P64 | (da própria 0.12) mensagem errada enquanto outra aba lia | baixa | corrigido |
+| P65 | Busca ignorava os filtros sem dizer | baixa | corrigido |
+| P66 | Pagamento saía da lista sem rastro | baixa | corrigido |
+| P67 | Dado guardado estragado impedia gravar | baixa | corrigido |
+| P68 | Sexta-feira Santa contava como dia útil | baixa | corrigido |
+| P69 | Cadência antiga podia voltar; histórico de outra venda bloqueava a leitura | baixa | corrigido |
+| P70 | Gravações demais no navegador durante a leitura | baixa | corrigido |
 
 ## Detalhes
 
@@ -61,10 +94,11 @@ Como ler: **medido no CRM** = visto no CRM real, só com leitura. **Simulado** =
 ### P02. Tela parada ao ler carteira grande
 - **Componente:** cadência guardada no navegador (`src/core/12`, `src/comercial/80`).
 - **O que acontecia:** cada card mostrado relia e conferia a cadência de todos os outros.
-- **Impacto:** 0,8 segundo de tela parada com 100 cards, 6,4 com 300 e de 37 a 43 com 600 (simulado). O CRM inteiro congela nesse tempo, porque a tela é a mesma.
+- **Impacto:** na primeira leitura, 1,0 segundo de trabalho da página com 100 cards, 5,4 com 300 e 18,5 com 600, em 186 travadas curtas, a maior de 0,16 segundo (simulado). Numa máquina mais lenta chegou a 43 segundos. O CRM trava junto, porque a tela é a mesma.
 - **Causa raiz:** leitura do armazenamento e conferência completa a cada consulta, com custo que cresce com o quadrado do número de cards.
 - **Solução:** o resultado conferido fica na memória enquanto o texto guardado e o dia não mudarem.
-- **Validação:** medição antes e depois em `DESEMPENHO.md`.
+- **Resultado:** 0,4, 1,3 e 3,7 segundos na versão final, com 2 travadas em 600 cards. Parte do ganho veio depois, no P70.
+- **Validação:** medição antes e depois em [DESEMPENHO.md](DESEMPENHO.md).
 
 ### P03. Dez pedidos para gravar um atendimento
 - **Componente:** gravação por trás (`src/janela/91-gravacao.js`).
@@ -121,9 +155,9 @@ Como ler: **medido no CRM** = visto no CRM real, só com leitura. **Simulado** =
 ### P11. Faixa redesenhada 8 vezes por segundo
 - **Componente:** card aberto (`src/crm/22`, `src/comercial/80`).
 - **O que acontecia:** cada redesenho da faixa mudava a página, e a mudança pedia outro redesenho.
-- **Impacto:** com um card aberto e nada acontecendo, de 3,4% (100 cards) a 10,2% (600 cards) de um núcleo do processador, por aba (simulado).
+- **Impacto:** com um card aberto e nada acontecendo, de 1,9% (100 cards) a 4,8% (600 cards) de um núcleo do processador, por aba, o tempo todo (simulado).
 - **Causa raiz:** o Gerenciador reagia às próprias mudanças.
-- **Solução:** a faixa só se redesenha quando algo do card muda. Uso parado: 0,6% a 1,3% com 300 e 600 cards.
+- **Solução:** a faixa só se redesenha quando algo do card muda. Uso parado: 0,3% a 0,6%.
 - **Validação:** medição e os cenários da faixa em `tests/atendimento.cjs`.
 
 ### P12. Pagamento novo sem aparecer em Hoje
@@ -217,8 +251,8 @@ Como ler: **medido no CRM** = visto no CRM real, só com leitura. **Simulado** =
 - **Como achei:** a medição das duas versões mostrou que o lote não tinha melhorado: 20 reagendamentos em 47,5 segundos na 0.11.1.1 e 49,2 na primeira forma da 0.12.0.0, com 15 leituras em bloco para 20 cards.
 - **Causa raiz:** duas. O painel antigo confere o lote inteiro de uma vez; a interface nova conferia um por um. E cada conferência jogava fora a leitura em bloco feita para o lote, porque a mesma rotina servia para "o CRM respondeu, falta ver" e para "a resposta se perdeu".
 - **Solução:** uma leitura em bloco antes, os envios em sequência e uma leitura em bloco no fim. Quem não aparecer confirmado nela é relido sozinho, como antes, e nada é dado como gravado sem prova. Os 6 segundos do Desfazer passaram a adiantar a leitura dos cards que a janela ainda não conhece.
-- **Resultado simulado (100 cards, já com os 6 segundos do Desfazer):** reagendar 20 de 47,5 para 23,3 segundos; etapa de 20 de 35,3 para 19,8; perder 10 de 21,8 para 14,5. Pedidos: 100, 60 e 30 para 42, 23 e 13.
-- **Validação:** `tests/lote-janela.cjs` (8 cenários, entre eles fechar a página no meio da conferência e o CRM responder que salvou sem ter salvo).
+- **Resultado simulado (100 cards, já com os 6 segundos do Desfazer):** na versão final, reagendar 20 de 47,5 para 24,1 segundos; etapa de 20 de 35,3 para 22,0; perder 10 de 21,8 para 14,5. Pedidos: 100, 60 e 30 para 43, 28 e 13. No fim do primeiro ciclo os dois primeiros estavam um pouco mais rápidos (23,4 e 19,5); a diferença é o preço da correção do P41.
+- **Validação:** `tests/lote-janela.cjs` (13 cenários, contando os do segundo ciclo, entre eles fechar a página no meio da conferência e o CRM responder que salvou sem ter salvo).
 
 ### P36. Um cliente só esperava o lote
 - **Componente:** fila de gravação. **O que acontecia:** a fila seguia a ordem de chegada. Um "Não respondeu" dado durante um lote de 45 só era gravado depois dos 45. **Solução:** ação de um cliente só passa na frente do que falta do lote. **Validação:** `tests/lote-janela.cjs`.
@@ -231,3 +265,163 @@ Como ler: **medido no CRM** = visto no CRM real, só com leitura. **Simulado** =
 
 ### P39. Aviso contando a menos
 - **Componente:** aviso do fim do lote. **O que acontecia:** o aviso contava textos diferentes; dois clientes com o mesmo nome valiam um. **Solução:** conta as gravações. **Validação:** `tests/lote-janela.cjs`.
+
+## Segunda auditoria: P40 a P70
+
+Achados por dois revisores independentes e pela minha própria segunda leitura, sobre a versão que saiu do primeiro ciclo. "Onde nasceu" diz se o defeito já estava na 0.11.1.1, a versão publicada, ou se foi criado pela própria 0.12. Os nascidos na 0.12 nunca chegaram a ser publicados: são 6 dos 31 (P41, P47, P50, P51, P54 e P64). Os outros 25 já estavam na versão em uso.
+
+### P40. Clique duplo gravava também no cliente seguinte
+- **Componente:** listas Hoje e Cadência e botões das fichas (`src/janela/92`, `src/interface/95`).
+- **Onde nasceu:** já estava na 0.11.1.1. Repeti na versão publicada: 4 de 8 cliques duplos gravaram em dois clientes (simulado).
+- **O que acontecia:** depois do clique, o cliente saía da lista na hora e o seguinte ocupava o lugar, com o botão embaixo do seu mouse. O segundo clique caía nele. Com o Enter segurado, um dos testes gravou em 11 clientes.
+- **Impacto:** um atendimento que não existiu entra no histórico de um cliente de verdade, com a próxima data trocada.
+- **Causa raiz:** a tela mudava entre um clique e outro, e nada separava um clique duplo de dois cliques.
+- **Solução:** o segundo clique do clique duplo e a tecla segurada são ignorados. Enquanto o botão do mouse está apertado, a lista não muda de lugar.
+- **Validação:** 0 de 8 na versão final, nas mesmas condições. Cenários em `tests/interface.cjs`.
+
+### P41. O lote gravava por cima de uma mudança recente
+- **Componente:** conferência em bloco dos lotes (`src/janela/91`).
+- **Onde nasceu:** na 1ª auditoria. Foi o preço da conferência em bloco (P35): a leitura valia 60 segundos.
+- **O que acontecia:** você marcava 20 clientes para reagendar e, nos segundos seguintes, atendia um deles em outra aba ou pelo botão do CRM. O lote não percebia e trocava a data que você tinha acabado de marcar.
+- **Solução:** a conferência vale 15 segundos. Qualquer gravação sua, em qualquer aba ou pelos botões do CRM, cancela a conferência daquele card, e ele é relido antes de gravar.
+- **Custo:** o lote de 20 etapas ficou 2,5 segundos mais lento do que no fim da 1ª auditoria. Continua 38% mais rápido que a 0.11.1.1.
+- **Limite que sobra:** uma mudança feita por **outra pessoa**, em outro computador, nos 15 segundos antes da gravação daquele card, não é percebida na hora. Na próxima ação, o Gerenciador avisa que o card tem dois compromissos.
+- **Validação:** 5 cenários em `tests/lote-janela.cjs`, que reprovam a versão da 1ª auditoria.
+
+### P42. Um card sem permissão prendia a fila inteira
+- **Componente:** fila de gravação. **Onde nasceu:** já estava na 0.11.1.1 (simulado na versão publicada).
+- **O que acontecia:** quando o CRM recusava um card por permissão (403), o Gerenciador entendia que o problema era da sua sessão: parava tudo e pedia para recarregar a página. Num lote com vários recusados, pedia uma recarga por card.
+- **Solução:** ele lê o card de novo. Se a leitura funciona, a recusa é só daquele card: ele fica de lado com o motivo e os outros seguem. Três recusas seguidas no mesmo lote param o lote e mostram uma tela só.
+- **Validação:** `tests/crm-doente.cjs`.
+
+### P43. CRM fora do ar marcava o lote inteiro como não gravado
+- **Componente:** fila de gravação. **Onde nasceu:** já estava na 0.11.1.1 (simulado na versão publicada).
+- **O que acontecia:** com o CRM fora do ar por um minuto e meio, cada card do lote esgotava as tentativas e ia para Para conferir, inclusive os que já tinham entrado. Tentar de novo era um por um.
+- **Causa raiz:** o programa não separava "este card tem problema" de "o CRM inteiro não responde".
+- **Solução:** se nada responde, a fila inteira espera e tenta de novo em intervalos de 2 segundos a 1 minuto. O card só leva a culpa quando o CRM responde a outras coisas e não a ele. Para conferir ganhou botões para tentar ou descartar todos de uma vez.
+- **Validação:** 3 minutos fora do ar no meio de um lote de 8: os 8 gravados uma vez cada (`tests/crm-doente.cjs`).
+
+### P44. Reagendar passava por cima da data que outra pessoa mudou
+- **Componente:** fila de gravação. **Onde nasceu:** já estava na 0.11.1.1 (simulado na versão publicada). O lote pôs 04/01 por cima do 13/01 que outra pessoa tinha marcado.
+- **O que acontecia:** a conferência olhava só o número do compromisso. Se alguém tivesse levado o mesmo compromisso para outra data, o número era igual e a data nova era trocada.
+- **Solução:** confere também a data que você viu na tela.
+- **Validação:** `tests/lote-janela.cjs`.
+
+### P45. Recusa clara tratada como resposta perdida
+- **Componente:** adiar, etapa, tag, responsável e perda. **Onde nasceu:** já estava na 0.11.1.1 (simulado na versão publicada).
+- **O que acontecia:** quando o CRM dizia "campo inválido" ou "card mudou", o Gerenciador ficava 90 segundos relendo o card à espera de uma gravação que não viria.
+- **Solução:** os códigos 400, 404, 405, 409 e 422 são recusa, e o motivo aparece na hora.
+- **Validação:** `tests/unit.cjs` e `tests/crm-doente.cjs`.
+
+### P46. Assumir que parava no meio não terminava
+- **Componente:** Tag e responsável. **Onde nasceu:** já estava na 0.11.1.1 (simulado na versão publicada). Ao tentar de novo: "O card mudou de responsável no CRM. Descarte e refaça."
+- **O que acontecia:** se o responsável mudasse e a tag falhasse, Tentar de novo recusava, porque o responsável já não era o de antes.
+- **Solução:** o que já foi feito conta como feito, e só o que falta é gravado.
+- **Validação:** 2 cenários em `tests/crm-doente.cjs`.
+
+### P47. Sessão encerrada parecia falta de internet
+- **Componente:** leitura e gravação. **Onde nasceu:** na 1ª auditoria. Na 0.11.1.1 a gravação ia para Para conferir com "Falha de rede ou sessão expirada", sem dizer qual das duas (simulado). Ao fazer a fila esperar a internet voltar (P09), criei uma espera sem fim para este caso.
+- **O que acontecia:** se o CRM respondesse com um desvio para a tela de entrada, o navegador só informava "falha de rede". A fila esperava para sempre uma internet que não tinha caído.
+- **Solução:** depois de uma falha dessas, um pedido curto descobre se há desvio e pede para recarregar.
+- **Situação do CRM:** o desvio é o comportamento comum desse tipo de sistema, mas **não foi visto no CRM real**. Os códigos 401 e 419, vistos, já eram reconhecidos.
+- **Validação:** `tests/crm-doente.cjs`.
+
+### P48. Consulta automática recusada parava as gravações
+- **Componente:** proteção de tráfego. **Onde nasceu:** já estava na 0.11.1.1 (simulado na versão publicada).
+- **O que acontecia:** três recusas por permissão em um minuto pausam tudo. As consultas que o próprio CRM repete entravam nessa conta.
+- **Solução:** só contam os pedidos do Gerenciador.
+- **Validação:** `tests/crm-doente.cjs`.
+
+### P49. "Não gravou" com o atendimento já no CRM
+- **Componente:** fila de gravação. **Onde nasceu:** já estava na 0.11.1.1 (simulado na versão publicada).
+- **O que acontecia:** o atendimento e o novo contato entravam, e o CRM recusava concluir o compromisso anterior. A tela dizia que nada tinha sido gravado. Quem tentasse de novo pela mão duplicava.
+- **Solução:** a tela diz o que entrou e o que falta.
+- **Validação:** `tests/crm-doente.cjs`.
+
+### P50. Uma recusa isolada desligava o envio direto
+- **Componente:** envio direto. **Onde nasceu:** na 1ª auditoria.
+- **O que acontecia:** uma única recusa, por um motivo daquele card, fazia todas as gravações seguintes voltarem ao caminho lento até a versão seguinte.
+- **Solução:** precisa acontecer em 3 cards diferentes. Uma gravação direta aceita zera a conta.
+- **Validação:** `tests/crm-doente.cjs`.
+
+### P51. Lote sobre compromisso de outra pessoa
+- **Componente:** conferência em bloco. **Onde nasceu:** na 1ª auditoria. **O que acontecia:** o lote não percebia que outra pessoa tinha marcado mais um compromisso no card. **Solução:** o card fica de fora, com o motivo. **Validação:** `tests/lote-janela.cjs`.
+
+### P52. Fechar a página com gravação esperando
+- **Componente:** fila de gravação. **Onde nasceu:** já estava na 0.11.1.1, sempre que a fila esperava por algo (pelo código). **O que acontecia:** nada avisava, e o que faltava só era gravado quando você abrisse o Kanban de novo. **Solução:** o navegador pergunta antes de fechar, só se houver algo esperando. **Validação:** `tests/crm-doente.cjs`.
+
+### P53. Relógio do computador acertado para trás
+- **Componente:** fila de gravação e sessão. **Onde nasceu:** já estava na 0.11.1.1 (simulado na versão publicada). **O que acontecia:** se o relógio voltasse uma hora com uma resposta perdida, o pedido ficava parado essa hora; e a página nova podia nascer com "sessão expirada". **Solução:** marcas do futuro são descartadas. **Validação:** `tests/crm-doente.cjs`.
+
+### P54. A aba do clique não avisava quando a outra gravava
+- **Componente:** várias abas. **Onde nasceu:** na 1ª auditoria. **Solução:** o aviso aparece na aba em que você clicou. **Validação:** `tests/crm-doente.cjs`.
+
+### P55. Leitura que falhava se repetia sem parar
+- **Componente:** leitura da carteira (`src/interface/98`). **Onde nasceu:** já estava na 0.11.1.1 (simulado na versão publicada).
+- **O que acontecia:** a releitura dos 15 minutos, quando falhava, recomeçava a cada 0,4 segundo. A proteção de tráfego segurava os pedidos, mas a lista era redesenhada duas vezes por segundo, e o botão sumia entre apertar e soltar o mouse. "Parar" não parava: a leitura recomeçava em seguida, do zero.
+- **Impacto:** 13 e 14 de 40 cliques se perderam na versão publicada, em duas rodadas (simulado). Você clicava e nada acontecia, justo quando o CRM estava com problema.
+- **Solução:** hora marcada para tentar de novo, escrita na tela. Parar vale por 15 minutos.
+- **Validação:** 0 de 40 cliques perdidos e 2 redesenhos em 10 segundos, contra 22 (simulado, duas rodadas de cada). `tests/leitura.cjs`.
+
+### P56. A janela não sabia do que você fazia pelos botões do CRM
+- **Componente:** janela e card aberto. **Onde nasceu:** já estava na 0.11.1.1 (simulado na versão publicada).
+- **O que acontecia:** você registrava um atendimento pelo formulário do próprio CRM, e a janela continuava mostrando aquele cliente como pendente por até 15 minutos.
+- **Solução:** quando um botão do CRM grava num card, a janela relê só aquele card e avisa as outras abas.
+- **Validação:** `tests/interface.cjs`.
+
+### P57. Escolha da tentativa trocada sozinha
+- **Componente:** ficha Pôr na cadência, em Renovações. **Onde nasceu:** já estava na 0.11.1.1 (simulado na versão publicada). **O que acontecia:** você escolhia "3ª tentativa", o histórico do card chegava um segundo depois e a escolha voltava para a sugerida. **Solução:** a sua escolha vale. **Validação:** `tests/leitura.cjs`.
+
+### P58. Lista de reserva deixava Clientes vazia
+- **Componente:** leitura da carteira. **Onde nasceu:** já estava na 0.11.1.1 (simulado na versão publicada). **O que acontecia:** quando o Kanban falhava e a lista antiga do CRM entrava no lugar, ela não dizia o responsável de cada card. Clientes aparecia vazia e um card sem dono podia entrar como seu. **Solução:** só entra card com responsável escrito, e a aba Clientes funciona. **Validação:** `tests/leitura.cjs`.
+
+### P59. Card parado há uma semana sumia da memória
+- **Componente:** histórico guardado. **Onde nasceu:** já estava na 0.11.1.1 (pelo código). **O que acontecia:** a validade de 7 dias contava da última leitura do histórico, e não do último uso. Cards sem mudança eram relidos à toa (9 de 10, simulado). **Solução:** card conferido como igual renova a validade. **Validação:** `tests/leitura.cjs`.
+
+### P60. Pagamentos falhavam em silêncio
+- **Componente:** monitor de pagamentos. **Onde nasceu:** já estava na 0.11.1.1 (pelo código). **O que acontecia:** se a conferência falhasse, a tela continuava com a lista velha, sem hora e sem aviso. **Solução:** as duas telas dizem a hora, o motivo da falha e quando foi a última conferência boa. **Validação:** `tests/leitura.cjs`.
+
+### P61. Venda nova do mesmo cliente não era achada
+- **Componente:** monitor de pagamentos. **Onde nasceu:** já estava na 0.11.1.1 (pelo código). **O que acontecia:** depois de achar um card do cliente, o monitor não procurava outro. Se a venda nova estivesse num card criado depois, ela não aparecia. **Solução:** sem card aberto conhecido, procura de novo uma vez por hora, ou na hora se você tocar em Conferir agora. **Validação:** `tests/leitura.cjs`.
+
+### P62. Card continuava bloqueado depois de resolvido
+- **Componente:** leitura da carteira. **Onde nasceu:** já estava na 0.11.1.1 (simulado na versão publicada). **O que acontecia:** card com dois compromissos fica bloqueado, o que está certo. Mas, resolvido o segundo, ele continuava bloqueado se a rotina da madrugada do CRM tivesse mexido no card. **Solução:** esses cards são sempre relidos. **Validação:** `tests/leitura.cjs`.
+
+### P63. Aviso automático do CRM tirava o card da cadência
+- **Componente:** regras da cadência. **Onde nasceu:** já estava na 0.11.1.1 (pelo código). **O que acontecia:** num navegador sem a cadência guardada, a nota automática "Tarefa alterada" era lida como atendimento seu. **Solução:** aviso do sistema não conta. **Validação:** `tests/unit.cjs`.
+
+### P64. Mensagem errada enquanto outra aba lia
+- **Componente:** leitura da carteira. **Onde nasceu:** na 1ª auditoria, quando uma aba só passou a ler por todas. **O que acontecia:** a aba dizia "Toque em Atualizar", o que não adiantava. **Solução:** diz que outra aba está lendo, e recebe a lista dela. **Validação:** `tests/leitura.cjs`.
+
+### P65. Busca ignorava os filtros sem dizer
+- **Componente:** aba Clientes. **Onde nasceu:** já estava na 0.11.1.1 (simulado na versão publicada). **Solução:** a busca diz que procura no funil inteiro e devolve os filtros quando você a apaga. **Validação:** `tests/leitura.cjs`.
+
+### P66. Pagamento que saía da lista sem rastro
+- **Componente:** monitor de pagamentos. **Onde nasceu:** já estava na 0.11.1.1 (pelo código). **Solução:** a tela diz quem saiu sozinho e por quê, e o Visto ganhou Desfazer. **Validação:** `tests/leitura.cjs`.
+
+### P67. Dado guardado estragado impedia gravar
+- **Componente:** histórico guardado. **Onde nasceu:** já estava na 0.11.1.1 (simulado na versão publicada). **O que acontecia:** se o texto guardado no navegador se corrompesse, nenhuma gravação saía até o F5. **Solução:** o texto estragado é descartado e o histórico volta do CRM. **Validação:** `tests/leitura.cjs`.
+
+### P68. Sexta-feira Santa contava como dia útil
+- **Componente:** datas da cadência e dos lotes. **Onde nasceu:** já estava na 0.11.1.1: a lista só tinha feriados de data fixa. **Impacto:** em 26/03/2027, retornos cairiam num feriado. **Solução:** a data é calculada para qualquer ano. Carnaval e Corpus Christi são ponto facultativo e continuam como dia útil: é uma decisão sua. **Validação:** 12 anos conferidos em `tests/unit.cjs`.
+
+### P69. Cadência antiga podia voltar e histórico de outra venda bloqueava a leitura
+- **Componente:** regras da cadência e histórico. **Onde nasceu:** já estava na 0.11.1.1 (pelo código). **O que acontecia:** num navegador novo, uma nota de tentativa com mais de 90 dias punha o card de volta na cadência; e um item de outra oportunidade no histórico impedia ler o card. **Solução:** nota velha não vale; o item de fora é ignorado. **Validação:** `tests/unit.cjs`.
+
+### P70. Gravações demais no navegador durante a leitura
+- **Componente:** cadência e histórico guardados. **Onde nasceu:** já estava na 0.11.1.1 (cadência). **O que acontecia:** a primeira leitura de 600 cards seus escrevia 620 vezes a cadência (18 MB) e 135 vezes o histórico (14 MB). **Solução:** as mudanças da mesma leitura vão juntas: 134 vezes (4 MB) e 7 vezes (0,8 MB). **Validação:** `tests/leitura.cjs` e a medição de processador em [DESEMPENHO.md](DESEMPENHO.md).
+
+## Pontos levantados que não mudei
+
+| Ponto | Por quê |
+|---|---|
+| Fazer outra ação durante os 6 segundos encerra o Desfazer do lote | É a regra atual. Mudar é decisão sua. |
+| A permissão de mudar etapa é conferida no primeiro card e vale para o lote | O CRM recusa um a um os que não puderem, e agora isso não prende mais a fila (P42). |
+| Carnaval e Corpus Christi como dia útil | São ponto facultativo. Depende de você. |
+
+## O que os revisores tentaram quebrar e não conseguiram
+
+- Cerca de 7.500 gravações simuladas em 32 rodadas, com três abas, F5, aba fechada, internet caindo, resposta perdida e o CRM devolvendo 500, 502, 503, 409, 429, 401 e 419. Sem ninguém mexendo no mesmo card por fora, nenhuma foi perdida, repetida ou dada como gravada sem estar.
+- Com a tela atrasada, nada foi gravado em card que tinha mudado no CRM.
+- 42 gravações de cadência em duas abas ao mesmo tempo, sem perda.
+- Dias úteis e virada de ano certos.

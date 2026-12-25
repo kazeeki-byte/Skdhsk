@@ -18,3 +18,5 @@ jobs:
         run: node --check sphubs-gerenciador.user.js
       - name: Testes rápidos (sem navegador)
         run: node tests/unit.cjs
+      - name: Proteção de tráfego (relógio simulado, sem navegador)
+        run: node tests/trafego.cjs
