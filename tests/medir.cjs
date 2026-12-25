@@ -28,12 +28,13 @@ async function marcar(p,ks){await p.evaluate(ks=>{for(const k of ks)document.que
  console.log('Versão: '+(process.env.SPHUBS||'do repositório')+' · '+CARDS+' cards · '+N+' amostras'+(process.env.CONSULTAS?' · com as consultas automáticas do CRM':'')+(ABAS>1?' · '+ABAS+' abas':''));
  // Leitura da carteira: navegador novo, F5, Atualizar e outra aba.
  if(!SO||SO.test('Abrir F5 Atualizar segunda aba'))for(let i=0;i<Math.min(N,3);i++){
-  const s=nova(),cx=await contexto(browser,s),p=await aba(cx,s,{ligar:false}),l=(nova.l=nova.l||[[],[],[],[]]),lido=()=>p.j.getByText(/^Lido às/).waitFor({timeout:300000});
+  const s=nova(),cx=await contexto(browser,s),p=await aba(cx,s,{ligar:false}),l=(nova.l=nova.l||[[],[],[],[],[]]),lido=()=>p.j.getByText(/^Lido às/).waitFor({timeout:300000});
   l[0].push(await amostra(p,s,async()=>{await p.ligar();await lido();},{gravar:false}));
-  l[1].push(await amostra(p,s,async()=>{await p.recarregar();await lido();},{gravar:false}));
-  l[2].push(await amostra(p,s,async()=>{await p.b('Atualizar').click();await p.j.getByText(/^Lendo/).first().waitFor({timeout:4000}).catch(()=>{});await lido();},{gravar:false}));
-  l[3].push(await amostra(p,s,async()=>{const q=await aba(cx,s,{ligar:false});await q.ligar();await q.j.getByText(/^Lido às/).waitFor({timeout:300000});},{gravar:false}));
-  await cx.close();if(i===Math.min(N,3)-1)['Abrir pela primeira vez no navegador','F5 sem nada mudado','Botão Atualizar sem nada mudado','Abrir uma segunda aba'].forEach((n,j)=>guarda(n,l[j]));
+  l[1].push(await amostra(p,s,async()=>{await p.recarregar();await p.b('Não respondeu').first().waitFor({timeout:300000});},{gravar:false}));await lido();
+  l[2].push(await amostra(p,s,async()=>{await p.recarregar();await lido();},{gravar:false}));
+  l[3].push(await amostra(p,s,async()=>{await p.b('Atualizar').click();await p.j.getByText(/^Lendo/).first().waitFor({timeout:4000}).catch(()=>{});await lido();},{gravar:false}));
+  l[4].push(await amostra(p,s,async()=>{const q=await aba(cx,s,{ligar:false});await q.ligar();await q.j.getByText(/^Lido às/).waitFor({timeout:300000});},{gravar:false}));
+  await cx.close();if(i===Math.min(N,3)-1)['Abrir pela primeira vez no navegador','F5 até a lista do dia aparecer','F5 sem nada mudado, até o fim da leitura','Botão Atualizar sem nada mudado','Abrir uma segunda aba'].forEach((n,j)=>guarda(n,l[j]));
  }
  const s=nova(),cx=await contexto(browser,s),p=await aba(cx,s,{ligar:false});await p.ligar();await p.j.getByText(/^Lido às/).waitFor({timeout:300000});for(let i=1;i<ABAS;i++){const q=await aba(cx,s,{ligar:false});await q.ligar();await q.j.getByText(/^Lido às/).waitFor({timeout:300000});}await p.bringToFront();await parado(s);
  const A=dos(2),B=dos(3),C=dos(4),grava=(k,re)=>p.ficha.getByRole('button',{name:re}).click(),cartao=p.locator('[data-sphubs-card]');
