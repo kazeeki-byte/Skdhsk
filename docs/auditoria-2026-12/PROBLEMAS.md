@@ -2,11 +2,11 @@
 
 Auditoria de dezembro de 2026. Versão de origem: 0.11.1.1, a publicada. Versão com as correções: 0.12.0.0 (não publicada).
 
-Como ler as evidências: **medido no CRM** = visto no CRM real, só com leitura. **Simulado** = reproduzido contra o CRM fictício dos testes, com os tempos medidos no CRM real. **Pelo código** = confirmado lendo o código, sem reprodução. Nenhuma correção foi ainda usada com gravação no CRM real: isso depende da sua autorização. "Corrigido", aqui, quer dizer corrigido no código e conferido como a linha Validação diz.
+Como ler as evidências: **medido no CRM** = visto no CRM real, só com leitura. **Ensaio no CRM real** = a 0.12 rodando no CRM real com o envio de gravações desligado. **Simulado** = reproduzido contra o CRM fictício dos testes, com os tempos medidos no CRM real. **Pelo código** = confirmado lendo o código, sem reprodução. Nenhuma correção foi ainda usada com gravação no CRM real: isso depende da sua autorização. "Corrigido", aqui, quer dizer corrigido no código e conferido como a linha Validação diz.
 
 ## Resumo
 
-70 problemas: 2 críticos, 15 altos, 36 médios e 17 baixos. 60 já existiam (um deles, o P28, nos testes) e 10 nasceram nas minhas próprias mudanças, corrigidos antes de qualquer publicação. Do P01 ao P39 são da primeira auditoria; do P40 ao P70, da segunda.
+74 problemas: 2 críticos, 16 altos, 37 médios e 19 baixos. 64 já existiam (um deles, o P28, nos testes) e 10 nasceram nas minhas próprias mudanças, corrigidos antes de qualquer publicação. Do P01 ao P39 são da primeira auditoria; do P40 ao P70, da segunda; do P71 ao P74, do ensaio no CRM real e da repetição dos testes, no fim.
 
 | Nº | Problema | Gravidade | Situação |
 |---|---|---|---|
@@ -80,6 +80,10 @@ Como ler as evidências: **medido no CRM** = visto no CRM real, só com leitura.
 | P68 | Sexta-feira Santa contava como dia útil | baixa | corrigido |
 | P69 | Cadência antiga podia voltar; histórico de outra venda bloqueava a leitura | baixa | corrigido |
 | P70 | Gravações demais no navegador durante a leitura | baixa | corrigido |
+| P71 | A lista do dia só aparecia depois dos dois funis lidos | alta | corrigido |
+| P72 | A conferência de pagamentos disputava a vez com a leitura dos clientes | média | corrigido |
+| P73 | Trocar de funil logo ao abrir era desfeito | baixa | corrigido |
+| P74 | Assistente Comercial aberto à mão às vezes fechava na hora | baixa | corrigido |
 
 ## Primeira auditoria: P01 a P39
 
@@ -821,6 +825,54 @@ Achados por dois revisores independentes e pela minha própria segunda leitura, 
 - **Validação:** `tests/leitura.cjs` e a medição de processador, em [DESEMPENHO.md](DESEMPENHO.md).
 - **Situação:** corrigido.
 
+## Ensaio no CRM real: P71 a P74
+
+Achados depois das duas auditorias, quando a 0.12 rodou no CRM real só com leitura (como foi feito está em [DESEMPENHO.md](DESEMPENHO.md)) e quando todos os testes foram repetidos. Os quatro já estavam na 0.11.1.1. A simulação não tinha apontado o P71 e o P72 porque eu media só até o fim da leitura, e não quando a lista aparecia.
+
+### P71. Lista do dia só depois dos dois funis lidos
+- **Componente:** leitura da carteira (`src/janela/90-leitura.js`) e Hoje (`src/interface/96-app.js`).
+- **Onde nasceu:** já estava na 0.11.1.1.
+- **O que acontecia:** ao abrir ou dar F5, a janela dizia "Lendo seus clientes no CRM…" e ficava sem lista até ler o Comercial e Renovações inteiros.
+- **Impacto:** 14,4 segundos sem saber com quem falar, a cada F5 no Comercial (medido no CRM, 318 cards). Na 0.12 antes desta correção, 10,4.
+- **Causa raiz:** o que era lido só ia para a tela no fim, para nunca mostrar lista pela metade. E a ordem era sempre Comercial primeiro, mesmo com você em Renovações.
+- **Evidência:** medido no CRM com as duas versões, 4 vezes cada.
+- **Solução:** o funil da tela é lido primeiro e aparece assim que chega inteiro. O outro vem depois. Funil pela metade continua não aparecendo.
+- **Validação:** `tests/leitura.cjs` (4 cenários; 3 reprovam a versão anterior) e CRM real: 2,1 segundos no Comercial e 9,6 em Renovações, que tem mais de 200 cards numa etapa só.
+- **Situação:** corrigido e conferido no CRM real.
+
+### P72. Pagamentos disputando a vez com a leitura
+- **Componente:** monitor de pagamentos (`src/financeiro/62-monitor-pagamentos.js`).
+- **Onde nasceu:** já estava na 0.11.1.1.
+- **O que acontecia:** depois do F5, a conferência automática de pagamentos começava no meio da leitura dos clientes, e as duas se revezavam no CRM.
+- **Impacto:** a leitura completa terminava de 3 a 4 segundos mais tarde (medido no CRM).
+- **Causa raiz:** a conferência só esperava a leitura dos seus cards. A dos cards de todos do funil, que vem em seguida, ficava de fora da conta.
+- **Evidência:** ordem dos pedidos vista no CRM real.
+- **Solução:** a conferência que anda sozinha espera a leitura terminar, no máximo 2 minutos. O botão Conferir continua valendo na hora.
+- **Validação:** `tests/leitura.cjs` (1 cenário) e CRM real: a leitura terminou aos 13,7 segundos e os pagamentos começaram aos 15,3.
+- **Situação:** corrigido e conferido no CRM real.
+
+### P73. Troca de funil desfeita logo ao abrir
+- **Componente:** troca de funil (`src/interface/98-janela-e-card.js`).
+- **Onde nasceu:** já estava na 0.11.1.1.
+- **O que acontecia:** quem trocava de Comercial para Renovações nos primeiros 0,4 segundo voltava sozinho para o Comercial.
+- **Impacto:** pequeno: um segundo clique resolvia.
+- **Causa raiz:** o programa ainda não tinha anotado o funil da página e tomava a primeira conferência por uma troca feita no CRM.
+- **Evidência:** apareceu ao escrever o teste do P71 (simulado).
+- **Solução:** o funil da página é anotado já na abertura.
+- **Validação:** `tests/leitura.cjs`.
+- **Situação:** corrigido.
+
+### P74. Assistente aberto à mão fechava na hora
+- **Componente:** painéis do card (`src/crm/22-paineis-e-reagendar-nativo.js`).
+- **Onde nasceu:** já estava na 0.11.1.1, desde a 0.8.14.0.
+- **O que acontecia:** com o computador ocupado, abrir o Assistente Comercial logo depois do card às vezes fechava o painel de novo.
+- **Impacto:** pequeno: um segundo clique resolvia.
+- **Causa raiz:** o programa anotava que foi você um instante depois do clique, e nesse intervalo o recolher automático podia passar na frente.
+- **Evidência:** um teste antigo falhou na repetição de todos os testes. Reproduzido com o computador ocupado de propósito (simulado).
+- **Solução:** a anotação é feita no próprio clique.
+- **Validação:** `tests/atendimento.cjs`, com um cenário novo que reprova a versão publicada.
+- **Situação:** corrigido.
+
 ## Pontos levantados que não mudei
 
 | Ponto | Por quê |
@@ -828,6 +880,7 @@ Achados por dois revisores independentes e pela minha própria segunda leitura, 
 | Fazer outra ação durante os 6 segundos encerra o Desfazer do lote | É a regra atual. Mudar é decisão sua. |
 | A permissão de mudar etapa é conferida no primeiro card e vale para o lote | O CRM recusa um a um os que não puderem, e agora isso não prende mais a fila (P42). |
 | Carnaval e Corpus Christi como dia útil | São ponto facultativo. Depende de você. |
+| A cada F5, os cards dos pagamentos ainda na lista são procurados de novo: cerca de 40 segundos para 12 (medido no CRM) | Vem depois da leitura, com 1,5 segundo de pausa entre um cliente e outro, e não segura a sua lista. Guardar o resultado pouparia pedidos, mas logo depois do F5 você veria informação velha: venda que já foi para Ganho ainda como "Falta marcar Ganho". |
 
 ## O que os revisores tentaram quebrar e não conseguiram
 

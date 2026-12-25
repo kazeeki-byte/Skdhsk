@@ -1,8 +1,8 @@
 # Inventário das funções
 
-Auditoria de dezembro de 2026, versão 0.12.0.0 (não publicada), atualizado no fim da 2ª auditoria. 49 funções, com as mesmas 14 respostas para cada uma.
+Auditoria de dezembro de 2026, versão 0.12.0.0 (não publicada), atualizado depois do ensaio no CRM real. 49 funções, com as mesmas 14 respostas para cada uma.
 
-Como ler: "simulado" é o CRM fictício dos testes, com os tempos medidos no CRM real. Os números P01 a P70 estão em [PROBLEMAS.md](PROBLEMAS.md). Tempos em [DESEMPENHO.md](DESEMPENHO.md).
+Como ler: "simulado" é o CRM fictício dos testes, com os tempos medidos no CRM real. Os números P01 a P74 estão em [PROBLEMAS.md](PROBLEMAS.md). Tempos em [DESEMPENHO.md](DESEMPENHO.md).
 
 ## Interface nova
 
@@ -37,31 +37,31 @@ Como ler: "simulado" é o CRM fictício dos testes, com os tempos medidos no CRM
 4. **Componentes:** `src/interface/96-app.js`, `98-janela-e-card.js`. Regras de posição puras em `ifPlace` (`<pure:interface>`).
 5. **Conversa com o CRM:** Nenhuma.
 6. **Interação:** Clique, arraste e teclado. O que se digita nela não chega ao CRM.
-7. **Problemas encontrados:** Nenhum defeito. A janela era conferida 2,5 vezes por segundo mesmo parada.
+7. **Problemas encontrados:** P73: trocar de funil no instante em que a página abria era desfeito. A janela era conferida 2,5 vezes por segundo mesmo parada.
 8. **Riscos:** O CRM mudar a posição dos próprios botões e a janela cobrir algo.
 9. **Oportunidade de otimização:** Parar a conferência com a aba escondida (já era assim).
 10. **Desempenho:** 22 ms de processador em 15 segundos parada, sem card aberto (simulado, 100 cards).
-11. **Testes:** `interface.cjs` (mover, arrastar, abrir e recolher nunca saem da tela), `unit.cjs`.
-12. **O que mudou nesta auditoria:** Nada na aparência nem no jeito de usar.
-13. **Como foi validado:** Navegador real, contra o CRM fictício.
+11. **Testes:** `interface.cjs` (mover, arrastar, abrir e recolher nunca saem da tela), `unit.cjs`, `leitura.cjs`.
+12. **O que mudou nesta auditoria:** A troca de funil logo ao abrir vale. Nada na aparência nem no jeito de usar.
+13. **Como foi validado:** Navegador real, contra o CRM fictício. As quatro abas também abriram no CRM real.
 14. **Resultado:** Mantida como estava.
 
 ### Leitura da carteira
 
 1. **Para que serve:** Saber, sem você pedir, quais são os seus clientes, em que tentativa estão e quando é o próximo contato.
-2. **Como funciona:** Pede ao CRM a lista do Kanban, com os seus cards e depois os de todos. Compara a data da última mudança de cada card com o que já conhece e só relê o histórico de quem mudou. Uma aba lê; as outras recebem pronto.
+2. **Como funciona:** Pede ao CRM a lista do Kanban, com os seus cards e depois os de todos. O funil da tela vem primeiro e aparece assim que chega. Compara a data da última mudança de cada card com o que já conhece e só relê o histórico de quem mudou. Uma aba lê; as outras recebem pronto.
 3. **Dados que usa:** Número do card, tentativas e datas ficam no navegador. Nome, valor e etapa ficam só na memória da aba.
 4. **Componentes:** `src/janela/90-leitura.js`, `93-entre-abas.js`, `src/crm/25` (páginas do quadro).
 5. **Conversa com o CRM:** `GET kanban/data`, `GET kanban/stage_cards`, `GET opportunity_center/timeline/ID` só de quem mudou. Deixou de usar `cards-status`, a rota mais lenta.
 6. **Interação:** Automática ao abrir; botão Atualizar para pedir na hora.
-7. **Problemas encontrados:** P02, P05, P19 e P30: relia tudo a cada abertura, travava a tela com carteira grande e uma aba apagava o que a outra tinha lido. A lista de reserva não tinha limite de tempo (P06). Depois: P34, P37 e P38. Na 2ª auditoria: P55, P58, P59, P62, P64, P67, P69 e P70.
-8. **Riscos:** Se o CRM parar de informar a data da última mudança, o card volta a ser relido por inteiro (mais lento, nunca errado).
+7. **Problemas encontrados:** P02, P05, P19 e P30: relia tudo a cada abertura, travava a tela com carteira grande e uma aba apagava o que a outra tinha lido. A lista de reserva não tinha limite de tempo (P06). Depois: P34, P37 e P38. Na 2ª auditoria: P55, P58, P59, P62, P64, P67, P69 e P70. No ensaio com o CRM real: P71.
+8. **Riscos:** Etapa com mais de 100 cards pede mais de um pedido ao CRM e demora mais. Se o CRM parar de informar a data da última mudança, o card volta a ser relido por inteiro (mais lento, nunca errado).
 9. **Oportunidade de otimização:** Feita. Possível no futuro: guardar o dia do último contato para o lote de cadência.
-10. **Desempenho:** F5: de 7,4 para 4,3 segundos. Segunda aba: de 7,5 para 1,2. Primeira leitura: de 18,7 para 16,7 (simulado, 100 cards).
+10. **Desempenho:** No CRM real, com 318 cards: lista do dia depois do F5 de 14,4 para 2,1 segundos no Comercial e de 15 para 9,6 em Renovações; leitura inteira de 24,9 para 13,8; segunda aba na hora, em vez de 22,4.
 11. **Testes:** `janela.cjs`, `abas.cjs`, `interface.cjs`, `unit.cjs` (`<pure:janela>`), `leitura.cjs`.
-12. **O que mudou nesta auditoria:** Leitura pela data de mudança, cache por card, uma aba por vez, carteira passada de aba em aba. Hora marcada para tentar de novo quando falha, Parar que para de verdade, lista de reserva correta, card com dois compromissos sempre relido e menos gravações no navegador.
-13. **Como foi validado:** A igualdade da data de mudança foi conferida no CRM real em 157 de 157 cards. O resto, no CRM fictício.
-14. **Resultado:** Menos pedidos, segunda aba pronta em 1 segundo e nenhuma repetição sem parar quando o CRM falha.
+12. **O que mudou nesta auditoria:** Funil da tela primeiro. Leitura pela data de mudança, cache por card, uma aba por vez, carteira passada de aba em aba. Hora marcada para tentar de novo quando falha, Parar que para de verdade, lista de reserva correta, card com dois compromissos sempre relido e menos gravações no navegador.
+13. **Como foi validado:** No CRM real, só leitura: a igualdade da data de mudança em 157 de 157 cards e a leitura inteira nos dois funis. As falhas, no CRM fictício.
+14. **Resultado:** Lista do dia em 2 segundos no Comercial, menos pedidos, segunda aba pronta na hora e nenhuma repetição sem parar quando o CRM falha.
 
 ### Hoje
 
@@ -71,13 +71,13 @@ Como ler: "simulado" é o CRM fictício dos testes, com os tempos medidos no CRM
 4. **Componentes:** `src/interface/96-app.js` (`ifHoje`).
 5. **Conversa com o CRM:** Nenhuma própria; usa o que já foi lido. O vencimento dos contratos só é lido quando você pede.
 6. **Interação:** Um toque por tarefa.
-7. **Problemas encontrados:** P12: pagamento novo não aparecia até outra coisa mudar. Na 2ª auditoria: P40 e P56.
-8. **Riscos:** As listas dependem da leitura completa; enquanto ela não termina, os números crescem.
+7. **Problemas encontrados:** P12: pagamento novo não aparecia até outra coisa mudar. Na 2ª auditoria: P40 e P56. No ensaio com o CRM real: P71.
+8. **Riscos:** Os clientes que mudaram desde a última vez e os cards de quem saiu entram um pouco depois da lista. Enquanto a leitura não termina, os números podem crescer.
 9. **Oportunidade de otimização:** Redesenhar só quando algo muda (já era assim).
 10. **Desempenho:** Na primeira leitura de 600 cards, a maior parada da tela é de 0,1 segundo (simulado).
 11. **Testes:** `interface.cjs`, `leitura.cjs`.
-12. **O que mudou nesta auditoria:** Passou a acompanhar o monitor de pagamentos. Clique duplo grava uma vez. A lista acompanha os botões do próprio CRM e a virada do dia.
-13. **Como foi validado:** CRM fictício.
+12. **O que mudou nesta auditoria:** A lista aparece sem esperar o outro funil. Passou a acompanhar o monitor de pagamentos. Clique duplo grava uma vez. A lista acompanha os botões do próprio CRM e a virada do dia.
+13. **Como foi validado:** CRM fictício e, só leitura, CRM real.
 14. **Resultado:** A lista diz a verdade na hora, e um clique vale um cliente.
 
 ### Clientes: busca e filtros
@@ -478,13 +478,13 @@ Como ler: "simulado" é o CRM fictício dos testes, com os tempos medidos no CRM
 4. **Componentes:** `src/financeiro/62-monitor-pagamentos.js`, `61`.
 5. **Conversa com o CRM:** `POST payments/table`, `POST invoices/table`, busca de cards e página do contrato.
 6. **Interação:** Visto, Cobrar e Abrir card.
-7. **Problemas encontrados:** P04, P06 (busca de card sem limite de tempo), P12, P13, P14 e P15. Na 2ª auditoria: P60, P61 e P66.
+7. **Problemas encontrados:** P04, P06 (busca de card sem limite de tempo), P12, P13, P14 e P15. Na 2ª auditoria: P60, P61 e P66. No ensaio com o CRM real: P72.
 8. **Riscos:** Muitos clientes novos juntos: a primeira conferência leva perto de 2 minutos (22 pagamentos, medido por você no CRM).
 9. **Oportunidade de otimização:** Feita: uma aba confere por todas.
-10. **Desempenho:** Com 2 abas, metade dos pedidos (simulado).
+10. **Desempenho:** Com 2 abas, metade dos pedidos (simulado). Conferir 12 pagamentos leva cerca de 40 segundos, com pausas (CRM real).
 11. **Testes:** `monitor.cjs` (9 cenários), `unit.cjs`, `leitura.cjs`.
-12. **O que mudou nesta auditoria:** Linha estranha fica de fora, valor parcial correto, uma aba só, busca de card com limite de tempo. Diz a hora, o motivo da falha e de quem é o card; acha venda em card novo.
-13. **Como foi validado:** CRM fictício; dois cenários falham na versão antiga.
+12. **O que mudou nesta auditoria:** Espera a leitura dos clientes. Linha estranha fica de fora, valor parcial correto, uma aba só, busca de card com limite de tempo. Diz a hora, o motivo da falha e de quem é o card; acha venda em card novo.
+13. **Como foi validado:** CRM fictício; dois cenários falham na versão antiga. A ordem com a leitura, também no CRM real.
 14. **Resultado:** Uma linha ruim não esconde mais os pagamentos, e falha não fica calada.
 
 ### Silenciar avisos do CRM e o som da agenda
@@ -512,13 +512,13 @@ Como ler: "simulado" é o CRM fictício dos testes, com os tempos medidos no CRM
 4. **Componentes:** `src/crm/22-paineis-e-reagendar-nativo.js`.
 5. **Conversa com o CRM:** Só clica nos botões do CRM.
 6. **Interação:** Automática.
-7. **Problemas encontrados:** P11.
+7. **Problemas encontrados:** P11 e P74.
 8. **Riscos:** O CRM mudar esses botões: a Sentinela avisa.
 9. **Oportunidade de otimização:** Feita junto com P11.
 10. **Desempenho:** Conferência a cada 0,75 segundo com card aberto.
 11. **Testes:** `atendimento.cjs`.
-12. **O que mudou nesta auditoria:** Fim da reação às próprias mudanças.
-13. **Como foi validado:** Suíte longa.
+12. **O que mudou nesta auditoria:** Fim da reação às próprias mudanças. O Assistente aberto à mão não fecha mais sozinho.
+13. **Como foi validado:** Suíte longa e um cenário novo com o computador ocupado.
 14. **Resultado:** Mantido, mais leve.
 
 ### Contrato no card de renovação

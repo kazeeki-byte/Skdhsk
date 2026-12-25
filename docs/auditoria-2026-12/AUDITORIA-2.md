@@ -2,6 +2,8 @@
 
 Feita em 24 e 25/12/2026 sobre o resultado da primeira (commit `2d5a909`), como se fosse o sistema de outra pessoa.
 
+**O que veio depois:** esta página descreve a segunda auditoria como ela terminou. Em seguida a versão rodou no CRM real, só com leitura, e apareceram mais 4 problemas (P71 a P74), que nenhuma das duas auditorias viu. Os números finais estão no [relatório final](RELATORIO-FINAL.md).
+
 ## Como foi feita
 
 1. **Dois revisores independentes** receberam o código e o pedido de tentar quebrar o sistema, sem as minhas conclusões. Um ficou com gravação, várias abas e tráfego. O outro, com leitura, telas, pagamentos e dados guardados. Cada achado precisava de uma reprodução que rodasse, não só de opinião. São 27 roteiros de prova.
@@ -71,6 +73,6 @@ Igual ao da primeira auditoria nas operações de um cliente e na leitura. Um po
 
 ## Limites desta auditoria
 
-- Tudo em simulação. Nenhuma gravação foi feita no CRM real.
+- Tudo em simulação. Nenhuma gravação foi feita no CRM real. A leitura no CRM real foi conferida depois, no ensaio.
 - O CRM fictício responde como o real foi visto responder em leitura. Onde nunca vimos a resposta, ele responde incompleto, para obrigar o programa a conferir.
 - O login do Paulo e o uso no celular não foram examinados.

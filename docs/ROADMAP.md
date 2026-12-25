@@ -84,7 +84,7 @@ Todas respeitam os limites do projeto: sem servidor, sem custo mensal, sem depen
 - **Por que nesta posição:** a mais barata de todas e sem risco.
 
 ### 4. Medir no uso real e cópia dos dados
-- **Problema:** os tempos desta auditoria são simulados, e o seu histórico comercial vive num navegador só.
+- **Problema:** a leitura foi medida no seu CRM, mas os tempos de gravação desta auditoria são simulados. E o seu histórico comercial vive num navegador só.
 - **Hoje:** o diagnóstico guarda falhas, não tempos. Trocar de computador ou limpar o navegador apaga o histórico.
 - **Como funcionaria:** duas coisas pequenas em Ajustes. "Tempos desta semana" mostra quanto cada tipo de gravação levou de verdade. "Baixar cópia" e "Trazer cópia" salvam e devolvem os seus dados num arquivo.
 - **Benefício:** decisões com número real, e nada se perde numa troca de computador.

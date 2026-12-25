@@ -1,21 +1,22 @@
 # Testes: cobertura e resultados
 
-Rodada final em 25/12/2026, sobre o código da 0.12.0.0 (commit `c1c05bf`; `src/` não mudou depois dela). Depois da rodada entraram 4 cenários, em `crm-doente` e `leitura`, e essas duas suítes foram repetidas inteiras: 33 de 33. Como rodar cada suíte está em [tests/README.md](../../tests/README.md).
+Rodada final na madrugada de 25/12/2026, sobre o commit `9ef4273`. Ela achou um defeito do programa (P74), corrigido em `2427704`. Depois dessa correção foram repetidos os 5 cenários que passam por ela, `unit` e `trafego`. O resto não foi repetido, porque nada mais mudou em `src/`. Como rodar cada suíte está em [tests/README.md](../../tests/README.md).
 
 ## Resumo
 
 | | Quantidade |
 |---|---|
-| Suítes | 15 |
-| Cenários | 473 |
-| Aprovados na rodada completa | 467 de 469 |
-| Reprovados na rodada completa | 2, por defeito do próprio teste (explicados abaixo) |
-| Reprovados depois do acerto desses 2 testes | 0 |
+| Suítes | 16 |
+| Cenários | 482 |
+| Aprovados na rodada completa | 477 de 478 |
+| Reprovados na rodada completa | 1, por defeito antigo do programa (explicado abaixo) |
+| Reprovados depois da correção | 0 |
+| Criados depois da rodada, todos aprovados | 4 (1 em `atendimento`, 3 em `ensaio`) |
 | Cenários que existiam na 0.11.1.1 | 378 |
-| Cenários criados nesta auditoria | 96 (50 na primeira, 42 na segunda, 4 na conferência do registro de problemas) |
+| Cenários criados nesta auditoria | 105 (50 na primeira, 42 na segunda, 4 na conferência do registro de problemas, 9 no ensaio) |
 | Cenários antigos trocados | 4 viraram 3 |
 
-**Tudo é simulado.** O navegador é de verdade (Chromium), o Gerenciador é o arquivo de verdade, e o CRM é fictício. Nenhum teste grava no CRM real.
+**Tudo é simulado.** O navegador é de verdade (Chromium), o Gerenciador é o arquivo de verdade, e o CRM é fictício. Nenhum teste grava no CRM real. O que foi visto no CRM real está à parte, mais abaixo.
 
 ## Por suíte
 
@@ -30,12 +31,13 @@ Rodada final em 25/12/2026, sobre o código da 0.12.0.0 (commit `c1c05bf`; `src/
 | `saneamento` | 13 | 13 | igual |
 | `filtrar` | 15 | 15 | igual |
 | `usuario` | 28 | 28 | igual (21 deles repetem cenários de `atendimento` com o login do Paulo) |
-| `atendimento` | 163 | 162 | 4 cenários de "vencidos" que procuravam botões retirados viraram 3 da tela atual |
+| `atendimento` | 163 | 163 | 4 cenários de "vencidos" que procuravam botões retirados viraram 3 da tela atual; Assistente aberto à mão com o computador ocupado |
 | `trafego` | não existia | 16 | proteção de tráfego, com relógio simulado |
 | `abas` | não existia | 7 | várias abas, queda de internet, aba fechada no meio |
 | `lote-janela` | não existia | 13 | lotes da interface nova |
 | `crm-doente` | não existia | 17 | CRM que recusa, cai, demora, pede para esperar ou encerra a sessão |
-| `leitura` | não existia | 16 | quando relê, o que diz quando falha, pagamentos |
+| `leitura` | não existia | 21 | o que aparece primeiro, quando relê, o que diz quando falha, pagamentos |
+| `ensaio` | não existia | 3 | a ferramenta do ensaio no CRM real: nada sai do navegador e nada fica para trás |
 
 Também são novas as medições (`medir`, `medir-cpu`), o CRM fictício compartilhado (`crm-ficticio`) e o simulador da proteção de tráfego (`simulador`). A conferência automática do GitHub passou a rodar `trafego` junto com `unit`.
 
@@ -53,22 +55,30 @@ Também são novas as medições (`medir`, `medir-cpu`), o CRM fictício compart
 | `lote` | 1 | 0 | já fazia certo |
 | `lote-janela` | 13 | 12 | lotes conferidos um por um |
 | `crm-doente` | 17 | 17 | recusa, queda, espera e sessão |
-| `leitura` | 16 | 16 | leitura, avisos e pagamentos |
+| `leitura` | 21 | 21 | leitura, avisos e pagamentos |
+| `atendimento` | 1 | 1 | Assistente aberto à mão com o computador ocupado |
+| `ensaio` | 3 | não se aplica | a ferramenta é nova |
 
 Reprovar nem sempre é defeito: alguns só procuram um aviso que é novo. Por isso, para dizer que um problema já existia, olhei à parte o que a versão publicada mostrou na tela e gravou no CRM fictício. O resultado está na linha Evidência de cada problema, em [PROBLEMAS.md](PROBLEMAS.md).
 
 ## O que falhou na rodada final e o que era
 
-1. **"Vencidos: responsável pelo card ou pela tag…"** O teste contava os pedidos depois de uma falha de rede e esperava um só. Agora são dois, de propósito: a segunda pergunta descobre se a sessão caiu (P47). O teste passou a separar as duas. Não era defeito do programa.
-2. **"Sem comprovação do CRM, não repete nem abre outro card".** O aviso aparece perto de 68 segundos depois, e o teste só esperava 65. Já falhava antes desta auditoria. O limite do teste foi para 90 segundos. O que ele confere não mudou: não repetir e não abrir outro card.
-3. **`trafego`, na primeira passada,** nem começou, porque a cópia usada para rodar em paralelo não tinha a pasta `src/`. Com a pasta, 16 de 16.
+**"Abrir WhatsApp ou Assistente à mão não é recolhido de novo".** O Assistente aberto à mão foi fechado sozinho uma vez, com quatro processos de teste ocupando o computador. Não era o teste: era um defeito antigo do programa, desde a 0.8.14.0 (P74). Corrigido, e um cenário novo ocupa o computador de propósito para provar.
 
-Os dois cenários foram repetidos sozinhos e aprovados. O resto não foi repetido, porque nada mais mudou.
+Na rodada completa anterior, sobre o commit `c1c05bf`, 2 de 469 tinham falhado, por defeito do próprio teste:
+
+1. **"Vencidos: responsável pelo card ou pela tag…"** O teste contava os pedidos depois de uma falha de rede e esperava um só. Agora são dois, de propósito: a segunda pergunta descobre se a sessão caiu (P47). O teste passou a separar as duas.
+2. **"Sem comprovação do CRM, não repete nem abre outro card".** O aviso aparece perto de 68 segundos depois, e o teste só esperava 65. Já falhava antes desta auditoria. O limite do teste foi para 90 segundos. O que ele confere não mudou: não repetir e não abrir outro card.
+
+Os dois passaram na rodada final sem nenhum ajuste a mais.
 
 ## Falhas durante o trabalho
 
 - Ao tirar o redesenho constante da faixa, um cenário de `atendimento` acusou que um aviso tinha sumido (P29). Era defeito meu, corrigido.
 - Os 5 cenários do segundo ciclo em `lote-janela` e os 14 em `leitura` foram escritos antes ou junto da correção e reprovavam a versão da primeira auditoria.
+- Dos 5 cenários de `leitura` criados no ensaio, 4 reprovavam a versão anterior. O quinto, sobre a falha do segundo funil, já passava: ficou para garantir que a mudança não estragasse isso.
+- Um desses 5 falhou por um motivo que eu não esperava: a troca de funil logo ao abrir era desfeita. Era outro defeito antigo do programa (P73), corrigido.
+- No fim do ensaio, a conferência acusou uma chave mudada nos dados do Gerenciador. Era outra aba do CRM do Caio, com a versão em uso, anotando a hora de uma consulta lenta. A ferramenta passou a dizer qual chave mudou.
 - Ao juntar a evidência de cada problema, três descrições minhas estavam erradas ou incompletas e foram acertadas: quais leituras não tinham limite de tempo (P06), o que acontecia quando o CRM não marcava o próximo contato (P33) e onde nasceu o P37.
 
 ## Além das suítes
@@ -87,7 +97,9 @@ Os dois cenários foram repetidos sozinhos e aprovados. O resto não foi repetid
 
 ## Conferido no CRM real
 
-Só com leitura, em 24/12/2026, sem gravar nada:
+Só com leitura, em 24/12/2026, sem gravar nada.
+
+**Durante o reconhecimento:**
 
 - tamanho e tempo das respostas de cada rota de leitura;
 - leitura leve igual à antiga em 6 de 6 cards;
@@ -96,11 +108,29 @@ Só com leitura, em 24/12/2026, sem gravar nada:
 - as consultas que o CRM repete sozinho e quanto demoram;
 - os campos que o botão Registrar envia, lidos no código das telas do CRM.
 
+**No ensaio, com a versão nova rodando no Chrome do Caio e o envio desligado:**
+
+| O quê | Resultado |
+|---|---|
+| Abrir, F5 e segunda aba, nos dois funis, com 318 cards | leu tudo, sem erro, 5 vezes no Comercial e 2 em Renovações na versão final. Tempos em [DESEMPENHO.md](DESEMPENHO.md) |
+| As quatro abas da janela | abriram com os dados reais |
+| Abrir card e ver os botões, nos dois funis | certo |
+| Meu dia do painel antigo | certo |
+| Importar perdas antigas | leu 21, separou 1 repetida, e Parar funcionou |
+| Ler histórico do CRM em Desempenho | 10 cards, 38 acontecimentos |
+| Não respondeu, até o ponto de envio | pedido montado com os campos esperados |
+| Reagendar em lote, até o ponto de envio | 13 marcados: 12 prontos e 1 de fora, com o motivo "tem mais de um compromisso aberto" |
+| Mudar etapa e perder, até o ponto de envio | pedidos montados com os campos esperados |
+| Alguma coisa saiu do navegador? | não: as duas travas do ensaio não deixaram passar nenhuma gravação |
+| Dados do Caio no navegador | iguais no fim, fora uma marca de hora que outra aba dele escreveu |
+
+O ensaio prova a leitura e a montagem do pedido. **Não prova que o CRM aceita a gravação.**
+
 ## Não executados
 
 | O quê | Por quê |
 |---|---|
-| Qualquer gravação no CRM real com a 0.12 | precisa da autorização do Caio |
+| Qualquer gravação no CRM real com a 0.12 | precisa da autorização do Caio. O ensaio parou no ponto de envio |
 | Atualização pelo Tampermonkey | só acontece ao publicar; os testes ligam o programa direto na página |
 | Login real do Paulo | só simulado |
 | Celular, Firefox e Safari | o uso é no Chrome do computador |

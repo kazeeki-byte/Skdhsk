@@ -1,10 +1,10 @@
 # Arquitetura do SPHubs Gerenciador (0.12.0.0)
 
-Atualizado em 25/12/2026, no fim da auditoria integral. Substitui a versão de 0.9.2.0.
+Atualizado em 25/12/2026, no fim da auditoria integral e do ensaio no CRM real. Substitui a versão de 0.9.2.0.
 
 ## Regra de ouro
 
-O Tampermonkey baixa **um arquivo só**, `sphubs-gerenciador.user.js` (1001 KB), sempre da mesma URL. Ele é a junção, byte a byte, dos 40 pedaços de `src/`, na ordem de `src/ordem.json`. Não há bundler, dependência, servidor nem custo. Todos os pedaços vivem dentro da mesma função e enxergam as mesmas variáveis.
+O Tampermonkey baixa **um arquivo só**, `sphubs-gerenciador.user.js` (1003 KB), sempre da mesma URL. Ele é a junção, byte a byte, dos 40 pedaços de `src/`, na ordem de `src/ordem.json`. Não há bundler, dependência, servidor nem custo. Todos os pedaços vivem dentro da mesma função e enxergam as mesmas variáveis.
 
 **Para mudar algo:** edite o pedaço em `src/`, rode `node tools/montar.cjs`, depois os testes (`tests/README.md`), e faça o commit dos dois. Nunca edite o `.user.js` direto: `node tools/montar.cjs --check` e o GitHub recusam. **Publicar** é mesclar na `main`, só com o "pode publicar" do Caio. **Voltar atrás** é reverter o commit.
 
@@ -58,22 +58,22 @@ O CRM atende **um pedido por vez** para cada login (limite do servidor, não nos
 | `comercial/80-cadencia.js` | 65,8 | Regras da cadência, notas "Retomada N/M" e o painel da cadência no card. |
 | `ui/51-meu-dia.js` | 7,2 | Meu dia do painel antigo. |
 | `financeiro/61-pagamentos-e-ganho.js` | 31,9 | Contratos e faturas, Conferir ganho. |
-| `financeiro/62-monitor-pagamentos.js` | 17,3 | Monitor de pagamentos (uma aba confere por todas). |
+| `financeiro/62-monitor-pagamentos.js` | 17,6 | Monitor de pagamentos (uma aba confere por todas, depois da leitura da carteira: `monYields`). |
 | `ui/52-faixa-e-tema.js` | 4,7 | Estilo da faixa do card. |
 | `comercial/81-renovacoes.js` | 40,8 | Análise de renovações, perda percebida no CRM e telefone. |
 | `comercial/82-perdas.js` | 16,0 | Motivos de perda. Ver `LOSS_REASONS.md`. |
 | `comercial/84-perdidos-lote.js` | 22,5 | Perdidos em lote do painel antigo e as regras da perda, usadas também pela interface nova. |
 | `crm/25-filtrar-e-marcar.js` | 13,1 | Páginas do quadro (`boardStages`), filtros do CRM e marcar pelo filtro. |
 | `comercial/83-desempenho.js` | 29,3 | Funil e desempenho. Ver `PERFORMANCE_FUNNEL.md`. |
-| `janela/90-leitura.js` | 18,7 | Leitura da carteira: lista do Kanban, histórico só de quem mudou, cache por card. |
+| `janela/90-leitura.js` | 19,4 | Leitura da carteira: funil da tela primeiro, histórico só de quem mudou, cache por card. |
 | `janela/91-gravacao.js` | 32,4 | Fila de gravação: um registro por pedido, envio direto, reserva pelo formulário, conferência do lote em bloco, espera quando o CRM cai, reenvio seguro. |
 | `janela/92-janela.js` | 33,4 | Regras de cada ação da cadência (`JN_ACTS`), Desfazer, proteção contra clique duplo (`uiTwice`) e a tabela antiga da cadência. |
 | `janela/93-entre-abas.js` | 2,8 | O que uma aba leu ou gravou passa para as outras, e o que você faz pelos botões do próprio CRM também (`jnCrmDid`). |
 | `interface/95-gravar.js` | 18,2 | Perdido, tag, responsável e etapa pela fila; cards de todos do funil; card aberto por link. |
 | `interface/96-app.js` | 32,7 | As quatro abas e Ajustes. |
 | `interface/97-fichas.js` | 18,7 | As fichas de cada ação. |
-| `interface/98-janela-e-card.js` | 22,7 | Lugar da janela, barra dos marcados, botões dentro do card e o acompanhamento da tela. |
-| `crm/22-paineis-e-reagendar-nativo.js` | 13,6 | Recolher painéis do CRM, correções do Reagendar nativo e a partida do programa. |
+| `interface/98-janela-e-card.js` | 22,8 | Lugar da janela, barra dos marcados, botões dentro do card e o acompanhamento da tela. |
+| `crm/22-paineis-e-reagendar-nativo.js` | 13,8 | Recolher painéis do CRM, correções do Reagendar nativo e a partida do programa. |
 
 ## Como um atendimento é gravado
 
@@ -102,10 +102,11 @@ O CRM atende **um pedido por vez** para cada login (limite do servidor, não nos
 
 ## Como a carteira é lida
 
-1. `kanban/data` com os seus cards (até 100 por etapa) e `stage_cards` para o resto.
+1. `kanban/data` com os seus cards (até 100 por etapa) e `stage_cards` para o resto. O funil da tela vem primeiro (`jnBoard`). Na primeira leitura da aba, ele aparece assim que chega inteiro (`jnRead.have`), sem esperar o outro. Só a lista dos dois vale como carteira (`jnRead.complete`): até lá, nada guardado é apagado.
 2. Cada card traz `updated_at` e `next_due_at`. Se forem iguais aos guardados, o histórico não é pedido.
 3. Cards novos ou mudados: `timeline/ID`, um por vez.
 4. Depois, os cards de todos do funil, para Clientes e "de quem saiu".
+5. Só então a conferência automática de pagamentos, que espera a leitura por até 2 minutos (`monYields`).
 
 A releitura acontece a cada 15 minutos com a tela à vista (`JN_FRESH`). Se falhar, tem hora marcada para tentar de novo: 30 segundos, 1 minuto, 2 minutos, até 5 (`ifV.again`). "Parar" espera 15 minutos. A lista antiga do CRM só entra se o Kanban mudar de formato ou falhar três vezes seguidas.
 

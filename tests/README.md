@@ -37,7 +37,7 @@ Durante o trabalho, rode os rápidos e as suítes da parte mexida. Antes de publ
 | `unit` | 89 | Regras puras: cadência, datas e feriados, respostas do CRM, lotes, contratos, perdas, desempenho, falhas |
 | `trafego` | 16 | Modo lento, pausas, sessão vencida, uma leitura por vez entre abas, limites de tempo |
 | `interface` | 32 | Interface nova de ponta a ponta: Hoje, Clientes, Cadência, Resultados, fichas, botões no card, clique duplo |
-| `leitura` | 16 | Quando a carteira é lida de novo, o que a tela diz quando falha, cadência, virada do dia, pagamentos |
+| `leitura` | 21 | O que aparece primeiro ao abrir, quando a carteira é lida de novo, o que a tela diz quando falha, cadência, virada do dia, pagamentos |
 | `lote-janela` | 13 | Lotes da interface nova: conferência em bloco, um cliente na frente, mudança no meio do lote |
 | `crm-doente` | 17 | CRM que recusa, cai, demora, encerra a sessão ou grava pela metade |
 | `abas` | 7 | Várias abas gravando e lendo ao mesmo tempo, queda de internet, aba fechada no meio |
@@ -48,7 +48,8 @@ Durante o trabalho, rode os rápidos e as suítes da parte mexida. Antes de publ
 | `saneamento` | 13 | Etapa, tag e responsável do painel antigo |
 | `filtrar` | 15 | Filtrar e marcar |
 | `usuario` | 28 | Quem pode usar e a separação dos dados de cada pessoa |
-| `atendimento` | 162 | Painel antigo e tudo o que a interface nova ainda usa dele: faixa do card, contrato, ganho, venda, renovações |
+| `atendimento` | 163 | Painel antigo e tudo o que a interface nova ainda usa dele: faixa do card, contrato, ganho, venda, renovações |
+| `ensaio` | 3 | A ferramenta do ensaio no CRM real: nenhuma gravação sai, os dados da pessoa não mudam, nada fica para trás |
 
 ## O CRM fictício
 
@@ -65,6 +66,10 @@ Durante o trabalho, rode os rápidos e as suítes da parte mexida. Antes de publ
 `porFora` muda um card como se fosse outra pessoa, e `nativo` como se fosse o botão do próprio CRM. `relogio` adianta a hora da página. `simulador.cjs` testa a proteção de tráfego sem navegador.
 
 **O que ele não prova:** que o CRM real responde igual. As respostas de adiar, perder, tag, responsável e etapa nunca foram vistas por inteiro. Aqui elas vêm incompletas de propósito, para obrigar o programa a conferir.
+
+## Ensaiar no CRM real
+
+`tools/ensaio-crm.js` roda uma versão com os dados de verdade, só com leitura, no navegador da pessoa e com ela sabendo. Duas travas separadas seguram as gravações: a função que grava só anota o pedido, e a rede do quadro só deixa passar leitura. O passo a passo está no começo do arquivo. Serve para ver tempos reais e o pedido que sairia. **Não prova que o CRM aceita a gravação.**
 
 ## Medir
 

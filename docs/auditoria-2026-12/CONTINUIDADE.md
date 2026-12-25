@@ -8,6 +8,7 @@ Para quem abrir este projeto sem ter visto as conversas anteriores. Situação e
 |---|---|
 | Em uso | 0.11.1.1, na `main` |
 | Pronta, esperando o Caio | 0.12.0.0, no branch `claude/project-thread-nw8n45` ([PR 85](https://github.com/kazeeki-byte/Skdhsk/pull/85), em rascunho) |
+| O que já foi visto no CRM real | a leitura inteira, sem erro, e os pedidos de gravação montados até o ponto de envio. Nenhuma gravação |
 | O que falta para publicar | o "pode publicar" do Caio; antes, de preferência, o teste em poucos clientes que está no [relatório final](RELATORIO-FINAL.md), parte J |
 | Depois disso | escolher no [roadmap](../ROADMAP.md). A sugestão é o item 1, aviso de lead novo. Nada foi começado. |
 
@@ -38,6 +39,7 @@ Um userscript do Tampermonkey sobre o Kanban do CRM SPHubs (Perfex com o módulo
 4. Rodar as suítes da parte mexida ([tests/README.md](../../tests/README.md)). Para um defeito, escrever primeiro o cenário que falha.
 5. Subir a versão nos dois lugares: `src/00-cabecalho.user.js` e `VERSION` em `src/core/10-configuracao-e-falhas.js`. Escrever a entrada em [HISTORICO-VERSOES.md](../HISTORICO-VERSOES.md).
 6. Antes de publicar, rodar todas as suítes uma vez.
+7. Se a mudança mexe em leitura ou em tela, ensaiar no CRM real com `tools/ensaio-crm.js`, com o Caio sabendo. Ele lê de verdade e não grava nada. O passo a passo está no começo do arquivo. Foi assim que apareceram os 14 segundos de espera que a simulação não mostrou.
 
 ## Armadilhas conhecidas
 
@@ -46,6 +48,8 @@ Um userscript do Tampermonkey sobre o Kanban do CRM SPHubs (Perfex com o módulo
 - `updated_at` do card muda com contato, compromisso, etapa e responsável. **Não muda com tag.**
 - `cards-status` só devolve cards de quem está logado.
 - O histórico traz o compromisso vencido como `overdue`, não `pending`.
+- `kanban/data` entrega no máximo 100 cards por etapa, mesmo pedindo mais. O resto vem de `stage_cards`.
+- O CRM faz as próprias consultas ao abrir o Kanban, de 1 a 4,5 segundos cada, e o Gerenciador espera a vez. Tempo medido só na simulação engana.
 - Perder um card cancela a tarefa futura, mas não a vencida.
 - `SPHUBS=arquivo` troca a versão testada só nas suítes que usam `crm-ficticio.cjs`. As outras (`atendimento`, `janela`, `monitor`, `perdidos`, `lote`, `saneamento`, `filtrar`, `usuario`) testam sempre o arquivo do repositório, mesmo com `SPHUBS=`. Para outra versão, copie `tests/` para uma pasta que tenha o outro `sphubs-gerenciador.user.js` ao lado.
 - Duas interfaces convivem. A nova usa `jnRun`, `jnRead` e `ifV`; a antiga usa `busy`, `scanning` e `journal`. Uma respeita a outra pela trava `sphubs-execution-v040`.
@@ -63,8 +67,8 @@ Um userscript do Tampermonkey sobre o Kanban do CRM SPHubs (Perfex com o módulo
 | [RELATORIO-FINAL.md](RELATORIO-FINAL.md) | visão geral da auditoria |
 | [ACOMPANHAMENTO.md](ACOMPANHAMENTO.md) | fases, decisões e hipóteses |
 | [INVENTARIO.md](INVENTARIO.md) | as 49 funções |
-| [PROBLEMAS.md](PROBLEMAS.md) | os 70 problemas |
-| [DESEMPENHO.md](DESEMPENHO.md) | medições das três versões |
+| [PROBLEMAS.md](PROBLEMAS.md) | os 74 problemas |
+| [DESEMPENHO.md](DESEMPENHO.md) | medições das três versões, em simulação e no CRM real |
 | [TESTES.md](TESTES.md) | cobertura e resultados |
 | [AUDITORIA-1.md](AUDITORIA-1.md) e [AUDITORIA-2.md](AUDITORIA-2.md) | os dois ciclos |
 | [LIMITACOES.md](LIMITACOES.md) | limites e pendências |

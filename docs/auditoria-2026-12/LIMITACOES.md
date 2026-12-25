@@ -7,6 +7,8 @@ Situação em 25/12/2026, versão 0.12.0.0 não publicada.
 ### Do CRM
 - Atende **um pedido por vez** para cada login. Doze leituras juntas demoram o mesmo que doze em fila (medido). Nenhuma versão do Gerenciador muda isso.
 - Faz as próprias consultas a cada 30 segundos em cada aba à vista, e a mais pesada segura a fila por 2,3 a 3,9 segundos (medido). Fechar abas do Kanban que você não usa ajuda.
+- Entrega no máximo **100 cards por etapa** em cada pedido. Renovações tem mais de 200 numa etapa só, e a lista do dia leva perto de 10 segundos para aparecer depois do F5 (medido). No Comercial são 2. Se essa etapa diminuir, o tempo cai junto.
+- Ao abrir o Kanban, faz as próprias consultas antes de responder ao Gerenciador: quadro, avisos, compromissos, leads novos e situação dos cards, de 1 a 4,5 segundos cada (medido).
 - Não tem perda, etapa ou reagendamento em massa. O lote grava card a card.
 - Ao perder um card, cancela só a tarefa futura. A vencida continua aberta (visto em dois lotes seus).
 - Cards de outras pessoas não aparecem na leitura em bloco, e o CRM pode recusar mudanças neles.
@@ -25,13 +27,13 @@ Situação em 25/12/2026, versão 0.12.0.0 não publicada.
 - O lote confere até 20 cards por vez, e a conferência vale 15 segundos. Uma mudança feita por **outra pessoa** nesse intervalo não é percebida na hora.
 
 ### Só da simulação
-- Os tempos de gravação são simulados. No CRM real podem ser outros.
+- Os tempos de gravação são simulados. No CRM real podem ser outros. A leitura já foi medida lá, em 24/12/2026.
 
 ## Pendências
 
 | O quê | De quem depende | Por que importa |
 |---|---|---|
-| Uma gravação real em poucos cards | autorização do Caio | O envio direto nunca foi usado no CRM real. Se for recusado, o caminho antigo assume sozinho, mais lento. |
+| Uma gravação real em poucos cards | autorização do Caio | O envio direto nunca foi usado no CRM real: o ensaio de 24/12 montou os pedidos e parou no ponto de envio. Se for recusado, o caminho antigo assume sozinho, mais lento. |
 | Publicar | "pode publicar" do Caio | Até lá, a versão em uso é a 0.11.1.1, com os problemas do registro, inclusive o clique duplo. |
 | Ver a resposta de adiar, perder, tag, responsável e etapa | gravação real | Se vier completa, o programa dispensa uma leitura por card. |
 | Ver como o CRM responde quando a sessão acaba | acontecer no uso | O programa reconhece os três jeitos conhecidos. Dois foram vistos. |

@@ -16,6 +16,7 @@ Versão da auditoria integral. **Não tem recurso novo nem mudança de aparênci
 - O navegador pergunta antes de fechar a página se ainda houver gravação esperando.
 
 **Ler**
+- A lista do dia aparece assim que o funil da tela é lido, sem esperar o outro: no CRM real, 2 segundos no Comercial em vez de 14.
 - A leitura não usa mais a consulta mais lenta do CRM e só relê quem mudou. Uma aba lê por todas.
 - Leitura que falha espera a hora marcada na tela e volta sozinha. Parar para de verdade, por 15 minutos.
 - O que você faz pelos botões do próprio CRM aparece na janela na hora.
@@ -25,10 +26,13 @@ Versão da auditoria integral. **Não tem recurso novo nem mudança de aparênci
 - A primeira leitura de 600 cards ocupa 5 vezes menos o computador, e o card aberto, 8 vezes menos.
 
 **Pagamentos**
-- Fatura estranha não derruba a lista, fatura paga em parte mostra só o que falta, uma aba confere por todas e a tela diz a hora e o motivo quando falha. Visto tem volta.
+- Fatura estranha não derruba a lista, fatura paga em parte mostra só o que falta, uma aba confere por todas e a tela diz a hora e o motivo quando falha. Visto tem volta. A conferência espera a leitura dos clientes terminar.
 
 **Regras corrigidas**
 - Sexta-feira Santa conta como feriado. Etapa criada ou renomeada no CRM é aceita. Aviso automático do CRM não conta como atendimento.
+
+**Telas**
+- Trocar de funil logo ao abrir não é mais desfeito. O Assistente Comercial aberto à mão não fecha mais sozinho.
 
 ## 0.11.1.1 (24/12/2026, PR 84)
 
