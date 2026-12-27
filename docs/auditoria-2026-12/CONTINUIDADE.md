@@ -1,15 +1,15 @@
 # Continuidade: por onde retomar
 
-Para quem abrir este projeto sem ter visto as conversas anteriores. Situação em 25/12/2026.
+Para quem abrir este projeto sem ter visto as conversas anteriores. Situação em 27/12/2026.
 
 ## Onde o projeto está
 
 | | |
 |---|---|
-| Em uso | 0.11.1.1, na `main` |
-| Pronta, esperando o Caio | 0.12.0.0, no branch `claude/project-thread-nw8n45` ([PR 85](https://github.com/kazeeki-byte/Skdhsk/pull/85), em rascunho) |
-| O que já foi visto no CRM real | a leitura inteira, sem erro, e os pedidos de gravação montados até o ponto de envio. Nenhuma gravação |
-| O que falta para publicar | o "pode publicar" do Caio; antes, de preferência, o teste em poucos clientes que está no [relatório final](RELATORIO-FINAL.md), parte J |
+| Em uso | 0.12.0.0, na `main`, publicada em 27/12/2026 ([PR 85](https://github.com/kazeeki-byte/Skdhsk/pull/85)) |
+| Versão anterior | 0.11.1.1 (commit `8901374`) |
+| O que já foi visto no CRM real | até a publicação, a leitura inteira, sem erro, e os pedidos de gravação montados até o ponto de envio. Nenhuma gravação |
+| O que falta | conferir a primeira gravação real de cada tipo, pelo roteiro da parte J do [relatório final](RELATORIO-FINAL.md) |
 | Depois disso | escolher no [roadmap](../ROADMAP.md). A sugestão é o item 1, aviso de lead novo. Nada foi começado. |
 
 ## O que é

@@ -2,7 +2,7 @@
 
 O que mudou em cada versão do Gerenciador, da mais nova para a mais antiga. Até a 0.11.1.1 este texto ficava dentro do próprio script (27 KB em toda página do CRM). A partir da 0.12.0.0 fica só aqui.
 
-## 0.12.0.0 (em revisão)
+## 0.12.0.0 (27/12/2026, PR 85)
 
 Versão da auditoria integral. **Não tem recurso novo nem mudança de aparência.** Detalhes em [auditoria-2026-12](auditoria-2026-12/RELATORIO-FINAL.md).
 

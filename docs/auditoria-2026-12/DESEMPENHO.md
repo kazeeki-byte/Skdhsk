@@ -2,7 +2,7 @@
 
 Auditoria de dezembro de 2026. Compara três versões do Gerenciador:
 
-- **Origem:** 0.11.1.1, a que está publicada.
+- **Origem:** 0.11.1.1, a que estava em uso durante a auditoria.
 - **1ª auditoria:** a 0.12.0.0 como ficou no fim do primeiro ciclo (commit `2d5a909`).
 - **Final:** a 0.12.0.0 com as correções do segundo ciclo e do ensaio no CRM real (commit `9ef4273`; a correção seguinte, do Assistente, não mexe em tempo).
 

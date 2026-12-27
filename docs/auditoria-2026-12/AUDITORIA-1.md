@@ -4,7 +4,7 @@ Relatório intermediário, feito em 24/12/2026 antes de começar a segunda audit
 
 ## 1. Versão de origem
 
-0.11.1.1, `main` em `8901374` (PR 84), a que está publicada.
+0.11.1.1, `main` em `8901374` (PR 84), a que estava em uso.
 
 ## 2. Versão resultante
 

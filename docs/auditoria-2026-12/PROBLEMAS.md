@@ -1,6 +1,6 @@
 # Registro de problemas e correções
 
-Auditoria de dezembro de 2026. Versão de origem: 0.11.1.1, a publicada. Versão com as correções: 0.12.0.0 (não publicada).
+Auditoria de dezembro de 2026. Versão de origem: 0.11.1.1. Versão com as correções: 0.12.0.0, publicada em 27/12/2026. "Versão publicada" e "na publicada", nesta página, querem dizer a 0.11.1.1, que estava em uso durante a auditoria.
 
 Como ler as evidências: **medido no CRM** = visto no CRM real, só com leitura. **Ensaio no CRM real** = a 0.12 rodando no CRM real com o envio de gravações desligado. **Simulado** = reproduzido contra o CRM fictício dos testes, com os tempos medidos no CRM real. **Pelo código** = confirmado lendo o código, sem reprodução. Nenhuma correção foi ainda usada com gravação no CRM real: isso depende da sua autorização. "Corrigido", aqui, quer dizer corrigido no código e conferido como a linha Validação diz.
 

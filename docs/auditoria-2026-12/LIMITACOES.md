@@ -1,6 +1,6 @@
 # Limitações e pendências
 
-Situação em 25/12/2026, versão 0.12.0.0 não publicada.
+Situação em 27/12/2026, no dia em que a 0.12.0.0 foi publicada.
 
 ## Limitações, por origem
 
@@ -34,7 +34,6 @@ Situação em 25/12/2026, versão 0.12.0.0 não publicada.
 | O quê | De quem depende | Por que importa |
 |---|---|---|
 | Uma gravação real em poucos cards | autorização do Caio | O envio direto nunca foi usado no CRM real: o ensaio de 24/12 montou os pedidos e parou no ponto de envio. Se for recusado, o caminho antigo assume sozinho, mais lento. |
-| Publicar | "pode publicar" do Caio | Até lá, a versão em uso é a 0.11.1.1, com os problemas do registro, inclusive o clique duplo. |
 | Ver a resposta de adiar, perder, tag, responsável e etapa | gravação real | Se vier completa, o programa dispensa uma leitura por card. |
 | Ver como o CRM responde quando a sessão acaba | acontecer no uso | O programa reconhece os três jeitos conhecidos. Dois foram vistos. |
 | Carnaval e Corpus Christi como dia útil | escolha do Caio | São ponto facultativo. Hoje contam como dia útil. |

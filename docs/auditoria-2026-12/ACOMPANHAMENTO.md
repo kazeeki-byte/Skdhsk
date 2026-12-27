@@ -4,8 +4,8 @@ Registro do andamento. Para retomar o projeto, comece por [CONTINUIDADE.md](CONT
 
 - **Objetivo:** deixar o que já existe estável, rápido e fácil de manter, em dois ciclos de auditoria, e só depois propor um novo roadmap. Pedido do Caio em 24/12/2026, 11h30.
 - **Versão de origem:** 0.11.1.1 (`main` em `8901374`, PR 84).
-- **Estado atual:** 0.12.0.0 pronta no branch `claude/project-thread-nw8n45` ([PR 85](https://github.com/kazeeki-byte/Skdhsk/pull/85), em rascunho). **Não publicada.**
-- **Fase em execução:** nenhuma. As 13 fases e o ensaio no CRM real terminaram; falta o teste com gravação no CRM real e a publicação, que dependem do Caio.
+- **Estado atual:** 0.12.0.0 publicada em 27/12/2026, com o "pode publicar" do Caio ([PR 85](https://github.com/kazeeki-byte/Skdhsk/pull/85)).
+- **Fase em execução:** nenhuma. As 13 fases e o ensaio no CRM real terminaram; falta o teste com gravação no CRM real, que depende do Caio.
 
 ## Estado das fases
 
@@ -73,13 +73,11 @@ Todos os 40 pedaços de `src/`, os testes, a montagem, a conferência do GitHub 
 Todas em [LIMITACOES.md](LIMITACOES.md). As que dependem do Caio:
 
 - testar com poucos clientes reais, pelo roteiro da parte J do [relatório final](RELATORIO-FINAL.md);
-- o "pode publicar";
 - dizer se Carnaval e Corpus Christi contam como feriado.
 
 ## Próximas ações
 
-1. Teste do Caio com gravação real.
+1. Teste com gravação real, nos clientes que o Caio liberar.
 2. Corrigir o que esse teste mostrar.
-3. Publicar com o "pode publicar".
-4. Uma semana de uso, olhando o diagnóstico.
-5. Escolher o primeiro item do roadmap.
+3. Uma semana de uso, olhando o diagnóstico.
+4. Escolher o primeiro item do roadmap.

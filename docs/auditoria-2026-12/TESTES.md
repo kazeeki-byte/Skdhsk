@@ -43,6 +43,8 @@ Também são novas as medições (`medir`, `medir-cpu`), o CRM fictício compart
 
 ## Como a versão publicada se sai
 
+"Versão publicada" e "na publicada", nesta página, querem dizer a 0.11.1.1, que estava em uso durante a auditoria.
+
 - **Nos testes que ela já tinha:** 373 de 378 aprovados. Os 5 que reprovam estão em `atendimento`: 4 procuravam botões retirados na 0.9.7.0, e 1 esperava 65 segundos por um aviso que aparece aos 68. Nenhum dos 5 apontava defeito do programa.
 - **Nos cenários novos,** rodados contra ela:
 

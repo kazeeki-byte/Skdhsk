@@ -1,6 +1,6 @@
 # Inventário das funções
 
-Auditoria de dezembro de 2026, versão 0.12.0.0 (não publicada), atualizado depois do ensaio no CRM real. 49 funções, com as mesmas 14 respostas para cada uma.
+Auditoria de dezembro de 2026, versão 0.12.0.0, atualizado depois do ensaio no CRM real. 49 funções, com as mesmas 14 respostas para cada uma.
 
 Como ler: "simulado" é o CRM fictício dos testes, com os tempos medidos no CRM real. Os números P01 a P74 estão em [PROBLEMAS.md](PROBLEMAS.md). Tempos em [DESEMPENHO.md](DESEMPENHO.md).
 

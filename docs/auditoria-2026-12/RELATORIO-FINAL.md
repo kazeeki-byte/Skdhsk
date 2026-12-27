@@ -1,6 +1,8 @@
 # Relatório final da auditoria
 
-SPHubs Gerenciador, de 24 a 25/12/2026. Versão de origem: **0.11.1.1**. Versão resultante: **0.12.0.0**, pronta e **não publicada**.
+SPHubs Gerenciador, de 24 a 25/12/2026. Versão de origem: **0.11.1.1**. Versão resultante: **0.12.0.0**, publicada em 27/12/2026 com a sua autorização.
+
+O texto é o do fim da auditoria. "Versão em uso" e "versão publicada", aqui, querem dizer a 0.11.1.1.
 
 Neste relatório:
 
@@ -20,7 +22,7 @@ Nenhuma gravação da versão nova foi feita no CRM real.
 
 **Os problemas que mais pesavam**
 
-1. **Clique duplo gravava também no cliente seguinte.** O segundo clique caía no próximo da lista. **Isso acontece na versão que você usa hoje:** até atualizar, clique uma vez só.
+1. **Clique duplo gravava também no cliente seguinte.** O segundo clique caía no próximo da lista. **Isso acontece na 0.11.1.1:** até atualizar, clique uma vez só.
 2. **O Gerenciador andava devagar quase sempre.** Ele achava que o CRM estava com problema quando uma resposta passava de 2 segundos. As consultas que o próprio CRM faz sozinho levam de 2,3 a 3,9.
 3. **Para gravar um atendimento, ele abria uma cópia escondida do CRM inteiro.** Eram 10 pedidos. Agora são 3.
 4. **Depois do F5, a janela ficava vazia.** A lista só aparecia com os dois funis lidos. Agora o funil da tela vem primeiro: 2 segundos no Comercial e perto de 10 em Renovações, que tem mais de 200 cards numa etapa só.
@@ -267,30 +269,31 @@ Lista completa em [LIMITACOES.md](LIMITACOES.md).
 |---|---|
 | Versão final | 0.12.0.0 |
 | Branch | `claude/project-thread-nw8n45` |
-| Pedido de revisão | [PR 85](https://github.com/kazeeki-byte/Skdhsk/pull/85), em rascunho, esperando você |
-| Commits | 19 até esta entrega ([lista](https://github.com/kazeeki-byte/Skdhsk/pull/85/commits)), cada um com o que mudou e por quê |
+| Pedido de revisão | [PR 85](https://github.com/kazeeki-byte/Skdhsk/pull/85), aprovado por você em 27/12/2026 |
+| Commits | 20 até a publicação ([lista](https://github.com/kazeeki-byte/Skdhsk/pull/85/commits)), cada um com o que mudou e por quê |
 | Arquivos alterados | 77: 34 de código em `src/`, o programa montado, 20 de testes, a ferramenta do ensaio, 19 de documentação, o README e a conferência do GitHub ([lista](https://github.com/kazeeki-byte/Skdhsk/pull/85/files)) |
 | Documentação | esta pasta, [ARCHITECTURE.md](../ARCHITECTURE.md), [HISTORICO-VERSOES.md](../HISTORICO-VERSOES.md), [ROADMAP.md](../ROADMAP.md), [tests/README.md](../../tests/README.md) e o [README](../../README.md) da entrada |
 | Programa | `sphubs-gerenciador.user.js`, na raiz do repositório |
-| Publicação | **não publicada.** A versão em uso continua a 0.11.1.1 |
+| Publicação | publicada em 27/12/2026, com o seu "pode publicar" |
 
-### Como testar antes de publicar
+### Como atualizar
+
+1. Espere as gravações terminarem e feche as outras abas do Kanban.
+2. Abra o [arquivo da versão em uso](https://raw.githubusercontent.com/kazeeki-byte/Skdhsk/main/sphubs-gerenciador.user.js). O Tampermonkey oferece atualizar. Confirme.
+3. Recarregue o Kanban. Em Ajustes deve aparecer **Versão 0.12.0.0**.
+
+Quem não abrir o link recebe a versão sozinho, pela atualização automática do Tampermonkey.
+
+### Como conferir as primeiras gravações
 
 Leva uns 10 minutos e usa atendimentos que você faria de qualquer jeito.
 
-1. Espere as gravações terminarem e feche as outras abas do Kanban.
-2. Abra o [arquivo desta versão](https://github.com/kazeeki-byte/Skdhsk/raw/claude/project-thread-nw8n45/sphubs-gerenciador.user.js). O Tampermonkey oferece atualizar. Confirme.
-3. Recarregue o Kanban. Em Ajustes deve aparecer **Versão 0.12.0.0**.
-4. Toque em **Não respondeu** num cliente da lista de hoje. Abra o card e confira: uma nota nova, um compromisso novo e o anterior concluído.
-5. Reagende um cliente, mude a etapa de outro e ponha a tag em um terceiro. Confira os três.
-6. Reagende 6 ou mais de uma vez.
-7. Se algo sair diferente, pare e me mande o arquivo de Ajustes → **Baixar diagnóstico**.
+1. Toque em **Não respondeu** num cliente da lista de hoje. Abra o card e confira: uma nota nova, um compromisso novo e o anterior concluído.
+2. Reagende um cliente, mude a etapa de outro e ponha a tag em um terceiro. Confira os três.
+3. Reagende 6 ou mais de uma vez.
+4. Se algo sair diferente, pare e me mande o arquivo de Ajustes → **Baixar diagnóstico**.
 
-**Para voltar:** espere as gravações terminarem e abra o [arquivo publicado](https://raw.githubusercontent.com/kazeeki-byte/Skdhsk/main/sphubs-gerenciador.user.js). O Tampermonkey pergunta se quer trocar por uma versão mais antiga. Os seus dados continuam no navegador.
-
-### Como publicar
-
-Com o seu "pode publicar", o pedido de revisão entra na `main`, e o Tampermonkey de cada computador se atualiza sozinho. Recarregar o Kanban garante a versão nova na aba aberta.
+**Para voltar à 0.11.1.1:** espere as gravações terminarem e abra o [arquivo da versão anterior](https://raw.githubusercontent.com/kazeeki-byte/Skdhsk/8901374baee898132dea46093233a39ce29263a6/sphubs-gerenciador.user.js). O Tampermonkey pergunta se quer trocar por uma versão mais antiga. Os seus dados continuam no navegador. A atualização automática traz a 0.12 de volta, então me avise: para ficar na anterior, eu desfaço a publicação.
 
 ## Critérios de conclusão
 
