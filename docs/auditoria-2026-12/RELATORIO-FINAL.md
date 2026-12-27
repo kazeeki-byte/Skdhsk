@@ -10,7 +10,7 @@ Neste relatório:
 - **ensaio no CRM real** é a versão nova rodando no seu Chrome, com a sua carteira e o envio de gravações desligado;
 - **simulado** é o que rodei num navegador de verdade contra um CRM fictício com os tempos do real.
 
-Nenhuma gravação da versão nova foi feita no CRM real.
+As primeiras gravações da versão nova no CRM real foram feitas em 27/12/2026, depois da publicação, em 14 clientes que você liberou: todas certas ([DESEMPENHO.md](DESEMPENHO.md#primeiras-gravações-reais-27122026)).
 
 ## A. Resumo executivo
 
@@ -31,7 +31,7 @@ Nenhuma gravação da versão nova foi feita no CRM real.
 
 **Números:** 74 problemas registrados (2 críticos, 16 altos, 37 médios, 19 baixos), todos corrigidos, um deles com um limite conhecido (parte I). 10 nasceram nas minhas próprias mudanças e foram corrigidos antes de publicar. 105 cenários de teste novos.
 
-**Avaliação.** A versão é mais rápida ou igual em tudo o que medi, e não encontrei nada que tenha piorado. No ensaio com o seu CRM real ela leu os seus 318 cards sem nenhum erro. Não digo que é perfeita. Falta a prova principal: gravar no CRM real pelo jeito novo. Se o CRM recusar, o jeito antigo assume sozinho, mais lento.
+**Avaliação.** A versão é mais rápida ou igual em tudo o que medi, e não encontrei nada que tenha piorado. No ensaio com o seu CRM real ela leu os seus 318 cards sem nenhum erro. Não digo que é perfeita. Em 27/12, o jeito novo de gravar funcionou no CRM real em 14 clientes. Faltam lá: concluir o compromisso anterior, mudar etapa e perder.
 
 ### Nível de confiança por área
 
@@ -39,7 +39,7 @@ Nenhuma gravação da versão nova foi feita no CRM real.
 |---|---|---|
 | Ler a carteira e os cards | alta | a versão nova leu a sua carteira inteira no CRM real, várias vezes, sem erro |
 | Reagendar, perder, mudar etapa, tag e responsável | alta no pedido, média na conferência | o pedido é o mesmo que você já usa. A resposta completa do CRM nunca foi vista, então o programa relê o card |
-| Registrar atendimento pelo jeito novo | média até a primeira gravação real | os campos são os do botão Registrar, lidos no código do CRM. No ensaio, o pedido foi montado com um card seu e parou no ponto de envio. Nunca foi enviado |
+| Registrar atendimento pelo jeito novo | alta para a nota com retorno, média para concluir o anterior | usado no CRM real em 27/12, em um cliente sem compromisso: aceito de primeira, sem a reserva. Concluir o compromisso anterior ainda não foi visto lá |
 | Várias abas, quedas e recusas | alta em simulação | perto de 7.500 gravações simuladas com falhas de todo tipo |
 | Pagamentos | média | listas vistas no CRM real; pouco tempo de uso |
 | Painel antigo, contratos e ganho | alta | mudou pouco, tem a suíte mais longa, e as leituras dele rodaram no CRM real sem erro |
@@ -112,7 +112,7 @@ Os 18 críticos e altos. O registro completo, do P01 ao P74, está em [PROBLEMAS
 | P41 | Lote | Gravava por cima de mudança recente | Data nova trocada pela do lote | A conferência em bloco valia 60 segundos | Reproduzido na versão da 1ª auditoria | Vale 15 segundos, e qualquer mudança cancela | `lote-janela` | corrigido, com um limite (parte I) |
 | P01 | Tráfego | Modo lento quase sempre ligado | 45 reagendados em 238 a 295 s em vez de 95 (simulado) | Limite de 2 s escolhido sem medir o CRM; quem esperava atrás da consulta dele passava disso | Consultas de 2,3 a 3,9 s (medido no CRM) | Limite de 15 s, sem contar as consultas do CRM | `trafego` | corrigido |
 | P02 | Cadência guardada | Tela travava com carteira grande | 18,5 s de trabalho com 600 cards | Relia e conferia tudo a cada consulta | Medição de processador | Guarda na memória o que já conferiu | `medir-cpu` | corrigido |
-| P03 | Gravação | 10 pedidos por atendimento | 6,9 s cada, e o CRM ocupado | Não se conhecia o pedido do botão Registrar | Contagem de pedidos | Envio direto; cópia escondida de reserva | `interface`, `janela` | corrigido, falta o CRM real |
+| P03 | Gravação | 10 pedidos por atendimento | 6,9 s cada, e o CRM ocupado | Não se conhecia o pedido do botão Registrar | Contagem de pedidos | Envio direto; cópia escondida de reserva | `interface`, `janela` | corrigido, confirmado no CRM real em 27/12 |
 | P05 | Leitura | Carteira inteira relida a cada abertura | F5 de 7,4 s | Não se sabia que a lista já traz a data da mudança | 157 de 157 cards iguais (medido no CRM) | Só relê quem mudou | `janela`, `abas` | corrigido |
 | P06 | Perdas, Desempenho, lista de reserva e Pagamentos | Três leituras sem limite de tempo | Uma resposta perdida travava todas as abas | Pedidos feitos fora da rotina comum | Na publicada, a gravação de outra aba não saiu em meia hora (simulado) | Limite de até 25 s (leitura) e 60 s (gravação) em tudo | `trafego` | corrigido |
 | P07 | Tráfego | Erro das consultas do CRM parava as gravações | Fila parada enquanto durasse | Dividiam a categoria com os botões do CRM | Na publicada, erro 500 repetido parou a fila (simulado) | Categoria própria | `trafego` | corrigido |
@@ -141,7 +141,7 @@ Seu Chrome, 318 cards seus, noite de 24/12/2026. Mediana, com o número de amost
 | Abrir uma segunda aba até a lista aparecer | 22,4 s (1) | 0,1 s (1) | na hora |
 | Primeira vez num navegador sem nada guardado, até terminar | 56,0 s (1) | 53,8 s (1, antes da última correção) | quase igual |
 
-Ler um card caiu de 70 a 117 KB para 10 a 29 KB, no mesmo tempo (0,42 segundo). As gravações não foram medidas no CRM real.
+Ler um card caiu de 70 a 117 KB para 10 a 29 KB, no mesmo tempo (0,42 segundo). As gravações foram medidas no CRM real em 27/12, em 14 clientes ([DESEMPENHO.md](DESEMPENHO.md#primeiras-gravações-reais-27122026)).
 
 ### Em simulação
 
@@ -219,8 +219,8 @@ Todas as tabelas, com o que **não** melhorou, estão em [DESEMPENHO.md](DESEMPE
 | Realizados na rodada final | 478. Depois dela entraram mais 4 (um para a falha achada e 3 do ensaio), todos aprovados |
 | Aprovados de primeira | 477 |
 | Reprovados | 1, por defeito antigo do programa (P74), corrigido e aprovado ao repetir |
-| Não executados | gravação no CRM real, login real do Paulo, atualização pelo Tampermonkey, celular |
-| Validados no CRM real | a leitura inteira, as quatro abas da janela e as leituras do painel antigo. As gravações, só até o ponto de envio |
+| Não executados | no CRM real: concluir o compromisso anterior, mudar etapa e perder; login real do Paulo, celular |
+| Validados no CRM real | a leitura inteira, as quatro abas da janela e as leituras do painel antigo. Em 27/12, entrar na cadência (1), tag (1) e reagendar em lote (12) |
 | Validados em simulação | todos os 482 |
 | Dependem de validação posterior | a primeira gravação real de cada tipo |
 
@@ -258,7 +258,7 @@ Lista completa em [LIMITACOES.md](LIMITACOES.md).
 - **Problemas técnicos que ainda existem:** uma mudança feita por outra pessoa, em outro computador, nos 15 segundos antes da gravação do lote não é percebida na hora. A ação seguinte naquele card avisa.
 - **Do CRM:** atende um pedido por vez e entrega no máximo 100 cards por etapa em cada pedido, por isso Renovações leva perto de 10 segundos; as consultas dele a cada 30 segundos seguram a fila; não tem ação em massa.
 - **Do navegador:** o programa só trabalha com o Kanban aberto, e os dados ficam neste navegador.
-- **Do ambiente em que trabalhei:** sem gravação no CRM real e sem o login do Paulo.
+- **Do ambiente em que trabalhei:** sem o login do Paulo. A gravação no CRM real só pôde ser feita depois da publicação.
 - **Dependem de você:** autorizar o teste com gravação, publicar, e dizer se Carnaval e Corpus Christi contam como feriado.
 - **Dívidas técnicas:** o painel antigo por trás da interface nova; nomes de atendentes e tags escritos no programa; histórico comercial sem cópia.
 - **Evolução:** 13 propostas em [ROADMAP.md](../ROADMAP.md). Nenhuma foi começada.
@@ -311,4 +311,4 @@ Leva uns 10 minutos e usa atendimentos que você faria de qualquer jeito.
 | Arquivo montado igual ao código | conferido por `montar.cjs --check` e pelo GitHub |
 | Limites e dependências registrados | LIMITACOES.md |
 | Validação no CRM real, leitura | feita em 24/12/2026, com 318 cards seus |
-| Validação no CRM real, gravação | **não feita.** Só até o ponto de envio. Depende da sua autorização |
+| Validação no CRM real, gravação | feita em 27/12/2026, em 14 clientes liberados por você. Faltam concluir o compromisso anterior, mudar etapa e perder |

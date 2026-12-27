@@ -132,8 +132,7 @@ O ensaio prova a leitura e a montagem do pedido. **Não prova que o CRM aceita a
 
 | O quê | Por quê |
 |---|---|
-| Qualquer gravação no CRM real com a 0.12 | precisa da autorização do Caio. O ensaio parou no ponto de envio |
-| Atualização pelo Tampermonkey | só acontece ao publicar; os testes ligam o programa direto na página |
+| Concluir o compromisso anterior, mudar etapa e perder no CRM real | em 27/12 foram liberados só entrar na cadência, tag e reagendar, e os 14 deram certo ([DESEMPENHO.md](DESEMPENHO.md#primeiras-gravações-reais-27122026)) |
 | Login real do Paulo | só simulado |
 | Celular, Firefox e Safari | o uso é no Chrome do computador |
 

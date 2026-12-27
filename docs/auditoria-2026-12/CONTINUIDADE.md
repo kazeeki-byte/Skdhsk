@@ -8,7 +8,7 @@ Para quem abrir este projeto sem ter visto as conversas anteriores. Situação e
 |---|---|
 | Em uso | 0.12.0.0, na `main`, publicada em 27/12/2026 ([PR 85](https://github.com/kazeeki-byte/Skdhsk/pull/85)) |
 | Versão anterior | 0.11.1.1 (commit `8901374`) |
-| O que já foi visto no CRM real | até a publicação, a leitura inteira, sem erro, e os pedidos de gravação montados até o ponto de envio. Nenhuma gravação |
+| O que já foi visto no CRM real | a leitura inteira, sem erro, e, em 27/12, 14 gravações certas: entrar na cadência (1), tag (1) e reagendar em lote (12) |
 | O que falta | conferir a primeira gravação real de cada tipo, pelo roteiro da parte J do [relatório final](RELATORIO-FINAL.md) |
 | Depois disso | escolher no [roadmap](../ROADMAP.md). A sugestão é o item 1, aviso de lead novo. Nada foi começado. |
 
@@ -58,7 +58,7 @@ Um userscript do Tampermonkey sobre o Kanban do CRM SPHubs (Perfex com o módulo
 
 - O conteúdo completo das respostas de adiar, perder, tag, responsável e etapa. O programa relê o card por causa disso.
 - Como o CRM real responde quando a sessão acaba por inatividade: 401, 419 ou desvio. Os três são reconhecidos.
-- Se o CRM aceita o envio direto do atendimento. Os campos são os do botão, mas nunca foi enviado por nós.
+- Se concluir o compromisso anterior, mudar etapa e perder funcionam no CRM real como na simulação. O envio direto do atendimento foi aceito em 27/12, num cliente sem compromisso.
 
 ## Os documentos
 

@@ -14,7 +14,7 @@ Auditoria de dezembro de 2026. Compara três versões do Gerenciador:
 | Simulado | navegador de verdade (Chromium) contra um CRM fictício que atende um pedido por vez e demora o mesmo que o real em cada rota | condições A e B, uso do computador, dia inteiro |
 | Estimado | conta feita com os números acima | só onde está escrito |
 
-**Nenhum tempo de gravação da 0.12.0.0 foi medido no CRM real.** Isso depende de uma gravação autorizada pelo Caio. Os tempos simulados servem para comparar versões entre si, nas mesmas condições. Não são promessa de tempo no dia a dia.
+**Quase todos os tempos de gravação daqui são simulados.** Os únicos do CRM real estão no fim, em [Primeiras gravações reais](#primeiras-gravações-reais-27122026). Os tempos simulados servem para comparar versões entre si, nas mesmas condições. Não são promessa de tempo no dia a dia.
 
 ## Medido no CRM real
 
@@ -204,3 +204,17 @@ SPHUBS=arquivo.user.js CARDS=100,300,600 node tests/medir-cpu.cjs            # u
 `SO=texto` mede só as operações com esse texto. A versão de origem se tira do histórico: `git show 8901374:sphubs-gerenciador.user.js`.
 
 **No CRM real, só leitura:** `tools/ensaio-crm.js`, com o passo a passo no começo do arquivo. Ele abre o Kanban num quadro da mesma página, com dados separados, e bloqueia qualquer pedido que não seja de leitura. `tests/ensaio.cjs` prova o bloqueio contra o CRM fictício.
+
+## Primeiras gravações reais (27/12/2026)
+
+A 0.12.0.0 instalada pelo Tampermonkey no Chrome do Caio, domingo, por volta das 18h20, no funil de Renovações. Os 14 clientes foram liberados por ele antes. Cada card foi lido no CRM antes e depois.
+
+| O que foi gravado | Clientes | Tempo, do clique ao "gravado e conferido" | Resultado no CRM |
+|---|---|---|---|
+| Entrar na cadência (nota e retorno, envio direto) | 1 | 1,2 s | uma nota e um compromisso; a reserva não foi usada |
+| Pôr a tag | 1 | 1,3 s | tag posta, compromisso igual |
+| Reagendar em lote | 12 | 14,5 s, depois dos 6 s do Desfazer | os 12 com o mesmo compromisso na data nova; etapa, dono e tags iguais; 6 mudaram de hora porque a deles estava ocupada |
+
+Leitura com a versão instalada, contando a abertura da página (por isso maior que no ensaio): lista no Comercial em 4,3 e 4,5 s, em Renovações em 11,4 s; até o fim, 15,9 e 16,4 s, e 24,3 s. A primeira leitura depois de atualizar levou 55 s. Nenhum erro no console.
+
+É uma medição só de cada gravação. Não foram vistos no CRM real: concluir o compromisso anterior, mudar etapa, perder e a reserva.

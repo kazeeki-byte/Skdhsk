@@ -27,13 +27,15 @@ Situação em 27/12/2026, no dia em que a 0.12.0.0 foi publicada.
 - O lote confere até 20 cards por vez, e a conferência vale 15 segundos. Uma mudança feita por **outra pessoa** nesse intervalo não é percebida na hora.
 
 ### Só da simulação
-- Os tempos de gravação são simulados. No CRM real podem ser outros. A leitura já foi medida lá, em 24/12/2026.
+- Poucos tempos de gravação foram medidos no CRM real: 14 clientes, num domingo à noite. Com o CRM mais ocupado podem ser outros.
+- Depois de um lote, o total no topo do Kanban pode subir até você recarregar a página (de 687 para 696 em 27/12). A função do CRM que atualiza o card na tela soma de novo os que o quadro ainda não tinha carregado. É só visual. Pelo código, as versões anteriores faziam o mesmo.
+- Ao reagendar vários, cada cliente mantém a hora só se ela estiver livre na agenda. Se não, vai para o próximo horário livre, de 15 em 15 minutos. Em 27/12, 6 de 12 mudaram de hora.
 
 ## Pendências
 
 | O quê | De quem depende | Por que importa |
 |---|---|---|
-| Uma gravação real em poucos cards | autorização do Caio | O envio direto nunca foi usado no CRM real: o ensaio de 24/12 montou os pedidos e parou no ponto de envio. Se for recusado, o caminho antigo assume sozinho, mais lento. |
+| Concluir o compromisso anterior, mudar etapa e perder no CRM real | uso normal do Caio | Entrar na cadência, tag e reagendar já funcionaram lá em 27/12. Se o CRM recusar o envio direto, o caminho antigo assume sozinho, mais lento. |
 | Ver a resposta de adiar, perder, tag, responsável e etapa | gravação real | Se vier completa, o programa dispensa uma leitura por card. |
 | Ver como o CRM responde quando a sessão acaba | acontecer no uso | O programa reconhece os três jeitos conhecidos. Dois foram vistos. |
 | Carnaval e Corpus Christi como dia útil | escolha do Caio | São ponto facultativo. Hoje contam como dia útil. |
