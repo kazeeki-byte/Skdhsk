@@ -152,7 +152,7 @@ function dsListRows(html){
 }
 async function dsListPage(status,page){
  const url='/admin/crm_kanban360/opportunities?status='+status+'&per_page=100&page='+page;
- return traffic.read(async()=>{const r=await fetch(url,{credentials:'same-origin',redirect:'error'});if(!r.ok)throw Error('Lista de oportunidades: código '+r.status+'.');return r.text();},'batch');
+ return readPage(url);
 }
 async function dsTimeline(k){
  const items=[];
@@ -189,7 +189,7 @@ async function dsImportRun(){
     const old=st.cards[k];
     // Ganho novo: data e valor final lidos do card. Perdido novo: motivo pelo mesmo caminho da 0.9.4, agora com a etapa anterior.
     if(v.s==='won'&&old?.s!=='won'||v.s==='lost'&&!lossSt.done[k]){
-     const o=(await readFinancialJSON(lossLoadURL(k),{},'batch'))?.data?.bootstrap?.opportunity;
+     const o=(await crmCardJSON(k))?.data?.bootstrap?.opportunity;
      if(o&&String(o.owner_id)===ME_ID&&v.s==='won'&&o.status==='won'&&/^\d{4}-\d{2}-\d{2}/.test(String(o.won_at||''))){
       const amount=Number(o.final_amount??o.amount);
       const r=await evRecord({pipe:v.p,opp:k,type:'venda_ganha',status:'observado_crm',source:'importacao',occurredAt:String(o.won_at),amount:Number.isFinite(amount)?amount:undefined,key:String(o.won_at).slice(0,10)});if(r==='gravado')events++;

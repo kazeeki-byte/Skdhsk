@@ -145,7 +145,7 @@ async function driveCollect(mode,resume){
     const cached=deltaCache.get(key);
     // Só reutiliza uma leitura da própria aba, com assinatura completa, no mesmo dia.
     if(mode==='delta'&&card.stamp&&cached?.stamp===card.stamp&&cached.today===today&&Date.now()-cached.at<900000&&
-       !cardBlocked('2',k)&&!resultAll()['2']?.[k]?.attended&&cached.end===contracts.get(cached.contract)?.end&&cached.client===contracts.get(cached.contract)?.client){
+       !cardBlocked('2',k)&&!resultNow()['2']?.[k]?.attended&&cached.end===contracts.get(cached.contract)?.end&&cached.client===contracts.get(cached.contract)?.client){
      if(cached.item)batch.results.push(cached.item);
      batch.reused++;done.add(k);continue;
     }
@@ -163,7 +163,7 @@ async function driveCollect(mode,resume){
      batchCache(batch,key,{item,flag:c.flag,date:c.date,stamp:card.stamp,today,at:Date.now(),contract,end:contracts.get(contract).end,client:contracts.get(contract).client});
     else deltaCache.delete(key);
    }else{
-    const j=await readFinancialJSON('/admin/crm_kanban360/opportunity_center/load/'+k),b=j.data?.bootstrap,o=b?.opportunity;
+    const j=await crmCardJSON(k),b=j.data?.bootstrap,o=b?.opportunity;
     if(!o||String(o.id??o.opportunity_id??j.data.opportunity_id)!==k||String(o.pipeline_id)!==data.p)throw Error('Confira a identidade do card.');
     receive(o,b);c.flag='Comercial';c.reason='';
    }
@@ -223,7 +223,7 @@ async function renewHistory(k){
  return 'clear';
 }
 async function renewCheck(k,card,contracts,today,check,sync=null){
- const j=await readFinancialJSON('/admin/crm_kanban360/opportunity_center/load/'+k);
+ const j=await crmCardJSON(k,{},'batch',['rnv_panel']);
  check();
  const b=j.data?.bootstrap,o=b?.opportunity,r=b?.rnv_panel||{};
  let group='';
@@ -281,12 +281,12 @@ async function renewCheck(k,card,contracts,today,check,sync=null){
  const due=what+(age?' · ':' ')+renewWhen(age);
  if(age < -30){
   if(availability!=='Virgem')return review(availability);
-  if(o.last_interaction_at||resultAll()['2']?.[k]?.attended)return review('Atividade ou atendimento registrado');
+  if(o.last_interaction_at||resultNow()['2']?.[k]?.attended)return review('Atividade ou atendimento registrado');
   return null;
  }
  if(availability!=='Virgem')return review(due+' · '+availability+(owner&&owner!=='0'?' · já tem outro responsável':''));
  if(!owner&&!['',null].includes(o.owner_id))return review(due+' · responsável incerto');
- if(cardBlocked('2',k)||b.next_activity?.id||o.last_interaction_at||resultAll()['2']?.[k]?.attended)return review(due+' · atividade ou atendimento registrado');
+ if(cardBlocked('2',k)||b.next_activity?.id||o.last_interaction_at||resultNow()['2']?.[k]?.attended)return review(due+' · atividade ou atendimento registrado');
  // Somente triagem. Abrir uma sugestão ou validar uma gravação sempre lê o CRM.
  const signature=sync&&card.stamp&&o.updated_at&&String(o.updated_at)===card.dataset.updatedAt?
   JSON.stringify([today,card.stamp,o.updated_at,owner,cid,b.current_staff_id,b.timeline?.counts]):'';
@@ -406,7 +406,7 @@ function renderRenewals(results,done,today,scope,contracts,source){
   }
   function draw(){
    names=liveMarkMap();queue.replaceChildren();
-   const attended=resultAll()['2']||{};
+   const attended=resultNow()['2']||{};
    const active=ranked.filter(x=>!removed.has(x.k)&&!later.has(x.k)&&!driveLater(x.k)&&!attended[x.k]?.attended);
    renewNote.textContent=dm(today)+' · '+done+' cards · '+active.length+(active.length===1?' sugestão':' sugestões')+
     (scope==='Parcial'?' · Kanban parcial':'')+' · '+source;

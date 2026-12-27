@@ -9,6 +9,12 @@ function montarCentral(){
  localStorage.setItem('sphubs-monitor-auto-v1','off');// a conferência automática do monitor tem testes próprios (tests/monitor.cjs)
  window.CRM360_JS_BUILD='occ-kanban-no-dom-autopen-fix-20260828';
  window.abertos=[];window.gravados=[];window.copias=[];
+ // 0.12.0.0: a rota leve (bootstrap/ID) devolve os mesmos dados da load/ID, sem o HTML da tela (conferido no CRM real em 24/12/2026). Aqui as duas
+ // caem na mesma resposta, também para os cenários que trocam window.fetch. window.leves conta os pedidos feitos pela rota leve.
+ window.leves=0;
+ let rede=window.fetch.bind(window);
+ const comLeve=f=>(url,opts)=>{const leve=/\/opportunity_center\/bootstrap\/\d+$/.test(String(url));if(leve)leves++;return f(leve?String(url).replace('/bootstrap/','/load/'):url,opts);};
+ Object.defineProperty(window,'fetch',{configurable:true,get:()=>comLeve(rede),set:f=>{rede=f;}});
  Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>copias.push(text)}});
  $.fn.modal=function(){return this;};
  const baseline=JSON.stringify({body:'',attachment:'0',scheduleEnabled:'0'});

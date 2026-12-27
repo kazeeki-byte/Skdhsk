@@ -1,3 +1,5 @@
+> **Arquivado em 25/12/2026.** Auditoria da 0.9, guardada como histórico. A atual está em [auditoria-2026-12](../auditoria-2026-12/RELATORIO-FINAL.md).
+
 # Auditoria pós 0.9.0.0 · conferência no código
 
 Base conferida: `main` em 6b73a57 (v0.9.0.0, PR 46). Não houve alterações depois da 0.9.0.0.

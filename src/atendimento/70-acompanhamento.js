@@ -199,7 +199,7 @@ function waTransport(origin,newXHR,now,state){
  };
 }
 // </pure:whatsappPainel>
-function waState(){const r=one('#crm360-zpro-att-root');let user=false;try{user=panelFold.userWa;}catch{}return {open:!!r&&r.classList.contains('is-open'),user,writing:quickRunning||followRunning};}
+function waState(){const r=one('#crm360-zpro-att-root');let user=false;try{user=panelFold.userWa;}catch{}return {open:!!r&&r.classList.contains('is-open'),user,writing:quickRunning||followRunning||!!jnRun.job};}
 let qtOn=false;
 function qtInstall(){const jq=window.jQuery;if(qtOn||typeof jq?.ajaxTransport!=='function')return;try{const t=qtTransport(location.origin,()=>new XMLHttpRequest(),()=>Date.now());const w=waTransport(location.origin,()=>new XMLHttpRequest(),()=>Date.now(),waState);jq.ajaxTransport('+*',o=>t(o)||w(o));qtOn=true;}catch(e){fault('crm','central','textos_rapidos','operacional',e);}}
 qtInstall();

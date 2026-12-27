@@ -109,7 +109,7 @@ function evRecord(x){
  })).then(out=>{
   evState.seen.add(ev.eventId);if(evState.seen.size>500)evState.seen.delete(evState.seen.values().next().value);
   if(out==='repetido')evState.dup++;
-  else{evState.saved++;evMetaPut(m=>{const day=ev.recordedAt.slice(0,10);m.n=(m.n||0)+1;m.since=m.since||day;m.last=ev.recordedAt;m.byType[ev.eventType]=(m.byType[ev.eventType]||0)+1;});}
+  else{evState.saved++;evMetaPut(m=>{const day=dateKey(new Date());m.n=(m.n||0)+1;m.since=m.since||day;m.last=ev.recordedAt;m.byType[ev.eventType]=(m.byType[ev.eventType]||0)+1;});}
   return out;
  }).catch(err=>{
   evState.fail++;fault('eventos','registrar','gravar','operacional',err,{recoverable:true});

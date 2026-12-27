@@ -36,7 +36,7 @@ async function dayToBatch(){
 }
 function dayRender(){
  renewVisibility();
- if(!dayUI)return;const u=dayUI,p=activePipeline(),today=followDate(0),m=(resultAll()[p])||{};
+ if(!dayUI)return;const u=dayUI,p=activePipeline(),today=followDate(0),m=(resultNow()[p])||{};
  const list=Object.entries(m).map(([id,e])=>({id,...e}));const live=liveMarkMap();
  const name=x=>(norm(live.get(x.id)?.querySelector('a.crm360-card-title')?.textContent)||'Card')+' #'+x.id;
  const todays=list.filter(x=>x.attended&&x.day===today),todo=todays.filter(x=>!x.result),wait=list.filter(x=>x.attended&&(x.result==='aguardando'||!x.result)&&x.day<today&&(x.set||x.day)<=followDate(-5)).sort((a,b)=>(a.set||a.day).localeCompare(b.set||b.day)),resume=list.filter(x=>x.result==='retomar'&&x.until&&x.until<=today).sort((a,b)=>a.until.localeCompare(b.until));

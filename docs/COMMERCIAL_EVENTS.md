@@ -1,6 +1,8 @@
-# Histórico de eventos comerciais (0.9.3.0)
+# Histórico de eventos comerciais
 
-Fundação da camada de inteligência comercial (seção 5 do plano pós 0.9). A partir desta versão o Gerenciador guarda, em ordem, os acontecimentos comerciais de cada card. Esse registro continua valendo quando o card muda de etapa depois. Os painéis (0.9.5) vão ler daqui. A coleta começa antes dos painéis para não perder semanas de dados.
+Criado na 0.9.3.0. Conferido em 25/12/2026 e válido para a 0.12.0.0.
+
+O Gerenciador guarda, em ordem, os acontecimentos comerciais de cada card. Esse registro continua valendo quando o card muda de etapa depois. **Resultados**, na interface nova, e **Perdas** e **Desempenho**, no painel antigo, leem daqui.
 
 ## Onde fica
 
@@ -46,7 +48,7 @@ Os dados atuais (resultados, cadência, filas) **continuam** no localStorage. Na
 
 Nunca são gravados: nomes, telefones, CPF/CNPJ, e-mail, texto das notas ou mensagens, valores de contrato, respostas do servidor, tokens.
 
-## Eventos gravados nesta versão
+## Eventos gravados desde a 0.9.3.0
 
 | Evento | Quando | Status | Chave (deduplicação) |
 |---|---|---|---|
@@ -67,7 +69,7 @@ Nunca são gravados: nomes, telefones, CPF/CNPJ, e-mail, texto das notas ou mens
 | `venda_ganha` | Evento `crm360:opportunity:won` do CRM com id numérico | observado_crm | dia |
 | `contrato_assinado` | Leitura do contrato mostra assinado | observado_crm, `occurredAt` null | id do contrato: reler não gera outro |
 
-Regras do plano respeitadas:
+Regras respeitadas:
 
 - Abrir card, abrir a janela de proposta e consultar o contrato não viram tentativa nem proposta.
 - Proposta enviada e o encerramento automático da cadência por proposta, negociação ou cobrança **não** geram `resposta_confirmada`.
@@ -116,6 +118,6 @@ Em Ajustes → Diagnóstico → Compatibilidade com o CRM:
 - Botão **Conferir histórico comercial**: lê todos os eventos e mostra quantos estão íntegros, quantos cards e a contagem por tipo.
 - O diagnóstico único leva `events` só com contagens (sem ids de card).
 
-## Reversão
+## Apagar
 
-Voltar para a 0.9.2.0 (reverter o PR). O banco `sphubs-eventos` fica no navegador sem uso e não interfere em nada. Para apagar: DevTools → Application → IndexedDB → `sphubs-eventos`.
+O banco não interfere em nada se ficar sem uso. Para apagar: ferramentas do desenvolvedor do Chrome → Application → IndexedDB → `sphubs-eventos`. O que foi registrado aqui e não está no CRM (tentativas, respostas, cobranças) não volta.

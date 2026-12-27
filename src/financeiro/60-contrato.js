@@ -55,23 +55,8 @@ function ctrParse(root){
  return out;
 }
 async function ctrPage(url,scope='finance',raw=false){
- return traffic.read(async()=>{
-  const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),20000);
-  try{
-   const res=await fetch(url,{credentials:'same-origin',redirect:'error',signal:abort.signal});
-   if(res.ok===false)traffic.failure(res.status,res.headers?.get?.('Retry-After')||'',scope,url,'GET');
-   if(res.status===403)throw Error('HTTP 403. Acesso recusado ao contrato.');
-   if([401,419].includes(res.status))throw Error(traffic.reloadText());
-   if(res.redirected)throw Error('Sessão expirada. Entre de novo e recarregue a página (F5).');
-   if(!res.ok)throw Error('Falha de leitura do contrato. Código '+res.status+'.');
-   const html=await res.text();
-   return raw?html:new DOMParser().parseFromString(html,'text/html');
-  }catch(e){
-   if(e.name==='AbortError')throw Error('O CRM demorou para responder. Tente de novo.');
-   if(e.name==='TypeError')throw Error('Falha de rede ou sessão expirada. Tente de novo.');
-   throw e;
-  }finally{clearTimeout(timer);}
- },scope);
+ const html=await readPage(url,scope,20000);
+ return raw?html:new DOMParser().parseFromString(html,'text/html');
 }
 // 0.9.0.0: leitura do contrato mais rápida.
 // 1) Com o card aberto, usa os dados que o próprio CRM já carregou (crm360CenterState), sem pedir de novo (no CRM real essa consulta leva de 0,4 a 10 s).
@@ -93,7 +78,7 @@ function ctrSignedFromHtml(h){
  return alerts.some(a=>/este documento est[aá] assinado|contract is signed/i.test(a))?true:null;
 }
 async function ctrLoad(k,onSigned){
- const j=ctrBootstrap(k)||await readFinancialJSON('/admin/crm_kanban360/opportunity_center/load/'+k,{},'finance');
+ const j=ctrBootstrap(k)||await crmCardJSON(k,{},'finance',['rnv_panel']);
  const b=j?.data?.bootstrap,o=b?.opportunity,r=b?.rnv_panel||{};
  if(!o||[o.id,o.opportunity_id,j?.data?.opportunity_id].some(v=>v!=null&&String(v)!==String(k))||o.pipeline_id!=null&&String(o.pipeline_id)!=='2')throw Error('Identificação do card divergente.');
  const ids=ctrIds(o,r);

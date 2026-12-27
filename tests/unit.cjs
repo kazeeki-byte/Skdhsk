@@ -340,13 +340,15 @@ test('Lote 1 · falha de sessão recarrega, demora espera, dado do card pula',()
  for(const status of [401,403,419])assert.equal(rbFaultKind('x',{status}),'reload');
  assert.equal(rbFaultKind('HTTP 403. Acesso recusado nesta consulta. Confira suas permissões no CRM.'),'reload');
  assert.equal(rbFaultKind('Falha de leitura no CRM. Código 503.'),'wait');
- assert.equal(rbFaultKind('O CRM demorou para responder. Atualize a leitura manualmente.',{transient:true}),'wait');
+ assert.equal(rbFaultKind('O CRM demorou para responder.',{transient:true}),'wait');
  assert.equal(rbFaultKind('Card fora da sua carteira aberta.'),'card');
 });
 test('Lote 2 · resposta do envio direto: só success true com 2xx vale',()=>{
  assert.equal(rbReply(200,{success:true}),'ok');assert.equal(rbReply(200,{success:false}),'refused');
  for(const s of [401,403,419])assert.equal(rbReply(s,{success:true}),'reload');
  for(const [s,j] of [[200,null],[200,{}],[500,{success:false}],[429,null],[0,null]])assert.equal(rbReply(s,j),'lost');
+ // O CRM respondeu que não aceita: é recusa, não resposta perdida (0.12.0.0).
+ for(const s of [400,404,405,409,422])for(const j of [{success:false,message:'x'},{},null])assert.equal(rbReply(s,j),'refused');
 });
 test('Lote 5 · responsável pela consulta em bloco: seu, de outro, não informado e resposta vazia',()=>{
  const r=dueOwnersFrom(['1','2','3','4'],[{id:1,card:{owner_id:'137'}},{id:2,card:{owner_id:9}},{id:3,card:{}}],'137');
@@ -383,6 +385,11 @@ test('Monitor 4 · ainda não pagou: vencidas e as de hoje, da mais antiga; futu
  const l=monLate([inv('a','1','2026-12-01','2026-12-22','nao pago'),inv('b','2','2026-11-01','2026-12-18','vencido'),inv('c','2','2026-11-01','2026-11-30','vencido'),inv('d','2','2026-11-01','2027-01-18','nao pago'),inv('e','3','2026-11-01','2026-11-02'),inv('f','4','2026-11-01','2026-11-02','cancelado')],'2026-12-22');
  assert.deepEqual(l.map(x=>[x.client,x.n,x.total,x.due]),[['2',2,200,'2026-11-30'],['1',1,100,'2026-12-22']]);
 });
+test('Monitor 4b · fatura paga em parte entra pelo que falta; sem o pagamento na lista, pelo valor cheio',()=>{
+ const f=(k,v,st='parcialmente pago')=>({...inv(k,'1','2026-12-01','2026-12-10',st),amount:v}),p=(k,v)=>({...pay('9'+k,'1','2026-12-11',k,v)});
+ assert.equal(monLate([f('a',300)],'2026-12-22',[p('a',100),p('a',50.5)])[0].total,149.5);assert.equal(monLate([f('a',300)],'2026-12-22')[0].total,300);
+ const g=monLate([f('a',300),f('b',80,'vencido')],'2026-12-22',[p('a',100),p('b',10)])[0];assert.deepEqual([g.n,g.total,g.partial],[2,280,true]);
+});
 test('Monitor 5 · só sai sozinho com Ganho no dia do pagamento ou depois, sem card aberto e contrato assinado',()=>{
  const g={day:'2026-12-21',sold:'2026-12-17'},c=(id,status,won='',created='2026-11-10')=>({id,status,won,created}),v=(cards,ctr='signed',partial=false)=>monVerdict(g,{cards,partial},ctr);
  assert.equal(v([c('1','won','2026-12-22')]).auto,true);
@@ -394,7 +401,7 @@ test('Monitor 5 · só sai sozinho com Ganho no dia do pagamento ou depois, sem 
 }
 // ---------- Janela nova, aba Cadência (0.10.0.0) ----------
 {
-const {jnReadTimeline,jnJobState,jnFreeTime,jnQuietDays,jnLite}=pure('janela',['jnReadTimeline','jnJobState','jnFreeTime','jnQuietDays','jnLite']);
+const {jnReadTimeline,jnJobState,jnFreeTime,jnQuietDays,jnLite,jnAdvance,jnListSign,jnSignOf}=pure('janela',['jnReadTimeline','jnJobState','jnFreeTime','jnQuietDays','jnLite','jnAdvance','jnListSign','jnSignOf']);
 const cfg={renovacao:{nome:'Renovação sem resposta',passos:[1,2,3,4,5,6]}},h={text:String,dayOf:t=>/feita em 10\/12/.test(t)?'2026-12-10':''};
 const it=(i,at,body)=>({kind:'interaction',id:i,activity_id:0,created_at:at+' 10:00:00',body}),ac=(k,due,o={})=>({kind:'activity',activity_id:k,owner_id:137,status:'pending',due_at:due+':00',...o});
 const nota=n=>'Retomada '+n+'/6 · Renovação sem resposta · Objetivo.';
@@ -408,6 +415,8 @@ test('Janela 1b · compromisso vencido (status overdue) continua aberto; cancela
 test('Janela 2 · contato mais novo fora da cadência não adota; inclusão usa a data informada',()=>{
  assert.equal(jnReadTimeline([it(4,'2026-12-19','Cliente pediu boleto'),it(3,'2026-12-18',nota(2))],cfg,'137',h).newer,true);
  assert.equal(jnReadTimeline([it(4,'2026-12-19','Cadência · Renovação · ligação feita'),it(3,'2026-12-18',nota(2))],cfg,'137',h).newer,false);
+ // Aviso que o próprio CRM escreve quando a data muda: não é um atendimento.
+ assert.equal(jnReadTimeline([it(4,'2026-12-19','Tarefa alterada de 22/12/2026 09:00 para 28/12/2026 09:00 pelo sistema.'),it(3,'2026-12-18',nota(2))],cfg,'137',h).newer,false);
  assert.equal(jnReadTimeline([it(3,'2026-12-18',nota(2)+' (tentativa 2 feita em 10/12)')],cfg,'137',h).day,'2026-12-10');
  assert.equal(jnReadTimeline(null,cfg,'137',h).c,'');
 });
@@ -415,14 +424,42 @@ test('Janela 3 · só dá como gravado o que o servidor mostra',()=>{
  const j={how:'registrar',base:10,note:nota(3),date:'2026-12-24',time:'09:00',key:'5'},s=(inter,pend)=>({inter,pend}),old={key:'5',due:'2026-12-21 09:00'},novo={key:'6',due:'2026-12-24 09:00'};
  assert.equal(jnJobState(j,s([{id:9,text:nota(3)}],[old])),'novo'); // nota antiga igual não conta
  assert.equal(jnJobState(j,s([{id:11,text:nota(3)}],[old,novo])),'concluir');assert.equal(jnJobState(j,s([{id:11,text:nota(3)}],[novo])),'feito');
- assert.equal(jnJobState(j,s([{id:11,text:nota(3)}],[old])),'mudou'); // nota salva sem o compromisso
+ assert.equal(jnJobState(j,s([{id:11,text:nota(3)}],[old])),'semdata'); // nota salva sem o compromisso: ele é levado para a data, a nota não repete
+ assert.equal(jnJobState({...j,date:'',time:''},s([{id:11,text:nota(3)}],[old])),'feito'); // registro sem próximo contato
  const a={how:'adiar',key:'5',date:'2026-12-24',time:'09:00'};
  assert.equal(jnJobState(a,s([],[old])),'novo');assert.equal(jnJobState(a,s([],[{...old,due:'2026-12-24 09:00'}])),'feito');assert.equal(jnJobState(a,s([],[novo])),'mudou');
 });
 test('Janela 5 · quem não precisa do histórico',()=>{
  const t=x=>Date.parse(x+'-03:00');assert.equal(jnQuietDays(t('2026-12-23T14:49:00')),8);assert.equal(jnQuietDays(t('2026-12-24T00:01:00')),9);assert.equal(jnQuietDays(t('2027-06-01T00:00:00')),60);
  const lido={p:'1',pend:[{key:'5',due:'2026-12-28 09:00',mine:true}]};assert.equal(jnLite(lido,'1','2026-12-28 09:00',1),null);assert.equal(jnLite({p:'1',pend:[]},'1','',1),null);
- assert.deepEqual(jnLite(lido,'1','2026-12-29 09:00',1).pend,[{key:'',due:'2026-12-29 09:00',mine:true}]);assert.deepEqual(jnLite(undefined,'1','',1).pend,[]);assert.equal(jnLite(undefined,'1','',1).lite,true);
+ assert.deepEqual(jnLite(lido,'1','2026-12-29 09:00',1).pend,[{key:'',due:'2026-12-29 09:00',mine:true}]);assert.deepEqual(jnLite(undefined,'1','',1).pend,[]);assert.equal(jnLite(undefined,'1','',1).lite,true);assert.equal(jnLite(undefined,'1','',1,'marca').u,'marca');
+});
+test('Janela 6 · o histórico somado à resposta do CRM é igual ao relido (2.000 históricos sorteados)',()=>{
+ let seed=7;const rnd=n=>{seed=seed+0x6D2B79F5|0;let t=Math.imul(seed^seed>>>15,1|seed);t=t+Math.imul(t^t>>>7,61|t)^t;return ((t^t>>>14)>>>0)%n;},pad=n=>String(n).padStart(2,'0');
+ const cfg2={...cfg,proposta:{nome:'Proposta em retorno',passos:[1,2,3]}},textos=n=>['Cliente pediu boleto','Cadência · Renovação · ligação feita','Retomada '+n+'/6 · Renovação sem resposta · Objetivo.','Retomada '+(n%3+1)+'/3 · Proposta em retorno · Objetivo.','Retomada '+n+'/6 · Renovação sem resposta · incluído na cadência (tentativa '+n+' feita em 10/12).'];
+ let certos=0,refaz=0;
+ for(let t=0;t<2000;t++){
+  const items=[];let at=0,num=100;const quando=()=>{at+=1+rnd(400);return '2026-12-'+pad(1+Math.floor(at/1440)%20)+' '+pad(Math.floor(at/60)%24)+':'+pad(at%60);};
+  let n=1+rnd(2);
+  for(let k=rnd(9);k>0;k--){const q=quando();items.unshift({kind:'interaction',id:++num,created_at:q+':0'+rnd(10),body:textos(n)[rnd(5)]});if(rnd(3))n=Math.min(6,n+1);else if(!rnd(5))n=1;}
+  const pend=rnd(3)?[{kind:'activity',activity_id:900,owner_id:137,status:'pending',due_at:'2026-12-24 0'+rnd(9)+':00:00'}]:[];
+  if(!rnd(6))pend.push({kind:'activity',activity_id:901,owner_id:24,status:'overdue',due_at:'2026-12-02 08:30:00'});
+  const old=jnReadTimeline([...items,...pend],cfg2,'137',h),w={at:'2026-12-23 10:00:07',due:'2027-01-05 09:15'};
+  if(rnd(4))Object.assign(w,{inter:++num,note:textos(rnd(3)?Math.min(6,old.n+1):n)[rnd(5)]});
+  if(rnd(4)||!w.inter)w.newKey='950';if(pend.length&&rnd(3))w.oldKey='900';
+  const depois=[...(w.inter?[{kind:'interaction',id:w.inter,created_at:w.at,body:w.note}]:[]),...(w.newKey?[{kind:'activity',activity_id:950,owner_id:137,status:'pending',due_at:w.due+':00'}]:[]),...items,...pend.map(p=>String(p.activity_id)===w.oldKey?{...p,status:'completed',completed_at:w.at}:p)];
+  const {exact,...soma}=jnAdvance(old,w,cfg2,'137',h),lido=jnReadTimeline(depois,cfg2,'137',h);
+  if(exact===false){refaz++;const {days:a,...x}=soma,{days:b,...y}=lido;assert.deepEqual(x,y);}else{certos++;assert.deepEqual(soma,lido,JSON.stringify([w,depois]));}
+ }
+ assert.ok(certos>1500&&refaz>20,certos+' '+refaz);
+});
+test('Janela 7 · marca da última mudança e assinatura do histórico',()=>{
+ const c={updated_at:'2026-12-23 14:49:10',lock_version:3,next_due_at:'2026-12-28 09:00:00'};
+ assert.equal(jnListSign(c),jnListSign({...c}));for(const d of [{updated_at:'2026-12-23 14:49:11'},{lock_version:4},{next_due_at:null}])assert.notEqual(jnListSign({...c,...d}),jnListSign(c));
+ assert.equal(jnListSign({next_due_at:'2026-12-28 09:00:00'}),'');assert.equal(jnListSign(null),''); // sem a hora da mudança não compara
+ // A mesma assinatura da leitura em bloco: quem não mudou não tem o histórico aberto de novo.
+ const {blockSign}=pure('bloco',['blockSign']),r=jnReadTimeline([it(3,'2026-12-18',nota(2)),ac(5,'2026-12-22 09:00')],cfg,'137',h);
+ assert.equal(jnSignOf(r),blockSign({last_interaction_at:'2026-12-18 10:00:00',next_activity_id:5,next_due_at:'2026-12-22 09:00:00'}));
 });
 test('Janela 4 · horário livre',()=>{
  const u=new Set(['2026-12-24 09:00','2026-12-24 09:15']);assert.equal(jnFreeTime('2026-12-24',u),'09:30');assert.equal(jnFreeTime('2026-12-24',u,'14:10'),'14:10');assert.equal(jnFreeTime('2026-12-24',u,'09:15'),'09:30');
@@ -453,7 +490,7 @@ test('Bloco 4 · prova do novo prazo',()=>{
 });
 }
 {
-const {sanFromBlock,sanOwnerFields,sanFieldChanged}=pure('sanDireto',['sanFromBlock','sanOwnerFields','sanFieldChanged']);
+const {sanFromBlock,sanOwnerFields,sanFieldChanged,sanFromReply}=pure('sanDireto',['sanFromBlock','sanOwnerFields','sanFieldChanged','sanFromReply']);
 const c={id:7,pipeline_id:'2',stage_id:'9',stage_name:' Contato ',owner_id:'137',status:'open',tags:[{id:11,name:'Caio'},{id:1}],next_activity_id:'55',next_due_at:'2026-12-20 09:00:00'};
 test('Saneamento 1 · card do bloco só vale completo, aberto e do funil',()=>{
  assert.deepEqual(sanFromBlock(c,'2','7'),{owner:'137',stage:'9',stageName:'Contato',tags:['1','11'],pendingEvidence:[],agendaKey:'55',slot:'2026-12-20 09:00'});
@@ -465,6 +502,15 @@ test('Saneamento 2 · troca de responsável envia o formulário inteiro e só mu
  assert.deepEqual(sanOwnerFields([['title','A'],['amount','1.200,00'],['owner_id','24'],['description','a\nb']],'137',4),[['title','A'],['amount','1.200,00'],['description','a\r\nb'],['owner_id','137'],['lock_version','4']]);
  assert.deepEqual(sanOwnerFields([['title','A']],'137',4),[['title','A'],['owner_id','137'],['lock_version','4']]); // dono inativo: opção desabilitada
  assert.throws(()=>sanOwnerFields([],'137',4));assert.throws(()=>sanOwnerFields([['owner_id','1'],['owner_id','2']],'137',4));
+});
+test('Saneamento 4 · a resposta só vale como conferência se trouxer o card completo e com o que foi pedido',()=>{
+ const campos=Object.fromEntries(['title','amount','source'].map(k=>[k,'x'])),view={owner:'137',stage:'9',stageName:'Contato',tags:['1','2']},live={view,opp:{id:7,...campos},lock:3};
+ const card=(o={})=>({id:7,status:'open',owner_id:'137',stage_id:'9',lock_version:4,tags:[{id:1},{id:11}],...campos,...o}),tag={kind:'tag',after:{...view,tags:['1','11']}},r=(c,step=tag)=>sanFromReply(live,step,c,Object.keys(campos));
+ assert.deepEqual(r(card()).view.tags,['1','11']);assert.equal(r(card()).lock,4);assert.equal(r(card()).view.stageName,'Contato');
+ for(const d of [{id:8},{tags:[{id:1}]},{tags:undefined},{lock_version:undefined},{status:'lost'},{owner_id:'1'},{stage_id:'8'}])assert.equal(r(card(d)),null,JSON.stringify(d));assert.equal(r(null),null);
+ // Troca de responsável: além do dono, os outros campos do formulário precisam ter ficado iguais.
+ const dono={kind:'owner',after:{...view,owner:'1'}},c=o=>card({owner_id:'1',tags:[{id:1},{id:2}],...o});
+ assert.equal(r(c(),dono).view.owner,'1');assert.equal(r(c({title:'outro'}),dono),null);assert.equal(r((({title,...x})=>x)(c()),dono),null);
 });
 test('Saneamento 3 · percebe campo que mudou junto',()=>{
  const a={title:'A',amount:'1200.00',description:'a\nb',source:null};
@@ -537,15 +583,24 @@ test('Saneamento 3 · percebe campo que mudou junto',()=>{
 {
  const line=re=>{const m=src.match(re);if(!m)throw Error('Trecho não encontrado: '+re);return m[0];};
  const at=today=>new Function('followDate','cadCfg',[
-  line(/^function rbAddDays\(.*$/m),line(/^function rbWeekend\(.*$/m),line(/^const RB_HOLIDAYS=.*$/m),line(/^function rbOff\(.*$/m),
+  line(/^function rbAddDays\(.*$/m),line(/^function rbWeekend\(.*$/m),line(/^const RB_HOLIDAYS=.*$/m),line(/^function rbGoodFriday\(.*$/m),line(/^function rbOff\(.*$/m),
   line(/^function quickDay\([\s\S]*?^\}/m),line(/^function cadStepDate\(.*$/m),line(/^function cadNextDate\(.*$/m),
-  'return {quickDay,cadStepDate,cadNextDate};'].join('\n'))((n,base)=>{const d=base?new Date(base):new Date(today+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10);},()=>({renovacao:{passos:[[0],[1],[3],[6],[10],[14]],perdido:17}}));
+  'return {quickDay,cadStepDate,cadNextDate,rbOff};'].join('\n'))((n,base)=>{const d=base?new Date(base):new Date(today+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10);},()=>({renovacao:{passos:[[0],[1],[3],[6],[10],[14]],perdido:17}}));
  test('Feriado 1 · etapa que cai em 25/12 (sexta) vai para segunda, 28/12',()=>{
   const x=at('2026-12-23');assert.equal(x.cadStepDate('renovacao','2026-12-22',2),'2026-12-28');assert.equal(x.cadStepDate('renovacao','2026-12-23',1),'2026-12-24');
  });
  test('Feriado 2 · prazo sugerido e próxima data também pulam o feriado',()=>{
   const x=at('2026-12-24');assert.equal(x.quickDay(1),'2026-12-28');assert.equal(x.cadNextDate({c:'renovacao',start:'2026-12-01',n:1}),'2026-12-28');
   assert.equal(at('2026-12-30').quickDay(2),'2027-01-04');
+ });
+ test('Feriado 3 · Sexta-feira Santa de doze anos conhecidos; a quinta, a segunda e o Carnaval são dias úteis',()=>{
+  const {rbOff,quickDay}=at('2027-03-25');for(const d of ['2024-03-29','2025-04-18','2026-04-03','2027-03-26','2028-04-14','2029-03-30','2030-04-19','2031-04-11','2032-03-26','2033-04-15','2035-03-23','2038-04-23'])assert.equal(rbOff(d),true,d);
+  for(const d of ['2027-03-25','2027-03-29','2027-02-08','2027-02-09','2027-05-27','2028-04-13'])assert.equal(rbOff(d),false,d);assert.equal(quickDay(1),'2027-03-29');
+ });
+ test('Cadência · nota com mais de 90 dias não traz de volta o card que saiu; nota recente traz',()=>{
+  const a=src.indexOf('function cadAdoptHistory('),b=src.indexOf('\n}\n',a)+2,puts=[],day=(n)=>{const d=new Date('2027-06-01T12:00:00Z');d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10);};
+  const fn=new Function('validDay','cadGet','cadCfg','cadInclusion','cadPut','followDate','cadHistSeen','dm',src.slice(a,b)+'\nreturn cadAdoptHistory;')(v=>/^\d{4}-/.test(v),()=>null,()=>({novo:{passos:[1,2,3]}}),(c,n,d)=>({c,n,start:d,next:day(1)}),(p,k,s)=>puts.push(s),day,new Map(),d=>d);
+  assert.equal(fn('1','5',{c:'novo',n:1,day:day(-91)},''),'');assert.equal(puts.length,0);assert.match(fn('1','5',{c:'novo',n:1,day:day(-20)},''),/Reconhecido/);assert.equal(puts.length,1);
  });
 }
 
@@ -609,9 +664,12 @@ test('Conferência · modelos de e-mail lentos não contam como pedido pendente;
   assert.deepEqual(writeReply(W,200,S()),{verdict:'confirmed',reason:'confirmed',key:'60'});assert.deepEqual(writeReply(C,200,F()),{verdict:'confirmed',reason:'confirmed',key:'60'});
   assert.equal(v(W,S({activity:undefined})),'confirmed:confirmed');assert.equal(v({...W,oldKey:'',known:[]},S({activity:undefined,next_activity:null})),'unknown:no_date');
  });
+ test('Resposta 1b · registro sem próximo contato vale pelo número do registro novo',()=>{
+  const L={...W,planned:''};assert.equal(v(L,{success:true,interaction_id:771,activity_id:null}),'confirmed:confirmed');assert.equal(v(L,{success:true}),'unknown:no_interaction_id');assert.equal(v(L,{success:false}),'refused:crm_refused');assert.equal(v(L,{success:true,interaction_id:771,opportunity_id:23}),'unknown:other_card');
+ });
  test('Resposta 2 · recusa só quando o CRM diz que não gravou',()=>{
   assert.equal(v(W,{success:false}),'refused:crm_refused');assert.equal(v(W,{success:false,activity_id:60}),'unknown:contradictory');
-  for(const st of [401,403,419,422,429])assert.equal(v(W,null,st),'refused:http_refused');
+  for(const st of [400,401,403,404,405,409,419,422,429])assert.equal(v(W,null,st),'refused:http_refused');
  });
  test('Resposta 3 · perdida, incompleta ou de outro card nunca confirma',()=>{
   assert.equal(v(W,null,0),'unknown:connection_lost');assert.equal(v(W,S(),500),'unknown:http_error');assert.equal(v(W,null),'unknown:unreadable');assert.equal(v(W,{}),'unknown:no_success');
@@ -637,6 +695,15 @@ test('Conferência · modelos de e-mail lentos não contam como pedido pendente;
   for(const [W,H] of [[1366,768],[1920,1080],[900,500],[420,640]])for(const x of [-300,0,400,W])for(const y of [-50,0,H/2,H-44,H+200])for(const h of [44,620,760])for(const up of [true,false]){
    const w=Math.min(410,W-16),a=ifPlaceAt({pos:{x,y,up},dock:'right',w,h,bar:44,W,H});assert.ok(a.x>=0&&a.y>=0&&a.x+w<=W&&a.y+a.h<=H,JSON.stringify([W,H,x,y,h,up,a]));}
   assert.equal(ifOpensUp(20,{h:620,bar:44,H:768}),false);assert.equal(ifOpensUp(700,{h:620,bar:44,H:768}),true);
+ });
+}
+
+// ---------- Registro de falhas (0.12.0.0) ----------
+{
+ const {faultHint}=pure('falhas',['faultHint']);
+ test('Falhas · o código HTTP fica; números de cliente, textos entre aspas e códigos longos saem',()=>{
+  assert.equal(faultHint(Error('Falha de leitura no CRM. Código 503.')),'Falha de leitura no CRM. Código 503.');assert.equal(faultHint('O CRM recusou (HTTP 403) o card 20031'),'O CRM recusou (HTTP 403) o card 0');
+  assert.equal(faultHint('O campo "MARIA LTDA" mudou em 12 dias'),'O campo … mudou em 0 dias');assert.ok(!/abcdefghij/.test(faultHint('token abcdefghijklmnopqrstuvwxyz0')));assert.equal(faultHint('HTTP 40312'),'HTTP 0');
  });
 }
 

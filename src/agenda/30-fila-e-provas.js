@@ -97,7 +97,7 @@ function replyDue(a){
 // w: {kind,opp,planned,me,oldKey,newKey,known:[tarefas que já existiam]}
 function writeReply(w,status,j){
  const out=(verdict,reason,key='')=>({verdict,reason,key});
- if([401,403,419,422,429].includes(status))return out('refused','http_refused');
+ if([400,401,403,404,405,409,419,422,429].includes(status))return out('refused','http_refused');
  if(status!==200)return out('unknown',status?'http_error':'connection_lost');
  if(!j||typeof j!=='object'||Array.isArray(j))return out('unknown','unreadable');
  const key=replyId(j.activity_id),next=j.next_activity||null,nextKey=replyId(next?.id??next?.activity_id);
@@ -105,6 +105,8 @@ function writeReply(w,status,j){
  if(j.success!==true)return out('unknown','no_success');
  const opps=[j.opportunity_id,j.opportunity?.id,j.activity?.opportunity_id,j.interaction?.opportunity_id,j.card?.opportunity_id,next?.opportunity_id].filter(v=>v!=null&&v!=='');
  if(opps.some(v=>String(v)!==w.opp))return out('unknown','other_card');
+ // Registro sem próximo contato (ligação avulsa): não nasce compromisso. A prova é o número do registro novo.
+ if(w.kind==='save_interaction'&&!w.planned)return replyId(j.interaction_id)?out('confirmed','confirmed'):out('unknown','no_interaction_id');
  if(!key)return out('unknown','no_activity_id');
  const wrongOwner=a=>[a?.owner_id,a?.assigned_to].some(v=>v!=null&&v!==''&&String(v)!==w.me);
  if(w.kind==='complete_activity'){

@@ -6,7 +6,7 @@ const CAD_BASE={
  novo:{nome:'Primeiro contato sem resposta',rot:'Novo Lead',curto:'NOVO',perdido:17,nomes:['Primeiro contato','Período oposto','Obrigação legal','Sim ou não','O que inclui','Encerramento'],passos:[[0,'call','Ligação + WhatsApp','Primeiro contato'],[1,'call','Ligação','Ligar no período oposto'],[3,'whatsapp','WhatsApp','Obrigação legal'],[6,'call','Ligação + WhatsApp','Pergunta de sim ou não'],[10,'whatsapp','WhatsApp','O que está incluso'],[14,'whatsapp','WhatsApp','Encerramento']]},
  proposta:{nome:'Sumiu depois da proposta',rot:'Pós-proposta',curto:'PROP',perdido:21,nomes:['Recebeu?','Dúvidas','Objeção','Decisão','Encerramento'],passos:[[1,'whatsapp','WhatsApp','Confirmar que recebeu'],[3,'call','Ligação','Tirar dúvidas'],[7,'whatsapp','WhatsApp','Descobrir a objeção'],[12,'call','Ligação + WhatsApp','Retomar a decisão'],[18,'whatsapp','WhatsApp','Encerramento']]}
 };
-function cadCfg(){
+const cadCfg=storedOnce([CAD_CFG_KEY],()=>{
  const saved=read(localStorage,CAD_CFG_KEY)||{},out={};
  for(const [c,b] of Object.entries(CAD_BASE)){
   const s=saved[c],days=Array.isArray(s?.dias)&&s.dias.length===b.passos.length&&s.dias.every((d,i)=>Number.isInteger(d)&&d>=0&&d<=120&&(i===0||d>s.dias[i-1]))?s.dias:null;
@@ -14,8 +14,8 @@ function cadCfg(){
   out[c]={...b,passos:b.passos.map((x,i)=>[days&&fim?days[i]:x[0],x[1],x[2],x[3]]),perdido:days&&fim?fim:b.perdido};
  }
  return out;
-}
-function cadAll(){
+});
+const cadDisk=storedOnce([CAD_KEY,CAD_CFG_KEY],()=>{
  const v=read(localStorage,CAD_KEY)||{},out={},cfg=cadCfg(),old=followDate(-90);
  for(const [p,m] of Object.entries(v)){
   if(!DEFAULTS[p]||!m||typeof m!=='object')continue;
@@ -28,11 +28,18 @@ function cadAll(){
   }
  }
  return out;
+});
+// Várias mudanças de uma vez, sem espera no meio, viram uma gravação só no navegador (a primeira leitura da carteira fazia uma ou duas por card).
+let cadHeld=null;
+const cadAll=()=>cadHeld?.v||cadDisk();
+function cadTogether(fn){
+ if(cadHeld)return fn();cadHeld={v:null};
+ try{return fn();}finally{const {v}=cadHeld;cadHeld=null;if(v)try{cadSave(v);}catch(e){fault('cadencia','carteira','gravar','operacional',e);}}
 }
 function cadGet(p,k){return cadAll()[p]?.[k]||null;}
-function cadSave(v){try{persistChecked(localStorage,CAD_KEY,v);}catch{throw Error('Cadência local não salva. Confira o card sem repetir.');}if(currentTab==='day')try{dayRender();}catch{}if(currentTab==='cad')try{cadTabRender();}catch{}return true;}
+function cadSave(v){if(cadHeld){cadHeld.v=v;return true;}try{persistChecked(localStorage,CAD_KEY,v);}catch{throw Error('Cadência local não salva. Confira o card sem repetir.');}if(currentTab==='day')try{dayRender();}catch{}if(currentTab==='cad')try{cadTabRender();}catch{}return true;}
 // 0.9.3.0: cada mudança salva da cadência passa pelo histórico comercial (início, tentativa, encerramento).
-function cadPut(p,k,s,meta){const v=cadAll(),old=v[p]?.[k]||null;(v[p]||(v[p]={}))[k]=s;const ok=cadSave(v);if(ok)evFromCadence(p,k,old,s,meta);return ok;}
+function cadPut(p,k,s,meta){const all=cadAll(),old=all[p]?.[k]||null,ok=cadSave({...all,[p]:{...all[p],[k]:s}});if(ok)evFromCadence(p,k,old,s,meta);return ok;}
 function cadStepDate(c,start,i){const P=cadCfg()[c],dia=i<P.passos.length?P.passos[i][0]:P.perdido;let d=rbAddDays(start,dia);while(rbOff(d))d=rbAddDays(d,1);return d;}
 // Data do próximo compromisso depois de fazer a tentativa n+1 (ou da conferência final).
 function cadNextDate(s){const d=cadStepDate(s.c,s.start,s.n+1),min=quickDay(1);return d<min?min:d;}
@@ -122,6 +129,8 @@ const cadHistSeen=new Map();
 function cadAdoptHistory(p,k,hist,slot){
  if(!hist||!validDay(hist.day||''))return '';
  const s=cadGet(p,k),P=cadCfg()[hist.c];if(!P)return '';
+ // Cadência encerrada ou tirada some deste navegador em 90 dias: uma nota mais velha que isso não pode trazer o card de volta.
+ if(!s&&hist.day<followDate(-90))return '';
  // 0.10.0.0: tentativa ajustada à mão na janela nova: notas até o dia do ajuste não desfazem a escolha.
  if(s?.fix&&hist.day<=s.fix)return '';
  if(s&&s.st==='ativa'&&(s.c!==hist.c||hist.n<=s.n||hist.day<(s.hist.at(-1)||s.set||s.start)))return '';
@@ -191,7 +200,7 @@ function cadPrefs(){const v=read(localStorage,CAD_PREF_KEY);return v&&typeof v==
 function cadPrefSet(k,v){try{persistChecked(localStorage,CAD_PREF_KEY,{...cadPrefs(),[k]:v});}catch{}}
 const CAD_ICONS={copy:'M9 9h11v12H9z M5 15H3V3h11v2',chat:'M21 11a9 9 0 0 1-13 8l-5 2 2-5a9 9 0 1 1 16-5Z M8 11h8 M8 14h5',call:'M4 3h4l2 5-3 2q2 5 7 7l2-3 5 2v4q-1 3-7 0Q4 16 3 6Z',clock:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0 M12 7v5l4 2',arrow:'M4 12h16m-6-6 6 6-6 6',history:'M3 5v6h6 M3 11a9 9 0 1 1 2 7 M12 7v5l4 2',menu:'M5 12h.5m6 0h.5m6 0h.5',undo:'M9 14 4 9l5-5 M4 9h10a6 6 0 0 1 0 12h-3'};
 function cadIcon(k){const ns='http://www.w3.org/2000/svg',s=document.createElementNS(ns,'svg');s.setAttribute('viewBox','0 0 24 24');s.setAttribute('aria-hidden','true');s.setAttribute('class','sr-cad-ico');const pa=document.createElementNS(ns,'path');pa.setAttribute('d',CAD_ICONS[k]||'');s.append(pa);return s;}
-function cadToast(key,text,kind='ok'){const [p,id]=key.split(':');resultMsg={p,id,kind,text};}
+function cadToast(key,text,kind='ok'){const [p,id]=key.split(':');resultMsg={p,id,kind,text};queueMicrotask(quickSync);}
 // Notas "Retomada N/M" do histórico do CRM, com a data do registro. Só leitura.
 function cadHistNotes(d){
  const out=[],names=Object.entries(cadCfg()),seen=new Set();
@@ -652,7 +661,8 @@ document.addEventListener('keydown',e=>{
  }
  if(e.repeat||busy||scanning||resultRunning||quickRunning||followRunning||cardMoving)return;
  const d=drawer(),h=d&&one('[data-sphubs-result]',d);
- if(!h||!h.isConnected||h.closest('[inert]')||!(target===document.body||h.contains(target))||hasOtherModal()||alertDialogs().length||rescheduleUnsavedPresent())return;
+ // Só age no que está à vista: com a interface nova esta faixa fica escondida, e a tecla 1 a 4 abria nela uma prévia que ninguém via e que travava o card.
+ if(!h||!h.isConnected||letter!=='c'&&!h.getClientRects().length||h.closest('[inert]')||!(target===document.body||h.contains(target))||hasOtherModal()||alertDialogs().length||rescheduleUnsavedPresent())return;
  const ctx=quickContext();if(!ctx||!cardMatches(ctx,h))return;
  if(e.key==='Escape'){
   if(!resultPending&&!resultResumeOpen)return;

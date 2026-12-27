@@ -1,6 +1,8 @@
-# Desempenho e funil (0.9.5.0)
+# Desempenho e funil
 
-Seção 4.1 do plano. Área **Mais ▾ → Desempenho**. Complementa a Central de Insights Comerciais do CRM, que já mostra receita, ganhos x perdas por mês, conversão por período, funil por etapa (fotografia), consultor, produto e origem. Aqui ficam o que a Central não tem: card único, coorte, taxas entre ações do atendimento, tempo em cada etapa e a lista de cards por trás de cada número.
+Criado na 0.9.5.0. Conferido em 25/12/2026 e válido para a 0.12.0.0.
+
+No painel antigo fica em **Mais ▾ → Desempenho**, completo. Na interface nova, **Resultados** mostra o caminho do contato até a venda, com as mesmas contas. Complementa a Central de Insights Comerciais do CRM, que já mostra receita, ganhos x perdas por mês, conversão por período, funil por etapa (fotografia), consultor, produto e origem. Aqui ficam o que a Central não tem: card único, coorte, taxas entre ações do atendimento, tempo em cada etapa e a lista de cards por trás de cada número.
 
 ## De onde vêm os dados
 
@@ -49,8 +51,7 @@ Filtros: hoje, ontem, 7 dias, 30 dias, mês atual, mês anterior, período perso
 - Ações do Gerenciador existem só neste navegador e só desde a 0.9.3 (20/12/2026). As etapas, ganhos e perdas vêm do CRM e cobrem o passado.
 - Um card que saiu e voltou para a mesma etapa entre duas atualizações é relido só se a etapa ou a situação na lista mudar; a próxima mudança traz o histórico completo de novo.
 - As etapas usadas (ordem e nomes) são as lidas em 21/12/2026: Comercial 1, 5, 15, 2, 3 (ganho 7, perdido 8); Renovação 9, 10, 11, 12 (ganho 13, perdido 14). Se o CRM criar etapa nova, ela não aparece na tabela até atualizar `DS_STAGES`.
-- A conferência com amostras reais fica para a 0.9.6.
 
-## Reversão
+## Onde fica guardado
 
-Reverter o PR. Os eventos novos (`etapa_alterada`, `oportunidade_criada`, `venda_ganha` importado) ficam no banco sem uso e não atrapalham. `sphubs-funil-importacao-v1` pode ser apagado do localStorage.
+Os eventos (`etapa_alterada`, `oportunidade_criada`, `venda_ganha` importado) ficam no histórico comercial deste navegador. O que já foi lido do CRM fica em `sphubs-funil-importacao-v1`; apagar essa chave só faz a próxima leitura começar do zero.

@@ -1,6 +1,8 @@
-# Motivos de perda (0.9.4.0)
+# Motivos de perda
 
-Seção 4.4 do plano. Complementa a Central de Insights Comerciais do CRM, que já tem os gráficos "Motivos de perda" e "Valor perdido por período". Não repete esses gráficos.
+Criado na 0.9.4.0. Conferido em 25/12/2026 e válido para a 0.12.0.0. Desde então, a perda de um card de **outra pessoa**, feita pelo lote, não entra nos seus números, nem depois de recarregar a página (P21 da auditoria).
+
+Complementa a Central de Insights Comerciais do CRM, que já tem os gráficos "Motivos de perda" e "Valor perdido por período". Não repete esses gráficos.
 
 ## O que o CRM guarda (leitura de 20/12/2026, sem gravar nada)
 
@@ -63,7 +65,9 @@ Seção 4.4 do plano. Complementa a Central de Insights Comerciais do CRM, que j
   - pode parar e retomar;
   - não lê de novo o que já leu (`sphubs-perdas-importacao-v1`).
 
-## Indicadores (Mais ▾ → Perdas)
+## Indicadores (painel antigo, Mais ▾ → Perdas)
+
+Na interface nova, **Resultados** mostra o resumo em "Por que você perdeu".
 
 Para os últimos 30 dias, 90 dias, 12 meses ou todo o histórico, comparando com o período anterior de mesmo tamanho:
 
@@ -77,8 +81,8 @@ Para os últimos 30 dias, 90 dias, 12 meses ou todo o histórico, comparando com
 ## Limites conhecidos
 
 - As perdas importadas não têm a etapa anterior, e "depois de proposta" só conta propostas registradas pelo Gerenciador desde a 0.9.3.
-- As regras por palavra podem errar num texto ambíguo. A conferência é por amostra na 0.9.6.
+- As regras por palavra podem errar num texto ambíguo.
 
-## Reversão
+## Onde fica guardado
 
-Reverter o PR. Os eventos já gravados ficam no IndexedDB sem uso.
+No histórico comercial deste navegador. Ver [COMMERCIAL_EVENTS.md](COMMERCIAL_EVENTS.md).
