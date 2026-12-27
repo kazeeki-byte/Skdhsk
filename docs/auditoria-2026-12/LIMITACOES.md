@@ -28,7 +28,6 @@ Situação em 27/12/2026, no dia em que a 0.12.0.0 foi publicada.
 
 ### Só da simulação
 - Poucos tempos de gravação foram medidos no CRM real: 14 clientes, num domingo à noite. Com o CRM mais ocupado podem ser outros.
-- Depois de um lote, o total no topo do Kanban pode subir até você recarregar a página (de 687 para 696 em 27/12). A função do CRM que atualiza o card na tela soma de novo os que o quadro ainda não tinha carregado. É só visual. Pelo código, as versões anteriores faziam o mesmo.
 - Ao reagendar vários, cada cliente mantém a hora só se ela estiver livre na agenda. Se não, vai para o próximo horário livre, de 15 em 15 minutos. Em 27/12, 6 de 12 mudaram de hora.
 
 ## Pendências

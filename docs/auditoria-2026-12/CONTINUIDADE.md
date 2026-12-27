@@ -7,6 +7,7 @@ Para quem abrir este projeto sem ter visto as conversas anteriores. Situação e
 | | |
 |---|---|
 | Em uso | 0.12.0.0, na `main`, publicada em 27/12/2026 ([PR 85](https://github.com/kazeeki-byte/Skdhsk/pull/85)) |
+| Em seguida | 0.12.0.1, só corrige o total do topo do Kanban depois de gravar. Vale quando entrar na `main` |
 | Versão anterior | 0.11.1.1 (commit `8901374`) |
 | O que já foi visto no CRM real | a leitura inteira, sem erro, e, em 27/12, 14 gravações certas: entrar na cadência (1), tag (1) e reagendar em lote (12) |
 | O que falta | conferir a primeira gravação real de cada tipo, pelo roteiro da parte J do [relatório final](RELATORIO-FINAL.md) |

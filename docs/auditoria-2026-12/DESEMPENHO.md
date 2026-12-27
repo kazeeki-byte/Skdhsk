@@ -217,4 +217,6 @@ A 0.12.0.0 instalada pelo Tampermonkey no Chrome do Caio, domingo, por volta das
 
 Leitura com a versão instalada, contando a abertura da página (por isso maior que no ensaio): lista no Comercial em 4,3 e 4,5 s, em Renovações em 11,4 s; até o fim, 15,9 e 16,4 s, e 24,3 s. A primeira leitura depois de atualizar levou 55 s. Nenhum erro no console.
 
+Um defeito só visual apareceu depois do lote: o total no topo do Kanban subiu de 687 para 696 até o F5. Corrigido na 0.12.0.1.
+
 É uma medição só de cada gravação. Não foram vistos no CRM real: concluir o compromisso anterior, mudar etapa, perder e a reserva.
