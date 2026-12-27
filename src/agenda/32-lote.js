@@ -270,9 +270,11 @@ function rbPost(k,x,step,onSend){
  return crmPost('/admin/crm_kanban360/opportunity_center/postpone_activity/'+k,{activity_id:x.key,next_date:x.date,next_time:x.time,notes:x.note||''},onSend);
 }
 // Mostra o novo prazo no Kanban com a função do próprio CRM. Só visual: uma falha aqui não muda o resultado.
-function rbBoardCard(k,json){
- try{const card=json?.card||json?.data?.card;
-  if(card&&typeof window.crm360KanbanUpdateCard==='function')window.crm360KanbanUpdateCard(card,{opportunityId:k});
+// 0.12.0.1: só card que está no quadro. O que o quadro ainda não carregou seria posto nele e somado de novo no total do topo, que já conta todos (visto no CRM real em 27/12/2026: 687 virou 696).
+function rbBoardCard(k,json,opt={}){
+ try{if(!document.querySelector('#crm360-kanban-board [data-opportunity-id="'+k+'"]'))return;
+  const card=json?.card||json?.data?.card;
+  if(card&&typeof window.crm360KanbanUpdateCard==='function')window.crm360KanbanUpdateCard(card,{opportunityId:k,...opt});
   else if(typeof window.crm360KanbanRefreshCard==='function')window.crm360KanbanRefreshCard(k);
  }catch{}
 }

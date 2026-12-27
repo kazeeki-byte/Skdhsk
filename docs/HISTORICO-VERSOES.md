@@ -2,6 +2,10 @@
 
 O que mudou em cada versão do Gerenciador, da mais nova para a mais antiga. Até a 0.11.1.1 este texto ficava dentro do próprio script (27 KB em toda página do CRM). A partir da 0.12.0.0 fica só aqui.
 
+## 0.12.0.1
+
+- Depois de gravar, o total no topo do Kanban não sobe mais. Acontecia com cliente que o quadro ainda não tinha carregado: a função do CRM o punha na tela e o somava de novo. Agora só é atualizado na tela o card que já está nela. Era só visual.
+
 ## 0.12.0.0 (27/12/2026, PR 85)
 
 Versão da auditoria integral. **Não tem recurso novo nem mudança de aparência.** Detalhes em [auditoria-2026-12](auditoria-2026-12/RELATORIO-FINAL.md).

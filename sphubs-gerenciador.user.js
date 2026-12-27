@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         SPHubs - Gerenciador de Carteira
 // @namespace    caio-sp-segmed
-// @version      0.12.0.0
+// @version      0.12.0.1
 // @description  Atendimento por card com cadência de retomadas, retomada de marcados, preservação do retorno, rascunhos e conferência financeira
 // @match        https://app.crmsphubs.com.br/admin/*
 // @run-at       document-idle
@@ -62,7 +62,7 @@ const storageKey=e=>ownKey(ME_ID,e.key);
 // Se alguém trocou de login em outra aba, esta página ainda é do usuário anterior: não grava.
 function assertSameUser(b){if(b?.current_staff_id!=null&&String(b.current_staff_id)!==ME_ID)throw Error('O login do CRM mudou. Recarregue a página.');}
 // 0.9.1.0: configuração central. Versão num lugar só (a identidade do usuário fica em 09-usuario.js); as conferências de identidade continuam onde estavam.
-const VERSION='0.12.0.0';
+const VERSION='0.12.0.1';
 // 0.9.1.0: registro central de falhas. Guarda só o que ajuda a diagnosticar: quando, versão, módulo, operação, etapa,
 // categoria (critica | operacional | visual), um código técnico, se a operação pode ser recuperada e quantas vezes repetiu.
 // Não guarda nomes, telefones, valores, respostas do CRM nem tokens: o texto do erro perde números, aspas e trechos longos.
@@ -4326,9 +4326,11 @@ function rbPost(k,x,step,onSend){
  return crmPost('/admin/crm_kanban360/opportunity_center/postpone_activity/'+k,{activity_id:x.key,next_date:x.date,next_time:x.time,notes:x.note||''},onSend);
 }
 // Mostra o novo prazo no Kanban com a função do próprio CRM. Só visual: uma falha aqui não muda o resultado.
-function rbBoardCard(k,json){
- try{const card=json?.card||json?.data?.card;
-  if(card&&typeof window.crm360KanbanUpdateCard==='function')window.crm360KanbanUpdateCard(card,{opportunityId:k});
+// 0.12.0.1: só card que está no quadro. O que o quadro ainda não carregou seria posto nele e somado de novo no total do topo, que já conta todos (visto no CRM real em 27/12/2026: 687 virou 696).
+function rbBoardCard(k,json,opt={}){
+ try{if(!document.querySelector('#crm360-kanban-board [data-opportunity-id="'+k+'"]'))return;
+  const card=json?.card||json?.data?.card;
+  if(card&&typeof window.crm360KanbanUpdateCard==='function')window.crm360KanbanUpdateCard(card,{opportunityId:k,...opt});
   else if(typeof window.crm360KanbanRefreshCard==='function')window.crm360KanbanRefreshCard(k);
  }catch{}
 }
@@ -7978,7 +7980,7 @@ function plAfter(p,x,card,json){
  safe('resultado',()=>resultSet(p,k,'perdido'));
  }
  boardSelection.delete(k);
- try{const c=json?.card||json?.data?.card||card;if(typeof window.crm360KanbanUpdateCard==='function')window.crm360KanbanUpdateCard(c,{opportunityId:k,moveStage:true});}catch{}
+ rbBoardCard(k,{card:json?.card||json?.data?.card||card},{moveStage:true});
 }
 // Relê um card sem prova. Só leitura.
 async function plSettle(p,x,waits){

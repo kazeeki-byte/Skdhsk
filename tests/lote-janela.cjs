@@ -35,6 +35,16 @@ const enviou=async(s,q)=>{for(let t=0;t<600&&s.posts.length<q;t++)await new Prom
   const c=conta(s,de);assert.equal(c.mark_lost,8);assert.equal(c['cards-status'],2,JSON.stringify(c));assert.ok((c.bootstrap||0)<=1,JSON.stringify(c));for(const k of ids(300,308))assert.equal(s.cards.get(k).status,'lost');
   assert.equal(await p.evaluate(()=>JSON.parse(localStorage.getItem('sphubs-perdas-v1')||'{"x":1}')!==null),true);await p.aba('Clientes');await p.t(/^Nenhum cliente|0 clientes/);
  });
+ // O Kanban mostra só uma parte dos cards de cada etapa, mas o total do topo já conta todos.
+ const foraDoQuadro=(p,ks)=>p.evaluate(ks=>ks.forEach(k=>document.querySelector('.crm360-card[data-opportunity-id="'+k+'"]').remove()),ks),quadro=p=>p.evaluate(()=>({somados:window.somados,cards:[...document.querySelectorAll('.crm360-card')].map(e=>e.dataset.opportunityId),novos:document.querySelectorAll('[data-atualizado]').length}));
+ await test('Reagendar card que o Kanban não carregou não muda o total do topo',{s:crm(muitos(8))},async(p,s)=>{
+  await marca(p,ids(300,308));await foraDoQuadro(p,ids(300,303));await reagendar(p,8);await p.t('Gravado no CRM: 8 clientes.');assert.equal(s.posts.length,8);
+  const q=await quadro(p);assert.equal(q.somados,0,'o total subiu '+q.somados);assert.deepEqual(q.cards,ids(303,308));assert.equal(q.novos,5,'os que estão na tela continuam sendo atualizados');
+ });
+ await test('Perder card que o Kanban não carregou não o põe no quadro',{s:crm(muitos(6))},async(p,s)=>{
+  await marca(p,ids(300,306));await foraDoQuadro(p,ids(300,302));await p.b(/^Perdido/).click();await p.ficha.getByRole('button',{name:'Sem retorno'}).click();await p.ficha.getByRole('button',{name:/^Marcar 6/}).click();await p.t('Gravado no CRM: 6 clientes.');
+  const q=await quadro(p);assert.equal(q.somados,0,'o total subiu '+q.somados);assert.deepEqual(q.cards,[]);
+ });
  await test('Card que o bloco ainda mostra como antes é relido sozinho e não é gravado de novo',{s:crm(muitos(8))},async(p,s)=>{
   const antes=s.cards.get('303').acts[0].due_at;let vez=0;s.bloco=c=>String(c.id)==='303'&&s.posts.some(x=>x.id==='303')&&++vez?{...c,next_due_at:antes}:c;
   await marca(p,ids(300,308));await reagendar(p,8);await p.t('Gravado no CRM: 8 clientes.');assert.equal(vez,1);assert.equal(s.posts.length,8);assert.equal((await jobs(p)).length,0);assert.equal(pend(s.cards.get('303'))[0].due_at.slice(0,10),util(day(9)));

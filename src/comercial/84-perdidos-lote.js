@@ -111,7 +111,7 @@ function plAfter(p,x,card,json){
  safe('resultado',()=>resultSet(p,k,'perdido'));
  }
  boardSelection.delete(k);
- try{const c=json?.card||json?.data?.card||card;if(typeof window.crm360KanbanUpdateCard==='function')window.crm360KanbanUpdateCard(c,{opportunityId:k,moveStage:true});}catch{}
+ rbBoardCard(k,{card:json?.card||json?.data?.card||card},{moveStage:true});
 }
 // Relê um card sem prova. Só leitura.
 async function plSettle(p,x,waits){

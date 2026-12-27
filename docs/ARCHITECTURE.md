@@ -1,4 +1,4 @@
-# Arquitetura do SPHubs Gerenciador (0.12.0.0)
+# Arquitetura do SPHubs Gerenciador (0.12.0.1)
 
 Atualizado em 25/12/2026, no fim da auditoria integral e do ensaio no CRM real. Substitui a versão de 0.9.2.0.
 
