@@ -31,7 +31,7 @@ nav{display:flex;border-top:1px solid #dfe5e4;flex:none}.nav{flex:1;min-height:5
 const IF_ICON={hoje:'M4 6h16v14H4zM4 10h16M8 3v4M16 3v4',clientes:'M4 6h16M4 12h16M4 18h10',cadencia:'M20 11a8 8 0 1 0-2 6M20 5v6h-6',resultados:'M5 20V11M12 20V4M19 20v-6',mover:'M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3',ajustes:'M4 7h9M19 7h1M4 17h1M11 17h9M13 7a3 3 0 1 0 6 0a3 3 0 1 0-6 0M5 17a3 3 0 1 0 6 0a3 3 0 1 0-6 0'};
 function ifIcon(parent,k,size=22){const N='http://www.w3.org/2000/svg',s=document.createElementNS(N,'svg'),d=document.createElementNS(N,'path');for(const [a,v] of Object.entries({width:size,height:size,viewBox:'0 0 24 24',fill:'none',stroke:'currentColor','stroke-width':2,'stroke-linecap':'round','stroke-linejoin':'round','aria-hidden':'true'}))s.setAttribute(a,v);d.setAttribute('d',IF_ICON[k]);s.append(d);parent.prepend(s);return s;}
 function ifTab(k){ifV.tab=k;ifV.limit=IF_LIST;ifCloseSheet();ifUI.main.scrollTop=0;ifDrawNow();ifFeed();}
-function ifFunil(p){if(ifV.p===p)return;ifV.p=p;ifOwnMarks.clear();ifV.f={...ifV.f,etapa:'',tempo:null};ifV.limit=IF_LIST;ifV.more=false;if(ifUI){ifCloseSheet();ifDrawNow();ifFeed();}}
+function ifFunil(p){if(ifV.p===p)return;ifV.p=p;ifOwnMarks.clear();ifV.f={...ifV.f,etapa:'',tempo:null,dup:false};ifV.limit=IF_LIST;ifV.more=false;if(ifUI){ifCloseSheet();ifDrawNow();ifFeed();}}
 // Hora da próxima leitura sozinha: a que foi marcada depois de um erro ou de "Parar"; sem isso, 15 min depois da última.
 const ifNext=()=>ifV.again||(jnRead.at?jnRead.at+JN_FRESH:0);
 // Outra aba leu o que faltava aqui: somem o erro e a hora marcada.
@@ -72,7 +72,7 @@ function ifBar(){
  ifText(u.barText,ifS(ids.length,'cliente marcado','clientes marcados')+(wait?'. Gravando '+wait+'…':''));u.acts.replaceChildren();
  const act=(t,d,fn,cls='act')=>{const b=ifB(u.acts,t,()=>fn([...ifMarks()]),cls);b.disabled=wait>0;el('small',d,b);},some=can===ids.length?'':can+' de '+ids.length+' podem';
  act('Reagendar',some||'Escolher a data',k=>ifOpen({k:'reagendar',ids:k}));act('Pôr na cadência',some||'Agenda as tentativas',ifStart);act('Tag e responsável','Mudar um ou os dois',k=>ifOpen({k:'tag',ids:k}));act('Mudar etapa','Mover no funil',k=>ifOpen({k:'etapa',ids:k}));
- act('Atender um por um','Abre o próximo card',async k=>{ifV.round={ids:k,i:-1,p:ifV.p};ifClear();try{await ifRoundGo(0);}catch(e){ifV.round=null;for(const x of k)ifMarks().add(x);throw e;}});act('Perdido','Escolher o motivo',k=>ifOpen({k:'perdido',ids:k}),'act red');
+ act('Atender um por um','Abre o próximo card',async k=>{ifV.round={ids:k,i:-1,p:ifV.p};ifClear();try{await ifRoundGo(0);}catch(e){ifV.round=null;for(const x of k)ifMarks().add(x);throw e;}});act('Perdido','Escolher o motivo',k=>ifOpen({k:'perdido',ids:k,pick:{motivo:ifDupOn()?'8':''}}),'act red');
 }
 const ifTall=()=>ifV.pos?620:760;
 function ifLayout(){

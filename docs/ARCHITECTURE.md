@@ -64,6 +64,7 @@ O CRM atende **um pedido por vez** para cada login (limite do servidor, não nos
 | `comercial/82-perdas.js` | 16,0 | Motivos de perda. Ver `LOSS_REASONS.md`. |
 | `comercial/84-perdidos-lote.js` | 22,5 | Perdidos em lote do painel antigo e as regras da perda, usadas também pela interface nova. |
 | `crm/25-filtrar-e-marcar.js` | 13,1 | Páginas do quadro (`boardStages`), filtros do CRM e marcar pelo filtro. |
+| `crm/26-duplicados.js` | 6,3 | Regras e leitura do filtro Duplicados do Comercial. |
 | `comercial/83-desempenho.js` | 29,3 | Funil e desempenho. Ver `PERFORMANCE_FUNNEL.md`. |
 | `janela/90-leitura.js` | 19,4 | Leitura da carteira: funil da tela primeiro, histórico só de quem mudou, cache por card. |
 | `janela/91-gravacao.js` | 32,4 | Fila de gravação: um registro por pedido, envio direto, reserva pelo formulário, conferência do lote em bloco, espera quando o CRM cai, reenvio seguro. |

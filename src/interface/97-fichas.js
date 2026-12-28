@@ -95,6 +95,8 @@ const IF_SHEETS={
   if(p.motivo==='9')x.input('Qual motivo?','text',p.outro||'',v=>{p.outro=v;sync();});
   const l=el('div',undefined,x.box,'grp'),max=s.all?ok.length:30;for(const c of ok.slice(0,max)){const r=el('div',undefined,l,'row');const n=el('span',undefined,r,'nm');el('strong',c.nome,n);el('small',[ifWho(c.ownerId),c.stage,ifWhen(c.day)].filter(Boolean).join(', '),n);ifB(r,'Tirar',()=>{s.ids=s.ids.filter(k=>k!==c.id);ifMarks().delete(c.id);try{syncBoardMarks();}catch{}ifSheet();},'back');}
   if(ok.length>max)ifB(l,'Ver todos os '+ok.length,()=>{s.all=true;ifSheet();});
+  // Do filtro Duplicados: avisa quando não sobraria nenhum card do cliente.
+  if(ifDupOn()){const k=new Set(ok.map(c=>c.id));for(const g of dupNow())if(g.cards.every(c=>k.has(c.id)))el('p','Atenção: todos os cards de '+g.cards[0].nome+' estão na lista. Não ficaria nenhum aberto.',x.box,'note');}
   x.out(out);b=x.go('',true,()=>{const o=p.motivo==='9'?(p.outro||'').trim():'';ifSend(ok,()=>({how:'perder',reason:{id:p.motivo,name,other:o}}),(ok.length===1?'perdido':'perdidos')+', motivo '+name.toLowerCase(),ok.map(c=>c.id));},'red');sync();
  },
  msg(x,s){
@@ -136,7 +138,7 @@ const IF_SHEETS={
  filtro(x,s){
   const k=s.k.slice(2),f=ifV.f,snap=[...ifSnap().values()],n=ifShown().length;
   const name={dono:'De quem',tag:'Tag',etapa:'Etapa',comp:'Compromisso',tempo:'Tempo'}[k];x.head(name,k==='tempo'?'O CRM conta há quantos dias o card está no funil ou parado na etapa.':'A lista muda na hora.');
-  const set=(key,v)=>{f[key]=v;if(f.tempo&&key==='dono')f.tempo=null;ifV.limit=IF_LIST;ifDraw();};
+  const set=(key,v)=>{f[key]=v;f.dup=false;if(f.tempo&&key==='dono')f.tempo=null;ifV.limit=IF_LIST;ifDraw();};
   if(k==='dono'){const who=new Map([[ME_ID,0]]);for(const c of snap)who.set(c.ownerId,(who.get(c.ownerId)||0)+1);x.group('',[['','Todos ('+snap.length+')'],...[...who].sort((a,b)=>(b[0]===ME_ID)-(a[0]===ME_ID)||b[1]-a[1]).map(([o,q])=>[o||'livre',ifWho(o)+' ('+q+')'])],f.dono,v=>set('dono',v));if(!ifBoards[ifV.p])el('p',ifRead.busy?'Lendo os cards de todos…':'Só os seus foram lidos até agora.',x.box,'mut');}
   if(k==='tag'){const has=new Set(snap.flatMap(c=>c.tags||[]));x.group('',[['','Todas'],['nenhuma','Sem tag'],['sem','Sem a minha tag'],...Object.entries(sanTagCatalog).filter(([t])=>has.has(t)).map(([t,l])=>[t,l])],f.tag,v=>set('tag',v));}
   if(k==='etapa')x.group('',[['','Todas'],...ifStages().map(e=>[e.id,e.name])],f.etapa,v=>set('etapa',v));
@@ -147,7 +149,7 @@ const IF_SHEETS={
   if(p.kind!=='livre'){const g=el('div',undefined,x.box,'two');for(const [l,q] of [['De quantos dias','de'],['Até quantos dias (vazio = sem limite)','ate']]){const i=x.input(l,'number',p[q],v=>{p[q]=v;});i.min='0';g.append(i.parentElement);}}
   if(s.note)el('p',s.note,x.box,'note');
   x.go(s.busy?'Contando no CRM…':'Ver clientes',!s.busy,async()=>{
-   if(p.kind==='livre'){f.tempo=null;ifCloseSheet();ifDrawNow();return;}
+   f.dup=false;if(p.kind==='livre'){f.tempo=null;ifCloseSheet();ifDrawNow();return;}
    const d=ffDays(p.de,p.ate,FF_DAYS_MAX);if(d.error){s.note=d.error;ifSheet();return;}
    s.busy=true;s.note='';ifSheet();
    try{const o={owner:f.dono==='livre'?'':f.dono,tag:'',time:p.kind,days:d.days,max:d.max,stage:''},plan=await ffRead(ifV.p,o);if(ifV.sheet!==s)return;f.tempo={kind:p.kind,days:d.days,max:d.max,ids:plan.ids};ifCloseSheet();ifV.limit=IF_LIST;ifDrawNow();}

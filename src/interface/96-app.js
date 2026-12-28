@@ -4,7 +4,7 @@
 const IF_KEY='sphubs-interface-v1',IF_W=410,IF_BAR=44,IF_LIST=150;
 const ifSaved=read(localStorage,IF_KEY)||{};
 const ifV={mode:ifSaved.mode==='antiga'?'antiga':'nova',dock:ifSaved.dock==='left'?'left':'right',pos:ifSaved.pos&&Number.isFinite(ifSaved.pos.x)&&Number.isFinite(ifSaved.pos.y)?ifSaved.pos:null,min:ifSaved.min===true||!/\/crm_kanban360\/kanban/.test(location.pathname),
- tab:'hoje',p:'',q:'',f:{dono:ME_ID,tag:'',etapa:'',comp:'',tempo:null},cad:'hoje',per:'mes',sheet:null,limit:IF_LIST,msg:'',until:0,auto:false,round:null,undo:null,listen:0,sig:''};
+ tab:'hoje',p:'',q:'',f:{dono:ME_ID,tag:'',etapa:'',comp:'',tempo:null,dup:false},cad:'hoje',per:'mes',sheet:null,limit:IF_LIST,msg:'',until:0,auto:false,round:null,undo:null,listen:0,sig:''};
 let ifUI=null,ifTimer=0,ifDrag=null;
 const ifOwnMarks=new Set(); // marcas do funil que não está no Kanban da tela
 const ifOn=()=>ifV.mode==='nova';
@@ -226,8 +226,8 @@ function ifHoje(m){
  task(check.length,'gravação para conferir','gravações para conferir','O CRM não confirmou',()=>ifOpen({k:'conferir'}),'late');
  if(!n)el('p',jnRead.complete||jnRead.have.has(ifV.p)?'Tudo resolvido por hoje.':ifV.wait?'Outra aba do CRM está lendo seus clientes. A lista aparece aqui assim que ela terminar.':ifReading()?'Lendo seus clientes no CRM…':'Toque em Atualizar para ler seus clientes.',m);
 }
-function ifRow(m,c){
- const r=el('div',undefined,m,'row tight');ifTick(r,c);const b=ifB(r,'',()=>ifOpen({k:'cliente',ids:[c.id]}),'nm','n'+c.id);el('strong',c.nome,b);el('small',ifBusyText(c)||[ifWho(c.ownerId),c.stage,ifTagText(c)].filter(Boolean).join(', '),b,c.job?.st==='erro'?'late':'');
+function ifRow(m,c,more=''){
+ const r=el('div',undefined,m,'row tight');ifTick(r,c);const b=ifB(r,'',()=>ifOpen({k:'cliente',ids:[c.id]}),'nm','n'+c.id);el('strong',c.nome,b);el('small',ifBusyText(c)||[ifWho(c.ownerId),c.stage,ifTagText(c)].filter(Boolean).join(', '),b,c.job?.st==='erro'?'late':'');if(more)el('small',more,b);
  el('span',ifWhen(c.day),r,'when'+(c.late?' late':''));
 }
 const IF_COMP={atrasado:'Atrasado',hoje:'Hoje',sem:'Sem compromisso',dia:'Nos próximos dias'};
@@ -241,11 +241,31 @@ function ifMarkAll(parent,list){
  const m=ifMarks(),on=list.length>0&&list.every(c=>m.has(c.id));if(!list.length)return;
  ifB(parent,on?'Desmarcar todos':'Marcar todos',()=>ifMark(list.map(c=>c.id),!on),'sec','all');
 }
+const ifDupOn=()=>ifV.f.dup&&ifV.p==='1'&&ifV.tab==='clientes'&&!ifV.q;
+// Duplicados: os cards repetidos juntos, quem fica primeiro. O botão marca só os que sobram, e a ficha Perdido abre com o motivo Duplicidade.
+function ifDuplicados(m){
+ const ids=dupMine();if(ids.length&&dupStale(ids))dupLoad();
+ if(dupRead.error){el('p','Não consegui procurar os duplicados: '+dupRead.error,m,'note');ifB(ifWrap(m),'Tentar de novo',()=>{dupLoad();ifDrawNow();});return;}
+ if(!dupRead.at||!ids.length){el('p',dupRead.busy||ifReading()?'Procurando os duplicados no CRM…':'Toque em Atualizar para ler seus clientes.',m);return;}
+ const all=dupNow(),extra=all.flatMap(g=>g.extra),miss=ids.filter(k=>dupRead.asked.has(k)&&!dupRead.info.has(k)).length;
+ const h=el('div',undefined,m,'hd line');el('strong',ifS(all.length,'caso','casos')+' de duplicado',h);
+ if(extra.length){const M=ifMarks(),on=extra.every(k=>M.has(k));ifB(h,on?'Desmarcar':extra.length===1?'Marcar o que sobra':'Marcar os '+extra.length+' que sobram',()=>ifMark(extra,!on),'sec','all');}
+ if(all.length)el('p','Procura em todos os seus cards do Comercial, sem os outros filtros.',m,'mut');
+ let kind='';
+ for(const g of all){
+  if(g.kind!==kind){kind=g.kind;el('h2',DUP_KIND[kind],m);}
+  el('p',g.why,m,'mut');
+  for(const c of g.cards){const d=c.dup,at=d.at?new Date(d.at):null;ifRow(m,c,[d.svcName||'Serviço não informado',at&&'criado em '+dm(dateKey(at))+' às '+at.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}),g.extra.includes(c.id)?'sobra':''].filter(Boolean).join(', '));}
+ }
+ if(!all.length)el('p','Nenhum duplicado nos seus cards do Comercial.',m);
+ if(miss)el('p',ifS(miss,'card não foi conferido','cards não foram conferidos')+': o CRM não mandou os dados.',m,'mut');
+}
 function ifClientes(m){
  const s=el('input',undefined,m);s.type='search';s.placeholder='Buscar cliente';s.setAttribute('aria-label','Buscar cliente');s.dataset.fk='q';s.value=ifV.q;s.oninput=()=>{ifV.q=s.value;ifV.limit=IF_LIST;ifDraw();};
  // A busca procura no funil inteiro: os filtros saem da vista enquanto não valem.
  if(ifV.q)el('p','Procurando em todo o funil. Os filtros voltam quando você apagar a busca.',m,'mut');
- else{const w=ifWrap(m);for(const k of ['dono','tag','tempo','etapa','comp'])ifChip(w,ifFilterText(k),!!ifV.f[k],()=>ifOpen({k:'f:'+k}));}
+ else{const w=ifWrap(m);for(const k of ['dono','tag','tempo','etapa','comp'])ifChip(w,ifFilterText(k),!!ifV.f[k],()=>ifOpen({k:'f:'+k}));if(ifV.p==='1')ifChip(w,'Duplicados',ifV.f.dup,()=>{ifV.f.dup=!ifV.f.dup;ifV.limit=IF_LIST;ifUI.main.scrollTop=0;ifDrawNow();});}
+ if(ifDupOn()){ifDuplicados(m);return;}
  const list=ifShown(),h=el('div',undefined,m,'hd line');el('strong',ifS(list.length,'cliente','clientes'),h);ifMarkAll(h,list);
  for(const c of list.slice(0,ifV.limit))ifRow(m,c);
  if(list.length>ifV.limit)ifB(ifWrap(m),'Mostrar mais',()=>{ifV.limit+=IF_LIST;ifDrawNow();});
