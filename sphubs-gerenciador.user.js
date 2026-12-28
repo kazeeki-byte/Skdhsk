@@ -10402,11 +10402,11 @@ function ifResultados(m){
  // Sem dado não há barra: zero aqui quase sempre quer dizer "não registrado", e não "não aconteceu".
  const steps=[['Clientes que você procurou',fun.tried],['Responderam',fun.replied],['Receberam proposta',fun.proposal],['Vendas',d.won?sum.won.n:0]].filter(x=>x[1]);
  el('h2','Do contato até a venda',m);if(steps.length)bars(steps,'fill');else el('p',counting?'Contando no CRM…':'Nenhum contato registrado neste período.',m);
- el('p',[counting&&'Ainda contando os contatos no CRM: o número pode subir.',per.from<rcMs(RC_SINCE+' 00:00')&&'As tentativas contam desde 16/12/2026, quando as notas de retomada começaram.',fun.replied?'As respostas são as marcadas neste navegador.':'Nenhuma resposta marcada neste navegador no período.'].filter(Boolean).join(' '),m,'mut');
+ el('p',[counting&&'Ainda contando os contatos no CRM: o número pode subir.',!counting&&!fun.tried&&'O CRM não tem tentativa registrada neste período.',per.from<rcMs(RC_SINCE+' 00:00')&&'As tentativas contam desde 16/12/2026, quando as notas de retomada começaram.',fun.replied?'As respostas são as marcadas neste navegador.':'Nenhuma resposta marcada neste navegador no período.'].filter(Boolean).join(' '),m,'mut');
  el('h2','Por que você perdeu',m);// Os nomes são os dos botões de Perdido. Embaixo, o que a observação disse a mais.
  const why=loss.reasons.map(r=>[PL_REASONS.find(x=>plFold(x[1])===r.key)?.[1]||r.name||LOSS_CATS.nao_identificado,r.total,r.detail.map(([k,n])=>LOSS_CATS[k]+': '+n).join(', ')]).slice(0,6);
  if(why.length)bars(why,'fill red');else el('p',d.lost?'Nenhuma perda neste período.':rc.running?'Lendo suas perdas no CRM…':'As perdas ainda não foram lidas no CRM.',m);
- if(quiet.out&&!counting)el('p','Dos '+quiet.total+' sem retorno'+(quiet.since?' desde 16/12':'')+', '+ifS(quiet.out,'não passou','não passaram')+' pela cadência.',m,'note');
+ if(quiet.out&&!counting)el('p',(quiet.total===1?'O único':'Dos '+quiet.total)+' sem retorno'+(quiet.since?' desde 16/12':'')+(quiet.total===1?' ':', ')+(quiet.total===1?'não passou':ifS(quiet.out,'não passou','não passaram'))+' pela cadência.',m,'note');
 }
 // Card com gravação parada: os da fila nova e as pendências do sistema antigo.
 function ifChecks(){
