@@ -712,4 +712,36 @@ test('Conferência · modelos de e-mail lentos não contam como pedido pendente;
  });
 }
 
+// ---------- Resultados lidos do CRM (0.13.0.0) ----------
+{
+ const bloco=n=>src.slice(src.indexOf('// <pure:'+n+'>'),src.indexOf('// </pure:'+n+'>'));
+ const {rcCard,rcTries,rcPeriod,rcTotals,rcEvents,rcFunnel,rcQuiet,lossIndicators}=new Function(bloco('perdas')+'\n'+bloco('resultados')+'\nreturn {rcCard,rcTries,rcPeriod,rcTotals,rcEvents,rcFunnel,rcQuiet,lossIndicators};')();
+ const D=(...a)=>new Date(...a).getTime(),won=(at,v,p='1')=>({p,s:'won',at,v}),lost=(at,r='Desistência',c='sem_necessidade',p='1')=>({p,s:'lost',at,v:100,r,c,via:'nativo'});
+ test('Resultados · venda usa a data e o valor final do CRM; sem data, de outra pessoa ou aberta não conta',()=>{
+  const c={id:1,pipeline_id:1,owner_id:'137',status:'won',won_at:'2026-12-22 15:30:00',final_amount:'449.67',amount:'359.00',last_interaction_at:'2026-12-22 15:00:00'};
+  assert.deepEqual(rcCard(c,'137'),{p:'1',s:'won',at:'2026-12-22 15:30:00',v:449.67,last:'2026-12-22 15:00:00'});assert.equal(rcCard({...c,final_amount:null},'137').v,359);
+  for(const x of [{won_at:null},{owner_id:24},{status:'open'},{pipeline_id:9}])assert.equal(rcCard({...c,...x},'137'),null);assert.equal(rcCard(undefined,'137'),null);
+  const l=rcCard({...c,status:'lost',lost_at:'2026-12-23 14:14:00',loss_reason_snapshot:'Outro',loss_reason_other:'empresa encerrou as atividades',lost_value:'500'},'137');assert.deepEqual([l.r,l.c,l.via,l.v],['Outro','empresa_encerrada','texto',500]);assert.ok(!JSON.stringify(l).includes('encerrou'),'texto livre não fica guardado');
+ });
+ test('Resultados · o mês compara com os mesmos dias do mês passado',()=>{
+  const a=rcPeriod('mes',D(2026,11,28,16,40));assert.deepEqual([a.from,a.prevFrom,a.prevTo,a.before],[D(2026,11,1),D(2026,10,1),D(2026,10,29),'Até 28 de novembro']);
+  const b=rcPeriod('mes',D(2027,2,31,9));assert.deepEqual([b.prevFrom,b.prevTo,b.before],[D(2027,1,1),D(2027,2,1),'Em fevereiro']);const c=rcPeriod('mes',D(2027,0,1,9));assert.deepEqual([c.prevFrom,c.prevTo],[D(2026,11,1),D(2026,11,2)]);
+  const d=rcPeriod('30',D(2026,11,28,9));assert.deepEqual([d.from,d.prevFrom,d.prevTo],[D(2026,10,29),D(2026,9,30),D(2026,10,29)]);
+ });
+ test('Resultados · soma por funil e período; Duplicidade fica fora',()=>{
+  const cards={1:won('2026-12-01 00:00:00',10.1),2:won('2026-12-22 10:00:00',20.2),3:won('2026-11-28 23:59:00',5),4:won('2026-11-29 08:00:00',7),5:won('2026-12-02 10:00:00',99,'2'),6:lost('2026-12-23 14:00:00'),7:lost('2026-12-23 14:00:00','Duplicidade','duplicidade')};
+  assert.deepEqual(rcTotals(cards,'1',rcPeriod('mes',D(2026,11,28,16))),{won:{n:2,v:30.3},wonPrev:{n:1,v:5},lost:{n:1,v:100},lostPrev:{n:0,v:0}});
+ });
+ test('Resultados · tentativas vêm das notas, WhatsApp e ligação; nota comum, robô e contato de outra pessoa não contam',()=>{
+  const fns={text:x=>x,dayOf:()=>'2026-12-10'},i=(day,body,type='note',created_by=137)=>({kind:'interaction',id:1,created_at:day+' 10:00:00',created_by,type,body});
+  const r=rcTries([i('2026-12-23','Retomada 2/6 · Primeiro contato sem resposta · X.'),i('2026-12-20','Retomada 1/6 · Primeiro contato sem resposta · incluído (tentativa 1 feita em 10/12).'),i('2026-12-24','Oi','whatsapp'),i('2026-12-24','Liguei','call'),i('2026-12-25','PDF','proposal'),i('2026-12-26','Nota solta'),i('2026-12-27','Oi','whatsapp',24),{kind:'activity',created_at:'2026-12-27 10:00:00'}],'137',fns);
+  assert.deepEqual(r,{d:['2026-12-10','2026-12-23','2026-12-24'],cad:'2026-12-10',pr:['2026-12-25']});assert.deepEqual(rcTries(null,'137',fns),{d:[],cad:'',pr:[]});
+ });
+ test('Resultados · clientes únicos, sem repetir o que o navegador também anotou, e sem retorno fora da cadência',()=>{
+  const cards={1:lost('2026-12-23 14:00:00','Sem retorno','sem_retorno'),2:lost('2026-12-23 14:00:00','Sem retorno','sem_retorno'),3:lost('2026-12-02 14:00:00','Sem retorno','sem_retorno')},tries={1:{p:'1',d:['2026-12-17','2026-12-19'],cad:'2026-12-17',pr:[]},9:{p:'2',d:['2026-12-17'],cad:'',pr:[]}};
+  const ev=(k,eventType,occurredAt)=>({opportunityId:k,pipelineId:'1',cycleId:'1:'+k,eventType,occurredAt,recordedAt:occurredAt}),local=[ev('1','tentativa_realizada','2026-12-19T13:00:00.000Z'),ev('5','resposta_confirmada','2026-12-20T13:00:00.000Z'),ev('1','motivo_perda_identificado','2026-12-23 14:00:00'),ev('8','venda_ganha','2026-12-20 10:00:00')];
+  const now=D(2026,11,28,16),per=rcPeriod('mes',now),e=rcEvents(cards,tries,local,'1');assert.deepEqual(rcFunnel(e,per),{tried:1,replied:1,proposal:0});assert.deepEqual(rcQuiet(e,per),{total:2,out:1,since:true});assert.equal(lossIndicators(e,{now,days:(now-per.from)/864e5}).reasons[0].total,3);
+ });
+}
+
 console.log('unit: '+count+' testes aprovados');

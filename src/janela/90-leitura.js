@@ -27,7 +27,7 @@ function jnReadTimeline(items,cfg,me,{text,dayOf}){
 // w = {inter,note,at} do registro novo, {newKey,due} do compromisso novo e {oldKey} do que saiu. exact = false: a cadência voltou para o meio e as datas
 // das tentativas anteriores podem ser outras; quem guarda pede o histórico de novo na próxima leitura.
 function jnAdvance(old,w,cfg,me,fns){
- const out={...old,exact:true};
+ const out={...old,exact:true};delete out.tries; // os contatos para Resultados são recontados no histórico
  if(w.inter){
   const one=jnReadTimeline([{kind:'interaction',id:w.inter,created_at:w.at,body:w.note}],cfg,me,fns),first=(old.n||0)-old.days.length+1;
   if(one.c&&one.n>1&&(one.c!==old.c||one.n!==old.n+1))out.exact=false;
@@ -157,6 +157,7 @@ function jnTimelineOf(k,j){
  const t=j?.data||j,items=Array.isArray(t?.items)?t.items.filter(i=>i?.opportunity_id==null||id(i.opportunity_id)===k):null;
  if(!items||!items.length&&t.items.length)throw Error('Histórico do card #'+k+' sem confirmação.');
  const r=jnReadTimeline(items,cadCfg(),ME_ID,{text:payText,dayOf:cadHistDay});
+ r.tries=rcTries(items,ME_ID,{text:payText,dayOf:cadHistDay});
  r.others=Math.max(0,(Number(t.counts?.activity_pending)||0)-r.pend.length)+r.pend.filter(x=>!x.mine).length;
  return r;
 }
@@ -177,6 +178,7 @@ function jnAdopt(p,k,r){
 // sig = assinatura do card (leitura em bloco ou histórico); u = última mudança que a lista mostrava ANTES deste histórico. Sem u, a próxima leitura relê o card.
 function jnStore(p,k,r,{sig='',u=''}={}){
  jnPutCard(k,{p,pend:r.pend.map(x=>({key:x.key,due:x.due,mine:x.mine})),others:r.others,days:r.days.slice(-12),c:r.c,n:r.n,day:r.day,newer:r.newer,base:r.base,last:r.last||'',sig:sig||jnSignOf(r),u,at:Date.now()});
+ rcTake(p,k,r);
  try{jnAdopt(p,k,r);}catch(e){fault('janela','leitura','cadencia','operacional',e);}
 }
 // 0.12.0.0: a lista do Kanban traz a hora da última mudança de cada card. Só quem mudou desde a última vez tem o histórico aberto de novo; antes, cada
