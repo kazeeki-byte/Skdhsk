@@ -4,6 +4,10 @@ Programa que roda no Chrome, pelo Tampermonkey, em cima do Kanban do CRM SPHubs.
 
 **Instalar ou atualizar:** abra [este endereço](https://raw.githubusercontent.com/kazeeki-byte/Skdhsk/main/sphubs-gerenciador.user.js) com o Tampermonkey instalado. Depois disso ele se atualiza sozinho.
 
+## Contatos no Z-PRO
+
+`sphubs-zpro.user.js` é um script separado, que roda no Z-PRO. Ao lado da conversa aberta, procura o telefone no CRM, mostra a empresa e põe a empresa no nome do contato com um clique ("Joana | Hotel Beira Rio"). No CRM ele só lê. É um arquivo só, sem montagem: edite direto e rode `node tests/zpro.cjs`.
+
 ## Onde está cada coisa
 
 | Quero saber | Documento |

@@ -15,7 +15,7 @@ jobs:
       - name: Arquivo publicado igual à montagem de src/
         run: node tools/montar.cjs --check
       - name: Sintaxe do arquivo publicado
-        run: node --check sphubs-gerenciador.user.js
+        run: node --check sphubs-gerenciador.user.js && node --check sphubs-zpro.user.js
       - name: Testes rápidos (sem navegador)
         run: node tests/unit.cjs
       - name: Proteção de tráfego (relógio simulado, sem navegador)
