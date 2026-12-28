@@ -95,7 +95,7 @@ const IF_SHEETS={
   if(p.motivo==='9')x.input('Qual motivo?','text',p.outro||'',v=>{p.outro=v;sync();});
   const l=el('div',undefined,x.box,'grp'),max=s.all?ok.length:30;for(const c of ok.slice(0,max)){const r=el('div',undefined,l,'row');const n=el('span',undefined,r,'nm');el('strong',c.nome,n);el('small',[ifWho(c.ownerId),c.stage,ifWhen(c.day)].filter(Boolean).join(', '),n);ifB(r,'Tirar',()=>{s.ids=s.ids.filter(k=>k!==c.id);ifMarks().delete(c.id);try{syncBoardMarks();}catch{}ifSheet();},'back');}
   if(ok.length>max)ifB(l,'Ver todos os '+ok.length,()=>{s.all=true;ifSheet();});
-  x.out(out);b=x.go('',true,()=>{const o=p.motivo==='9'?(p.outro||'').trim():'';ifSend(ok,()=>({how:'perder',reason:{id:p.motivo,name,other:o}}),(ok.length===1?'perdido':'perdidos')+', motivo '+name.toLowerCase());},'red');sync();
+  x.out(out);b=x.go('',true,()=>{const o=p.motivo==='9'?(p.outro||'').trim():'';ifSend(ok,()=>({how:'perder',reason:{id:p.motivo,name,other:o}}),(ok.length===1?'perdido':'perdidos')+', motivo '+name.toLowerCase(),ok.map(c=>c.id));},'red');sync();
  },
  msg(x,s){
   const p=s.pick,c=s.ids[0]&&ifFind(s.ids[0]);x.head('Mensagem pronta',(c?c.nome:s.title)+'. Já escolhi a que combina com o momento. Nada é enviado sozinho.');

@@ -123,7 +123,7 @@ function ifMark(ids,on){
  for(const k of ids)on?m.add(k):m.delete(k);
  if(m===boardSelection)try{syncBoardMarks();}catch{}ifDrawNow();
 }
-function ifClear(){ifMarks().clear();ifOwnMarks.clear();try{syncBoardMarks();}catch{}}
+function ifClear(){ifMarks().clear();ifOwnMarks.clear();ifV.lent=null;try{syncBoardMarks();}catch{}}
 function ifBarDots(parent,c){const d=el('div',undefined,parent,'dots');d.setAttribute('aria-hidden','true');for(let i=0;i<c.P.passos.length;i++)el('span',undefined,d,'dot'+(i<c.s.n?' ok':i===c.s.n&&c.s.st==='ativa'?' now':''));return d;}
 function ifStep(c){
  if(c.kind==='lendo')return 'Lendo a cadência no CRM…';if(!c.s||c.kind==='fora')return 'Fora da cadência';if(c.kind==='conv')return 'Respondeu, em conversa';
@@ -131,11 +131,16 @@ function ifStep(c){
 }
 const ifBusyText=c=>c.job?.st==='erro'?jnLead(c.job)+': '+(c.job.err||'confira'):c.wait?'Esperando para gravar':c.job?c.job.jid===jnRun.job?'Gravando…':'Na fila para gravar':'';
 // ---------- Ações ----------
-function ifKeep(){ifV.undo={ids:[...ifMarks()],own:ifMarks()===ifOwnMarks};}
-function ifDone(){ifClear();ifCloseSheet();ifDrawNow();}
+// 0.12.1.0: depois de gravar, o que a pessoa marcou continua marcado, para outra mudança no mesmo grupo. Saem os perdidos (gone) e o que um atalho
+// de Hoje marcou sozinho (ifV.lent). ifV.undo guarda só as marcas que saíram, para o Desfazer pôr de volta.
+function ifKeep(){ifV.undo={ids:[...ifMarks()],own:ifMarks()===ifOwnMarks,lent:ifV.lent};}
+function ifDone(gone=[]){
+ const m=ifMarks();if(m.size&&[...m].every(k=>ifV.lent?.has(k)))ifClear();else if(gone.length){for(const k of gone)m.delete(k);try{syncBoardMarks();}catch{}}
+ if(ifV.undo)ifV.undo.ids=ifV.undo.ids.filter(k=>!m.has(k));ifCloseSheet();ifDrawNow();
+}
 function ifAct(ids,name,opt={},opts={}){if(uiTwice)return;ifKeep();if(jnAct(ids,name,opt,opts))ifDone();else ifDrawNow();}
-function ifUndo(){const u=ifV.undo;jnUndo();if(u?.ids.length){const m=u.own?ifOwnMarks:ifMarks();for(const k of u.ids)m.add(k);try{syncBoardMarks();}catch{}}ifV.undo=null;ifDrawNow();}
-function ifSend(list,make,text){if(uiTwice)return;ifKeep();ifPut(list,make,text);ifDone();}
+function ifUndo(){const u=ifV.undo;jnUndo();if(u?.ids.length){const m=u.own?ifOwnMarks:ifMarks();for(const k of u.ids)m.add(k);ifV.lent=u.lent;try{syncBoardMarks();}catch{}}ifV.undo=null;ifDrawNow();}
+function ifSend(list,make,text,gone=[]){if(uiTwice)return;ifKeep();ifPut(list,make,text);ifDone(gone);}
 // Por que um card não pode receber nota ou compromisso pela sua conta.
 function ifWhyNot(c){return c.unread?'ainda não foi lido no CRM':!c.mine?'é de '+ifWho(c.ownerId):c.wait?'está esperando para gravar':jnBlock(c.r||{job:c.job,c:jnCards()[c.id]});}
 function ifSplit(ids,why){const snap=ifSnap(),ok=[],out=[];for(const k of ids){const c=ifFind(k,snap),w=why(c);if(w)out.push([c,w]);else ok.push(c);}return {ok,out};}
@@ -211,7 +216,7 @@ function ifHoje(m){
  el('h2','Para resolver',m);
  const fora=c=>!c.s||c.s.st!=='ativa',late=mine.filter(c=>fora(c)&&c.late&&free(c)),none=mine.filter(c=>fora(c)&&c.kind!=='lendo'&&!c.day&&free(c)&&!ifFresh(c)),noTag=mine.filter(c=>ifMyTag()&&c.tags!=null&&!c.tags.includes(ifMyTag())&&free(c)&&!ifFresh(c)),end=mine.filter(ifHopeless),gone=all.filter(c=>IF_LEFT.includes(c.ownerId)&&free(c)),check=ifChecks();
  let n=0;const task=(q,a,b,does,go,cls='')=>{if(!q)return;n++;const r=ifB(m,'',go,'row');el('strong',String(q),r,'num '+cls);const t=el('span',undefined,r,'nm');el('strong',q===1?a:b,t);el('small',does,t);el('span','›',r,'go1');};
- const ids=l=>l.map(c=>c.id),mark=(l,open)=>()=>{ifClear();ifMark(ids(l),true);open();};
+ const ids=l=>l.map(c=>c.id),mark=(l,open)=>()=>{ifClear();ifMark(ids(l),true);ifV.lent=new Set(ids(l));open();};
  task(late.length,'compromisso atrasado','compromissos atrasados','Escolher a nova data de todos',mark(late,()=>ifOpen({k:'reagendar',ids:ids(late)})),'late');
  task(none.length,'cliente sem compromisso','clientes sem compromisso','Pôr na cadência',mark(none,()=>ifStart(ids(none))));
  task(noTag.length,'cliente sem a sua tag','clientes sem a sua tag','Colocar a tag em todos',mark(noTag,()=>ifOpen({k:'tag',ids:ids(noTag),pick:{tag:'sync'}})));
@@ -291,12 +296,13 @@ function ifResultados(m){
  const w=ifWrap(m);w.style.marginTop='24px';for(const [k,t] of [['mes','Este mês'],['30','30 dias'],['90','90 dias']])ifChip(w,t,ifV.per===k,()=>{ifV.per=k;ifDrawNow();});
  const key=[ifV.p,ifV.per].join();if(ifRes.key!==key||Date.now()-ifRes.at>60000)ifResRead(key);
  if(ifRes.key!==key||!ifRes.v){el('p',ifRes.error||'Somando…',m,'mut');return;}
- const {x,loss,since}=ifRes.v,bars=(rows,cls)=>{const top=Math.max(1,...rows.map(r=>r[1]));for(const [t,n] of rows){const b=el('div',undefined,m,'brow'),l=el('div',undefined,b,'row0');el('span',t,l,'nm');el('strong',String(n),l);const k=el('div',undefined,b,'track');el('div',undefined,k,cls).style.width=Math.round(100*n/top)+'%';}};
+ const {x,loss,since}=ifRes.v,bars=(rows,cls)=>{const top=Math.max(1,...rows.map(r=>r[1]));for(const [t,n,more] of rows){const b=el('div',undefined,m,'brow'),l=el('div',undefined,b,'row0');el('span',t,l,'nm');el('strong',String(n),l);const k=el('div',undefined,b,'track');el('div',undefined,k,cls).style.width=Math.round(100*n/top)+'%';if(more)el('small',more,b);}};
  el('h2','Do contato até a venda',m);bars([['Clientes que você procurou',x.cohort.tried.length],['Responderam',x.cohort.replied.length],['Receberam proposta',x.cohort.proposal.length],['Vendas',x.closes.won.length]],'fill');
  el('p',since?'Tentativas e respostas contam desde '+new Date(since).toLocaleDateString('pt-BR')+', neste navegador.':'Ainda não há atendimento registrado pelo Gerenciador neste navegador.',m,'mut');
- el('h2','Por que você perdeu',m);const cats=Object.entries(loss.cats).map(([k,c])=>[LOSS_CATS[k],c.total]).filter(r=>r[1]).sort((a,b)=>b[1]-a[1]).slice(0,6);
- if(cats.length)bars(cats,'fill red');else el('p','Nenhuma perda registrada neste período.',m);
- if(loss.noReply){const n=loss.noReply-loss.noReplyCadence;if(n>0)el('p','Dos '+loss.noReply+' sem retorno, '+ifS(n,'não passou','não passaram')+' pela cadência.',m,'note');}
+ el('h2','Por que você perdeu',m);// Os nomes são os dos botões de Perdido. Embaixo, o que a observação disse a mais.
+ const why=loss.reasons.map(r=>[PL_REASONS.find(x=>plFold(x[1])===r.key)?.[1]||r.name||LOSS_CATS.nao_identificado,r.total,r.detail.map(([k,n])=>LOSS_CATS[k]+': '+n).join(', ')]).slice(0,6);
+ if(why.length)bars(why,'fill red');else el('p','Nenhuma perda registrada neste período.',m);
+ const quiet=loss.reasons.find(r=>r.key==='sem retorno');if(quiet){const n=quiet.total-quiet.cadence;if(n>0)el('p','Dos '+quiet.total+' sem retorno, '+ifS(n,'não passou','não passaram')+' pela cadência.',m,'note');}
  const g=ifWrap(m);ifB(g,dsImport.running?'Parar leitura':'Trazer vendas e perdas do CRM',()=>{const p=dsImportRun();p?.finally?.(()=>{ifRes.at=0;ifDraw();});ifDraw();});if(dsImport.running)el('p',dsImport.text,m,'mut');
 }
 // Card com gravação parada: os da fila nova e as pendências do sistema antigo.

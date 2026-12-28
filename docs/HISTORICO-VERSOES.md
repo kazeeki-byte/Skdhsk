@@ -2,6 +2,13 @@
 
 O que mudou em cada versão do Gerenciador, da mais nova para a mais antiga. Até a 0.11.1.1 este texto ficava dentro do próprio script (27 KB em toda página do CRM). A partir da 0.12.0.0 fica só aqui.
 
+## 0.12.1.0
+
+- Depois de gravar uma mudança em lote, os clientes marcados continuam marcados, para fazer outra mudança no mesmo grupo. Enquanto o grupo grava, os botões esperam. Perdidos saem da seleção.
+- O link Desmarcar virou o botão **Limpar seleção**, que tira todos de uma vez.
+- O que um atalho de Hoje marca sozinho (compromissos atrasados, sem a sua tag etc.) continua saindo da seleção depois de gravar.
+- Resultados, "Por que você perdeu": os motivos têm o mesmo nome dos botões de Perdido. Quando a observação diz algo mais específico, como Empresa encerrada, isso aparece embaixo.
+
 ## 0.12.0.1
 
 - Depois de gravar, o total no topo do Kanban não sobe mais. Acontecia com cliente que o quadro ainda não tinha carregado: a função do CRM o punha na tela e o somava de novo. Agora só é atualizado na tela o card que já está nela. Era só visual.

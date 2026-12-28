@@ -34,9 +34,9 @@ Durante o trabalho, rode os rápidos e as suítes da parte mexida. Antes de publ
 
 | Suíte | Cenários | O que confere |
 |---|---|---|
-| `unit` | 89 | Regras puras: cadência, datas e feriados, respostas do CRM, lotes, contratos, perdas, desempenho, falhas |
+| `unit` | 90 | Regras puras: cadência, datas e feriados, respostas do CRM, lotes, contratos, perdas, desempenho, falhas |
 | `trafego` | 16 | Modo lento, pausas, sessão vencida, uma leitura por vez entre abas, limites de tempo |
-| `interface` | 32 | Interface nova de ponta a ponta: Hoje, Clientes, Cadência, Resultados, fichas, botões no card, clique duplo |
+| `interface` | 36 | Interface nova de ponta a ponta: Hoje, Clientes, Cadência, Resultados, fichas, botões no card, clique duplo |
 | `leitura` | 21 | O que aparece primeiro ao abrir, quando a carteira é lida de novo, o que a tela diz quando falha, cadência, virada do dia, pagamentos |
 | `lote-janela` | 15 | Lotes da interface nova: conferência em bloco, um cliente na frente, mudança no meio do lote, total do topo do Kanban |
 | `crm-doente` | 17 | CRM que recusa, cai, demora, encerra a sessão ou grava pela metade |

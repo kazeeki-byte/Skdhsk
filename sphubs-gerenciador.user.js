@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         SPHubs - Gerenciador de Carteira
 // @namespace    caio-sp-segmed
-// @version      0.12.0.1
+// @version      0.12.1.0
 // @description  Atendimento por card com cadência de retomadas, retomada de marcados, preservação do retorno, rascunhos e conferência financeira
 // @match        https://app.crmsphubs.com.br/admin/*
 // @run-at       document-idle
@@ -62,7 +62,7 @@ const storageKey=e=>ownKey(ME_ID,e.key);
 // Se alguém trocou de login em outra aba, esta página ainda é do usuário anterior: não grava.
 function assertSameUser(b){if(b?.current_staff_id!=null&&String(b.current_staff_id)!==ME_ID)throw Error('O login do CRM mudou. Recarregue a página.');}
 // 0.9.1.0: configuração central. Versão num lugar só (a identidade do usuário fica em 09-usuario.js); as conferências de identidade continuam onde estavam.
-const VERSION='0.12.0.1';
+const VERSION='0.12.1.0';
 // 0.9.1.0: registro central de falhas. Guarda só o que ajuda a diagnosticar: quando, versão, módulo, operação, etapa,
 // categoria (critica | operacional | visual), um código técnico, se a operação pode ser recuperada e quantas vezes repetiu.
 // Não guarda nomes, telefones, valores, respostas do CRM nem tokens: o texto do erro perde números, aspas e trechos longos.
@@ -7734,9 +7734,15 @@ function lossIndicators(events,{now,days}){
  for(const e of real){const c=cats[e.lossCategory]||cats.nao_identificado;c.total++;if(e.pipelineId==='1')c.p1++;else if(e.pipelineId==='2')c.p2++;}
  for(const e of prev)if(e.lossCategory!=='duplicidade')(cats[e.lossCategory]||cats.nao_identificado).prev++;
  const before=(e,type)=>(byCycle.get(e.cycleId)||[]).some(x=>x.eventType===type&&when(x)<=when(e));
+ // 0.12.1.0: por motivo escolhido no botão de Perdido. detail = o que o texto disse a mais, só nos motivos vagos.
+ const byReason=new Map();for(const e of real){
+  const key=lossFold(e.lossReason),r=byReason.get(key)||{key,name:e.lossReason||'',total:0,cadence:0,detail:{}};byReason.set(key,r);r.total++;if(before(e,'cadencia_iniciada'))r.cadence++;
+  if(e.lossVia==='texto'&&e.lossCategory!=='outros'&&LOSS_CATS[e.lossCategory])r.detail[e.lossCategory]=(r.detail[e.lossCategory]||0)+1;
+ }
+ const reasons=[...byReason.values()].map(r=>({...r,detail:Object.entries(r.detail).sort((a,b)=>b[1]-a[1])})).sort((a,b)=>b.total-a.total);
  const stages={};for(const e of real)if(e.stageName)stages[e.stageName]=(stages[e.stageName]||0)+1;
  const value={p1:0,p2:0,n1:0,n2:0};for(const e of real)if(e.amount>0){if(e.pipelineId==='1'){value.p1+=e.amount;value.n1++;}else if(e.pipelineId==='2'){value.p2+=e.amount;value.n2++;}}
- return {total:real.length,prevTotal:prev.filter(e=>e.lossCategory!=='duplicidade').length,dup:cur.length-real.length,p1:real.filter(e=>e.pipelineId==='1').length,p2:real.filter(e=>e.pipelineId==='2').length,cats,
+ return {total:real.length,prevTotal:prev.filter(e=>e.lossCategory!=='duplicidade').length,dup:cur.length-real.length,p1:real.filter(e=>e.pipelineId==='1').length,p2:real.filter(e=>e.pipelineId==='2').length,cats,reasons,
   afterProposal:real.filter(e=>before(e,'proposta_enviada')).length,noReply:cats.sem_retorno.total,noReplyCadence:real.filter(e=>e.lossCategory==='sem_retorno'&&before(e,'cadencia_iniciada')).length,
   competitor:cats.concorrente.total,byText:real.filter(e=>e.lossVia==='texto').length,stages,value:{p1:Math.round(value.p1*100)/100,p2:Math.round(value.p2*100)/100,n1:value.n1,n2:value.n2}};
 }
@@ -9764,7 +9770,7 @@ function ifRetouch(since){
 function ifPatch(k,patch){for(const c of [ifLoose?.c.id===k?ifLoose.c:null,jnInfo.get(k),ifBoards['1']?.cards.get(k),ifBoards['2']?.cards.get(k)])if(c)Object.assign(c,patch);}
 function ifDropCard(k){if(ifLoose?.c.id===k)ifLoose.c={...ifLoose.c,id:''};jnInfo.delete(k);jnCutCard(k);for(const b of Object.values(ifBoards))b?.cards.delete(k);}
 // Card que saiu (perdido) ou mudou (dono, tag, etapa), gravado nesta aba ou em outra: acerta tudo o que a tela já sabia dele.
-function ifGone(k){ifDropCard(k);ifTouched.set(k,{at:Date.now(),lost:true});ifOwnMarks.delete(k);jnSaveCards();}
+function ifGone(k){ifDropCard(k);ifTouched.set(k,{at:Date.now(),lost:true});ifOwnMarks.delete(k);if(boardSelection.delete(k))try{syncBoardMarks();}catch{}jnSaveCards();}
 function ifMoved(k,was,now){
  if(was)ifTouched.set(k,{at:Date.now(),card:{...was,...now}});ifPatch(k,now);
  if(now.ownerId!==ME_ID){jnInfo.delete(k);jnCutCard(k);jnSaveCards();}
@@ -10039,7 +10045,7 @@ function ifMark(ids,on){
  for(const k of ids)on?m.add(k):m.delete(k);
  if(m===boardSelection)try{syncBoardMarks();}catch{}ifDrawNow();
 }
-function ifClear(){ifMarks().clear();ifOwnMarks.clear();try{syncBoardMarks();}catch{}}
+function ifClear(){ifMarks().clear();ifOwnMarks.clear();ifV.lent=null;try{syncBoardMarks();}catch{}}
 function ifBarDots(parent,c){const d=el('div',undefined,parent,'dots');d.setAttribute('aria-hidden','true');for(let i=0;i<c.P.passos.length;i++)el('span',undefined,d,'dot'+(i<c.s.n?' ok':i===c.s.n&&c.s.st==='ativa'?' now':''));return d;}
 function ifStep(c){
  if(c.kind==='lendo')return 'Lendo a cadência no CRM…';if(!c.s||c.kind==='fora')return 'Fora da cadência';if(c.kind==='conv')return 'Respondeu, em conversa';
@@ -10047,11 +10053,16 @@ function ifStep(c){
 }
 const ifBusyText=c=>c.job?.st==='erro'?jnLead(c.job)+': '+(c.job.err||'confira'):c.wait?'Esperando para gravar':c.job?c.job.jid===jnRun.job?'Gravando…':'Na fila para gravar':'';
 // ---------- Ações ----------
-function ifKeep(){ifV.undo={ids:[...ifMarks()],own:ifMarks()===ifOwnMarks};}
-function ifDone(){ifClear();ifCloseSheet();ifDrawNow();}
+// 0.12.1.0: depois de gravar, o que a pessoa marcou continua marcado, para outra mudança no mesmo grupo. Saem os perdidos (gone) e o que um atalho
+// de Hoje marcou sozinho (ifV.lent). ifV.undo guarda só as marcas que saíram, para o Desfazer pôr de volta.
+function ifKeep(){ifV.undo={ids:[...ifMarks()],own:ifMarks()===ifOwnMarks,lent:ifV.lent};}
+function ifDone(gone=[]){
+ const m=ifMarks();if(m.size&&[...m].every(k=>ifV.lent?.has(k)))ifClear();else if(gone.length){for(const k of gone)m.delete(k);try{syncBoardMarks();}catch{}}
+ if(ifV.undo)ifV.undo.ids=ifV.undo.ids.filter(k=>!m.has(k));ifCloseSheet();ifDrawNow();
+}
 function ifAct(ids,name,opt={},opts={}){if(uiTwice)return;ifKeep();if(jnAct(ids,name,opt,opts))ifDone();else ifDrawNow();}
-function ifUndo(){const u=ifV.undo;jnUndo();if(u?.ids.length){const m=u.own?ifOwnMarks:ifMarks();for(const k of u.ids)m.add(k);try{syncBoardMarks();}catch{}}ifV.undo=null;ifDrawNow();}
-function ifSend(list,make,text){if(uiTwice)return;ifKeep();ifPut(list,make,text);ifDone();}
+function ifUndo(){const u=ifV.undo;jnUndo();if(u?.ids.length){const m=u.own?ifOwnMarks:ifMarks();for(const k of u.ids)m.add(k);ifV.lent=u.lent;try{syncBoardMarks();}catch{}}ifV.undo=null;ifDrawNow();}
+function ifSend(list,make,text,gone=[]){if(uiTwice)return;ifKeep();ifPut(list,make,text);ifDone(gone);}
 // Por que um card não pode receber nota ou compromisso pela sua conta.
 function ifWhyNot(c){return c.unread?'ainda não foi lido no CRM':!c.mine?'é de '+ifWho(c.ownerId):c.wait?'está esperando para gravar':jnBlock(c.r||{job:c.job,c:jnCards()[c.id]});}
 function ifSplit(ids,why){const snap=ifSnap(),ok=[],out=[];for(const k of ids){const c=ifFind(k,snap),w=why(c);if(w)out.push([c,w]);else ok.push(c);}return {ok,out};}
@@ -10127,7 +10138,7 @@ function ifHoje(m){
  el('h2','Para resolver',m);
  const fora=c=>!c.s||c.s.st!=='ativa',late=mine.filter(c=>fora(c)&&c.late&&free(c)),none=mine.filter(c=>fora(c)&&c.kind!=='lendo'&&!c.day&&free(c)&&!ifFresh(c)),noTag=mine.filter(c=>ifMyTag()&&c.tags!=null&&!c.tags.includes(ifMyTag())&&free(c)&&!ifFresh(c)),end=mine.filter(ifHopeless),gone=all.filter(c=>IF_LEFT.includes(c.ownerId)&&free(c)),check=ifChecks();
  let n=0;const task=(q,a,b,does,go,cls='')=>{if(!q)return;n++;const r=ifB(m,'',go,'row');el('strong',String(q),r,'num '+cls);const t=el('span',undefined,r,'nm');el('strong',q===1?a:b,t);el('small',does,t);el('span','›',r,'go1');};
- const ids=l=>l.map(c=>c.id),mark=(l,open)=>()=>{ifClear();ifMark(ids(l),true);open();};
+ const ids=l=>l.map(c=>c.id),mark=(l,open)=>()=>{ifClear();ifMark(ids(l),true);ifV.lent=new Set(ids(l));open();};
  task(late.length,'compromisso atrasado','compromissos atrasados','Escolher a nova data de todos',mark(late,()=>ifOpen({k:'reagendar',ids:ids(late)})),'late');
  task(none.length,'cliente sem compromisso','clientes sem compromisso','Pôr na cadência',mark(none,()=>ifStart(ids(none))));
  task(noTag.length,'cliente sem a sua tag','clientes sem a sua tag','Colocar a tag em todos',mark(noTag,()=>ifOpen({k:'tag',ids:ids(noTag),pick:{tag:'sync'}})));
@@ -10207,12 +10218,13 @@ function ifResultados(m){
  const w=ifWrap(m);w.style.marginTop='24px';for(const [k,t] of [['mes','Este mês'],['30','30 dias'],['90','90 dias']])ifChip(w,t,ifV.per===k,()=>{ifV.per=k;ifDrawNow();});
  const key=[ifV.p,ifV.per].join();if(ifRes.key!==key||Date.now()-ifRes.at>60000)ifResRead(key);
  if(ifRes.key!==key||!ifRes.v){el('p',ifRes.error||'Somando…',m,'mut');return;}
- const {x,loss,since}=ifRes.v,bars=(rows,cls)=>{const top=Math.max(1,...rows.map(r=>r[1]));for(const [t,n] of rows){const b=el('div',undefined,m,'brow'),l=el('div',undefined,b,'row0');el('span',t,l,'nm');el('strong',String(n),l);const k=el('div',undefined,b,'track');el('div',undefined,k,cls).style.width=Math.round(100*n/top)+'%';}};
+ const {x,loss,since}=ifRes.v,bars=(rows,cls)=>{const top=Math.max(1,...rows.map(r=>r[1]));for(const [t,n,more] of rows){const b=el('div',undefined,m,'brow'),l=el('div',undefined,b,'row0');el('span',t,l,'nm');el('strong',String(n),l);const k=el('div',undefined,b,'track');el('div',undefined,k,cls).style.width=Math.round(100*n/top)+'%';if(more)el('small',more,b);}};
  el('h2','Do contato até a venda',m);bars([['Clientes que você procurou',x.cohort.tried.length],['Responderam',x.cohort.replied.length],['Receberam proposta',x.cohort.proposal.length],['Vendas',x.closes.won.length]],'fill');
  el('p',since?'Tentativas e respostas contam desde '+new Date(since).toLocaleDateString('pt-BR')+', neste navegador.':'Ainda não há atendimento registrado pelo Gerenciador neste navegador.',m,'mut');
- el('h2','Por que você perdeu',m);const cats=Object.entries(loss.cats).map(([k,c])=>[LOSS_CATS[k],c.total]).filter(r=>r[1]).sort((a,b)=>b[1]-a[1]).slice(0,6);
- if(cats.length)bars(cats,'fill red');else el('p','Nenhuma perda registrada neste período.',m);
- if(loss.noReply){const n=loss.noReply-loss.noReplyCadence;if(n>0)el('p','Dos '+loss.noReply+' sem retorno, '+ifS(n,'não passou','não passaram')+' pela cadência.',m,'note');}
+ el('h2','Por que você perdeu',m);// Os nomes são os dos botões de Perdido. Embaixo, o que a observação disse a mais.
+ const why=loss.reasons.map(r=>[PL_REASONS.find(x=>plFold(x[1])===r.key)?.[1]||r.name||LOSS_CATS.nao_identificado,r.total,r.detail.map(([k,n])=>LOSS_CATS[k]+': '+n).join(', ')]).slice(0,6);
+ if(why.length)bars(why,'fill red');else el('p','Nenhuma perda registrada neste período.',m);
+ const quiet=loss.reasons.find(r=>r.key==='sem retorno');if(quiet){const n=quiet.total-quiet.cadence;if(n>0)el('p','Dos '+quiet.total+' sem retorno, '+ifS(n,'não passou','não passaram')+' pela cadência.',m,'note');}
  const g=ifWrap(m);ifB(g,dsImport.running?'Parar leitura':'Trazer vendas e perdas do CRM',()=>{const p=dsImportRun();p?.finally?.(()=>{ifRes.at=0;ifDraw();});ifDraw();});if(dsImport.running)el('p',dsImport.text,m,'mut');
 }
 // Card com gravação parada: os da fila nova e as pendências do sistema antigo.
@@ -10332,7 +10344,7 @@ const IF_SHEETS={
   if(p.motivo==='9')x.input('Qual motivo?','text',p.outro||'',v=>{p.outro=v;sync();});
   const l=el('div',undefined,x.box,'grp'),max=s.all?ok.length:30;for(const c of ok.slice(0,max)){const r=el('div',undefined,l,'row');const n=el('span',undefined,r,'nm');el('strong',c.nome,n);el('small',[ifWho(c.ownerId),c.stage,ifWhen(c.day)].filter(Boolean).join(', '),n);ifB(r,'Tirar',()=>{s.ids=s.ids.filter(k=>k!==c.id);ifMarks().delete(c.id);try{syncBoardMarks();}catch{}ifSheet();},'back');}
   if(ok.length>max)ifB(l,'Ver todos os '+ok.length,()=>{s.all=true;ifSheet();});
-  x.out(out);b=x.go('',true,()=>{const o=p.motivo==='9'?(p.outro||'').trim():'';ifSend(ok,()=>({how:'perder',reason:{id:p.motivo,name,other:o}}),(ok.length===1?'perdido':'perdidos')+', motivo '+name.toLowerCase());},'red');sync();
+  x.out(out);b=x.go('',true,()=>{const o=p.motivo==='9'?(p.outro||'').trim():'';ifSend(ok,()=>({how:'perder',reason:{id:p.motivo,name,other:o}}),(ok.length===1?'perdido':'perdidos')+', motivo '+name.toLowerCase(),ok.map(c=>c.id));},'red');sync();
  },
  msg(x,s){
   const p=s.pick,c=s.ids[0]&&ifFind(s.ids[0]);x.head('Mensagem pronta',(c?c.nome:s.title)+'. Já escolhi a que combina com o momento. Nada é enviado sozinho.');
@@ -10418,7 +10430,7 @@ input[type=search],input[type=date],input[type=time],input[type=number],input[ty
 nav{display:flex;border-top:1px solid #dfe5e4;flex:none}.nav{flex:1;min-height:58px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font-size:13px;font-weight:600;color:#55615f}.nav b{display:grid;place-items:center;width:52px;height:28px;border-radius:14px}.nav.on{color:#0b5d52}.nav.on b{background:#cfe6e1}
 .show{flex:none}.dark{background:#14211f;color:#fff;padding:9px 12px 9px 20px;display:flex;align-items:center;gap:10px;min-height:56px}.dark span{flex:1;overflow-wrap:anywhere}.dark button{min-height:42px;padding:0 14px;border-radius:21px;background:#f2a516;color:#14211f;font-weight:700;flex:none}.dark button.plain{background:none;color:#fff;text-decoration:underline;padding:0 6px}
 .strip{background:#e3efed;color:#0b3f39;padding:6px 12px 6px 20px;display:flex;align-items:center;gap:10px;min-height:40px;font-size:14.5px}.strip span{flex:1}.strip button{min-height:34px;font-weight:700;text-decoration:underline;padding:0 8px}
-.bar{background:#0b3f39;color:#fff;padding:8px 14px 14px}.bar>div:first-child{display:flex;align-items:center;min-height:42px}.bar strong{flex:1;font-size:16.5px}.bar .lk{color:#fff;padding:0 6px}.acts{display:grid;grid-template-columns:1fr 1fr;gap:8px}.act{min-height:58px;border-radius:14px;background:#fff;color:#14211f;padding:7px 12px;font-weight:700;line-height:1.2}.act small{display:block;font-weight:500;font-size:13px;margin-top:2px}.act.red{color:#b3261e}
+.bar{background:#0b3f39;color:#fff;padding:8px 14px 14px}.bar>div:first-child{display:flex;align-items:center;min-height:42px}.bar strong{flex:1;font-size:16.5px}.clr{min-height:38px;padding:0 12px;margin-left:10px;border:1.5px solid #fff;border-radius:19px;color:#fff;font-weight:700;white-space:nowrap;flex:none}.acts{display:grid;grid-template-columns:1fr 1fr;gap:8px}.act{min-height:58px;border-radius:14px;background:#fff;color:#14211f;padding:7px 12px;font-weight:700;line-height:1.2}.act small{display:block;font-weight:500;font-size:13px;margin-top:2px}.act.red{color:#b3261e}
 .cover{position:absolute;inset:0;background:rgba(10,25,23,.5);display:flex;flex-direction:column;justify-content:flex-end;z-index:5}.cover>button{flex:1;min-height:36px}.sheet{background:#fff;border-radius:20px 20px 0 0;padding:16px 20px 20px;max-height:90%;overflow:auto;overscroll-behavior:contain}.sheet>.hd{margin:0;align-items:flex-start}.sheet .hd h2{font-size:22px;padding-top:7px;overflow-wrap:anywhere}.sheet>p{margin:0 0 12px}.back{min-height:44px;padding:0 4px;font-weight:700;color:#0b5d52}.fld{display:block;margin:0 0 14px}.fld span{display:block;margin-bottom:4px}.sheet .wrap{margin-bottom:4px}
 .go{min-height:52px;width:100%;border-radius:14px;background:#0b5d52;color:#fff;font-weight:700;font-size:17px;text-align:center;padding:6px 16px;margin-top:4px}.go.red{background:#b3261e}.go.off{background:#dfe5e4;color:#55615f;opacity:1}
 .tool.min>*:not(.grip):not(.show){display:none!important}`;
@@ -10461,9 +10473,10 @@ async function ifFeed(force=false){
  }
 }
 function ifBar(){
- const u=ifUI,ids=[...ifMarks()],can=ifSplit(ids,ifWhyNot).ok.length,sig=[ids.length,can,ifV.p].join();if(u.barSig===sig)return;u.barSig=sig;
- ifText(u.barText,ifS(ids.length,'cliente marcado. O que fazer?','clientes marcados. O que fazer?'));u.acts.replaceChildren();
- const act=(t,d,fn,cls='act')=>{const b=ifB(u.acts,t,()=>fn([...ifMarks()]),cls);el('small',d,b);},some=can===ids.length?'':can+' de '+ids.length+' podem';
+ // Marcado que ainda está gravando não aceita outra mudança: os botões esperam, para o grupo ir inteiro na próxima.
+ const u=ifUI,ids=[...ifMarks()],can=ifSplit(ids,ifWhyNot).ok.length,open=new Set(jnQueue().filter(j=>j.st!=='erro').map(j=>j.id)),wait=ids.filter(k=>open.has(k)).length,sig=[ids.length,can,wait,ifV.p].join();if(u.barSig===sig)return;u.barSig=sig;
+ ifText(u.barText,ifS(ids.length,'cliente marcado','clientes marcados')+(wait?'. Gravando '+wait+'…':''));u.acts.replaceChildren();
+ const act=(t,d,fn,cls='act')=>{const b=ifB(u.acts,t,()=>fn([...ifMarks()]),cls);b.disabled=wait>0;el('small',d,b);},some=can===ids.length?'':can+' de '+ids.length+' podem';
  act('Reagendar',some||'Escolher a data',k=>ifOpen({k:'reagendar',ids:k}));act('Pôr na cadência',some||'Agenda as tentativas',ifStart);act('Tag e responsável','Mudar um ou os dois',k=>ifOpen({k:'tag',ids:k}));act('Mudar etapa','Mover no funil',k=>ifOpen({k:'etapa',ids:k}));
  act('Atender um por um','Abre o próximo card',async k=>{ifV.round={ids:k,i:-1,p:ifV.p};ifClear();try{await ifRoundGo(0);}catch(e){ifV.round=null;for(const x of k)ifMarks().add(x);throw e;}});act('Perdido','Escolher o motivo',k=>ifOpen({k:'perdido',ids:k}),'act red');
 }
@@ -10506,7 +10519,7 @@ function ifBuild(){
  u.strip=el('div',undefined,t,'strip show');u.stripText=el('span','',u.strip);u.stripGo=ifB(u.strip,'',()=>u.stripFn?.(),'');u.strip.setAttribute('role','status');
  u.round=el('div',undefined,t,'dark show');u.roundText=el('span','',u.round);ifB(u.round,'Parar',()=>{ifV.round=null;ifDrawNow();},'plain');u.roundNext=ifB(u.round,'',()=>ifRoundGo(ifV.round.i+1),'');
  const nav=el('nav',undefined,t);nav.setAttribute('aria-label','Áreas do Gerenciador');u.tabs=[['hoje','Hoje'],['clientes','Clientes'],['cadencia','Cadência'],['resultados','Resultados']].map(([k,l])=>{const b=ifB(nav,'',()=>ifTab(k),'nav'),i=el('b',undefined,b);ifIcon(i,k);el('span',l,b);return [k,b];});
- u.bar=el('div',undefined,t,'bar show');u.bar.setAttribute('role','region');u.bar.setAttribute('aria-label','O que fazer com os marcados');const l=el('div',undefined,u.bar);u.barText=el('strong','',l);ifB(l,'Desmarcar',()=>{ifClear();ifDrawNow();},'lk');u.acts=el('div',undefined,u.bar,'acts');
+ u.bar=el('div',undefined,t,'bar show');u.bar.setAttribute('role','region');u.bar.setAttribute('aria-label','O que fazer com os marcados');const l=el('div',undefined,u.bar);u.barText=el('strong','',l);ifB(l,'Limpar seleção',()=>{ifClear();ifDrawNow();},'clr');u.acts=el('div',undefined,u.bar,'acts');
  u.toast=el('div',undefined,t,'dark show');u.toast.setAttribute('role','status');u.toastText=el('span','',u.toast);u.undo=ifB(u.toast,'Desfazer',ifUndo,'');
  u.cover=el('div',undefined,t,'cover');u.cover.hidden=true;const out=ifB(u.cover,'',ifCloseSheet,'');out.setAttribute('aria-label','Fechar');u.sheet=el('div',undefined,u.cover,'sheet');u.sheet.setAttribute('role','dialog');
  window.addEventListener('resize',()=>{if(ifOn())ifLayout();});ifSeen=jnView.msg;

@@ -31,7 +31,7 @@ async function reagendar(p,ks,data){await p.getByLabel('Marcar oportunidade '+ks
   const a=await nova(),b=await nova();await a.b('Não respondeu').first().click();await a.gravou(2);
   await b.t('Padaria Dois Irmãos');await b.aba('Clientes');const linha=b.linha('Clínica Vale Verde');await linha.waitFor();assert.doesNotMatch(await linha.innerText(),/atras|Hoje/i);assert.equal((await cad(b,'201')).n,2);
   await a.getByLabel('Marcar oportunidade 203 no SPHubs').check();await a.b(/^Mudar etapa/).click();await a.ficha.getByRole('button',{name:'Quente'}).click();await a.ficha.getByRole('button',{name:/^Mover 1/}).click();await a.gravou(3);await b.linha('Oficina Rota Sul').getByText('Quente').waitFor();
-  await a.getByLabel('Marcar oportunidade 204 no SPHubs').check();await a.b(/^Perdido/).click();await a.ficha.getByRole('button',{name:'Preço'}).click();await a.ficha.getByRole('button',{name:/^Marcar 1/}).click();await a.gravou(4);
+  await a.b('Limpar seleção').click();await a.getByLabel('Marcar oportunidade 204 no SPHubs').check();await a.b(/^Perdido/).click();await a.ficha.getByRole('button',{name:'Preço'}).click();await a.ficha.getByRole('button',{name:/^Marcar 1/}).click();await a.gravou(4);
   await b.linha('Hotel Beira Rio').waitFor({state:'detached'});assert.deepEqual(pedidos(s,b),[]);
  });
  await test('Duas abas gravando lotes ao mesmo tempo: nada se perde e nada se repete',crm(muitos(24)),async(nova,s)=>{
