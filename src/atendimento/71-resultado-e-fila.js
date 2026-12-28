@@ -11,14 +11,6 @@ const CARD_RESULTS={
  assinatura:{label:'Cobrei assinatura',channel:'whatsapp',note:'Solicitado retorno pelo WhatsApp sobre a assinatura do contrato.'},
  pagamento:{label:'Cobrei pagamento',channel:'whatsapp',note:'Solicitado retorno pelo WhatsApp sobre o pagamento.'}
 };
-const CARD_TEMPLATES={
- contato:['Primeiro contato','Olá! '+ME_HELLO+' É com você que posso falar sobre o PGR, o PCMSO e os exames ocupacionais da empresa?'],
- ligacao:['Após ligação sem resposta','Olá! '+ME_HELLO+' Tentei ligar para conversarmos sobre saúde e segurança do trabalho. Prefere falar por aqui ou combinar um horário para a ligação?'],
- proposta:['Retorno de proposta','Olá! '+ME_HELLO+' Conseguiu avaliar a proposta? Se quiser, posso detalhar o que está incluído e como funciona o atendimento da sua equipe.'],
- assinatura:['Assinatura','Olá! '+ME_HELLO+' Conseguiu acessar o contrato para assinatura? Se precisar, posso ajudar com o acesso.'],
- pagamento:['Pagamento','Olá! '+ME_HELLO+' Você conseguiu acessar a cobrança? Se já realizou o pagamento, pode me avisar para eu conferir por aqui?'],
- renovacao:['Renovação','Olá! '+ME_HELLO+' Podemos revisar a renovação dos serviços de saúde e segurança do trabalho? Houve alguma mudança no quadro de funcionários ou nas atividades da empresa?']
-};
 function suggestedTemplate(ctx,rec){
  const key={sem_resposta:'ligacao',proposta:'proposta',assinatura:'assinatura',pagamento:'pagamento'}[rec?.result];
  if(key)return key;
@@ -409,9 +401,11 @@ function messageControls(h,mk,initial){
    }
   }
  };
- let selected='',copied='',copying=false;
+ // O que falta no card fica entre [colchetes], e a cópia só sai sem eles.
+ let selected='',copied='',copying=false,typed={},base='';
+ const make=key=>{const o=window.crm360CenterState?.bootstrap?.opportunity,v=msgFrom(String(o?.id)===initial.r.id&&String(o?.pipeline_id)===initial.p?o:{});return msgText(key,{...v,data:key==='renovacao'?v.fim:'',...typed},msgCtx());};
  function refresh(){
-  const changed=!!area.value.trim()&&area.value!==CARD_TEMPLATES[selected]?.[1]&&area.value!==copied;
+  const changed=!!area.value.trim()&&area.value!==base&&area.value!==copied;
   box.dataset.edited=changed?'yes':'no';
   if(changed)messageDrafts.set(draftKey,{selected,text:area.value});else messageDrafts.delete(draftKey);
   toggle.textContent=changed?'Mensagens · editada':'Mensagens';
@@ -422,12 +416,11 @@ function messageControls(h,mk,initial){
   const name=norm(contact.value),subject=norm(service.value),when=date.value;
   if(!name&&!subject&&!when){hint.textContent='Informe pelo menos um dado para personalizar.';return;}
   if(box.dataset.edited==='yes'&&!confirm('Aplicar os dados ao modelo e substituir a edição?'))return;
-  const greeting='Olá'+(name?', '+name:'')+'! '+ME_HELLO;
-  const reference=[subject,when?when.split('-').reverse().join('/'):''].filter(Boolean).join(' · ');
-  area.value=CARD_TEMPLATES[selected][1].replace('Olá! '+ME_HELLO,()=>greeting+(reference?'\n'+reference+'\n':''));
+  const docs=msgDocs(subject);typed={...typed,...(name?{nome:name}:{}),...(when?{data:when}:{}),...(subject?docs.length?{docs,outro:''}:{docs:[],outro:subject}:{})};
+  area.value=make(selected);
   details.hidden=true;custom.setAttribute('aria-expanded','false');refresh();
  };
- function pick(key){selected=menu.value=key;area.value=CARD_TEMPLATES[key][1];copied='';refresh();}
+ function pick(key){selected=menu.value=key;base=area.value=make(key);copied='';refresh();}
  menu.onchange=()=>{
   if(box.dataset.edited==='yes'&&!confirm('Substituir o texto que você editou?')){menu.value=selected;return;}
   pick(menu.value);
@@ -443,6 +436,7 @@ function messageControls(h,mk,initial){
  copy.onclick=async()=>{
   const text=area.value;
   if(copying||!text.trim()||!cardMatches(initial,h)||hasOtherModal()||document.hidden||scanning||busy)return;
+  const gap=text.match(/\[(?:documentos|empresa|valor|data|órgão)\]/);if(gap){hint.textContent='Complete '+gap[0]+' antes de copiar.';return;}
   copying=true;refresh();let ok=false;
   try{ok=await copyPhoneText(text,()=>cardMatches(initial,h)&&area.value===text&&!document.hidden);}
   finally{copying=false;copy.disabled=!area.value.trim();}

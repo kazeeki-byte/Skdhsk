@@ -39,7 +39,7 @@ if(ME_ID?!Object.hasOwn(USERS,ME_ID):/\/crm_kanban360\/kanban\/?$/.test(location
  }
  return;
 }
-const ME=USERS[ME_ID]||{name:'',short:'',tag:''},ME_SHORT=ME.short,ME_TAG=ME.tag,ME_HELLO='Aqui é '+(ME.intro||ME_SHORT)+', da SP Segmed.';
+const ME=USERS[ME_ID]||{name:'',short:'',tag:''},ME_SHORT=ME.short,ME_TAG=ME.tag;
 const ME_NAME=(()=>{const o=[...document.querySelectorAll('#crm360-filter-owner option')].find(o=>ME_ID&&o.value===ME_ID);return String(o?.textContent||'').trim().replace(/\s+/g,' ')||ME.name;})();
 // Daqui para baixo, localStorage e sessionStorage já são os do usuário logado.
 const localStorage=userStorage(ME_ID,()=>window.localStorage),sessionStorage=userStorage(ME_ID,()=>window.sessionStorage);

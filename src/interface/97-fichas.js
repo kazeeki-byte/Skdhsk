@@ -23,6 +23,7 @@ function ifWhenInputs(x,p,label,go,can){
  note=el('p','',x.box,'note');b=x.go('',true,()=>{if(!ready())throw Error('Escolha data e hora a partir de agora.');go();});sync();return b;
 }
 const ifWhom=n=>'Vale para '+ifS(n,'cliente','clientes')+'.';
+const msgJoin=l=>l.length>1?l.slice(0,-1).join(', ')+' e '+l.at(-1):l.join('');
 const IF_SHEETS={
  cliente(x,s){
   const c=ifFind(s.ids[0]),h=c.s?.hist||[];
@@ -99,11 +100,37 @@ const IF_SHEETS={
   if(ifDupOn()){const k=new Set(ok.map(c=>c.id));for(const g of dupNow())if(g.cards.every(c=>k.has(c.id)))el('p','Atenção: todos os cards de '+g.cards[0].nome+' estão na lista. Não ficaria nenhum aberto.',x.box,'note');}
   x.out(out);b=x.go('',true,()=>{const o=p.motivo==='9'?(p.outro||'').trim():'';ifSend(ok,()=>({how:'perder',reason:{id:p.motivo,name,other:o}}),(ok.length===1?'perdido':'perdidos')+', motivo '+name.toLowerCase(),ok.map(c=>c.id));},'red');sync();
  },
+ // O texto só aparece quando nada falta. Trocar um campo monta o texto de novo; mexer no texto vale até trocar um campo.
  msg(x,s){
-  const p=s.pick,c=s.ids[0]&&ifFind(s.ids[0]);x.head('Mensagem pronta',(c?c.nome:s.title)+'. Já escolhi a que combina com o momento. Nada é enviado sozinho.');
-  x.group('',Object.entries(CARD_TEMPLATES).map(([k,t])=>[k,t[0]]),p.m,k=>{p.m=k;s.body=CARD_TEMPLATES[k][1];});
-  x.input('Texto (pode mudar se quiser)','area',s.body,v=>{s.body=v;});
-  x.go('Copiar mensagem',true,async()=>{if(!await copyPhoneText(s.body))throw Error('O navegador não deixou copiar. Selecione o texto e copie.');ifCloseSheet();ifSay('Mensagem copiada. Cole no WhatsApp.');});
+  const p=s.pick,v=s.v,renew=()=>p.m==='renovacao',dk=()=>renew()?'fim':'vence',data=()=>({...v,data:['renovacao','pagamento'].includes(p.m)?v[dk()]:''}),today=followDate(0);
+  x.head('Mensagem pronta',s.title+'. Já escolhi a que combina com o momento. Nada é enviado sozinho.');
+  x.group('',Object.entries(CARD_TEMPLATES).map(([k,t])=>[k,t[0]]),p.m,k=>{p.m=k;s.own=false;});
+  if(s.note)el('p',s.note,x.box,s.loading?'mut':'note');if(s.loading)return;
+  const early=()=>p.m==='pagamento'&&v.vence>today,wrong=()=>msgMissing(p.m,data(),today).length>0||early(),full=s.open||wrong();
+  const set=(k,y)=>{v[k]=y;s.set.add(k);s.own=false;s.open=true;},flip=(k,y)=>()=>{set(k,v[k].includes(y)?v[k].filter(z=>z!==y):[...v[k],y]);ifSheet();};
+  // Com tudo preenchido, os dados cabem numa linha e o texto aparece logo.
+  if(!full){const r=x.row(msgList(msgAll(v),'o'),[v.nome,v.empresa,data().data&&(p.m==='pagamento'?'cobrança de ':data().data<today?'venceu em ':'vence em ')+msgBR(data().data)].filter(Boolean).join(', '));ifB(r,'Trocar',()=>{s.open=true;ifSheet();},'sec','trocar');}
+  const F=el('div',undefined,x.box);F.hidden=!full;
+  {
+   const g=el('div',undefined,F,'grp');el('div','Serviço',g,'gn');const w=ifWrap(g);for(const d of Object.keys(MSG_DOCS))ifChip(w,d,v.docs.includes(d),flip('docs',d)).dataset.fk='d'+d;
+   F.append(x.input('Outro serviço','text',v.outro,y=>{set('outro',y);sync();}).parentElement);
+  }
+  const og=el('div',undefined,F,'grp');el('div','Órgão do outro serviço',og,'gn');{const w=ifWrap(og);for(const [k,t] of Object.entries(MSG_ORGS))ifChip(w,t[0].toUpperCase()+t.slice(1),v.orgs.includes(k),flip('orgs',k)).dataset.fk='o'+k;}
+  const field=(label,k,type='text')=>{const e=x.input(label,type,v[k],y=>{set(k,y);sync();});F.append(e.parentElement);return e;},two=(...l)=>{const g=el('div',undefined,F,'two');g.append(...l.map(e=>e.parentElement));};
+  const co=field('Empresa','empresa');two(field('Nome','nome'),co);
+  const mine=ifB(F,'Não sei a empresa: usar “sua empresa”',()=>{set('empresa','sua empresa');ifSheet();},'sec','suaemp');mine.style.marginBottom='14px';
+  let val=null;if(renew()||p.m==='pagamento'){const d=field(renew()?'Vencimento do documento':'Vencimento',dk(),'date');if(!renew()){val=field('Valor','valor');two(d,val);}}
+  const gap=el('p','',x.box,'note'),area=x.input('Texto (pode mudar se quiser)','area','',y=>{s.body=y;s.own=true;});area.rows=7;
+  const make=()=>msgText(p.m,data(),msgCtx());
+  const b=x.go('Copiar mensagem',true,async()=>{
+   if(wrong())return;const text=s.own?s.body:make();if(!text.trim())throw Error('O texto está vazio.');
+   if(!await copyPhoneText(text))throw Error('O navegador não deixou copiar. Selecione o texto e copie.');ifCloseSheet();ifSay('Mensagem copiada. Cole no WhatsApp.');});
+  function sync(){
+   const miss=msgMissing(p.m,data(),today),bad=miss.length>0||early();og.hidden=!renew()||!v.outro.trim();mine.hidden=!!v.empresa.trim();if(val)val.parentElement.hidden=!!v.vence&&v.vence<today;
+   gap.hidden=!bad;gap.textContent=miss.length?'Falta '+msgJoin(miss)+'.':'Esta cobrança ainda não venceu. Os textos valem para a que vence hoje ou está atrasada.';
+   if(!s.own)s.body=bad?'':make();area.value=s.body;area.parentElement.hidden=bad;b.disabled=bad;b.className='go'+(bad?' off':'');
+  }
+  sync();
  },
  conferir(x,s){
   const l=ifChecks(),js=l.filter(e=>e.job).map(e=>e.job.jid);x.head('Para conferir',l.length?'Veja o card no CRM antes de repetir.':'Nada para conferir.');

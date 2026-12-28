@@ -194,7 +194,22 @@ function ifGroups(c){
  return out;
 }
 function ifGroupsDraw(parent,c,cls='chip'){const off=!!c.job||c.wait;for(const [name,opts] of ifGroups(c)){const g=el('div',undefined,parent,'grp');el('div',name,g,'gn');const w=ifWrap(g);for(const [t,fn] of opts){const x=ifB(w,t,fn,cls);x.disabled=off&&t!=='Mensagem pronta';}}}
-function ifMessage(c){const m=ifGuess(c);ifOpen({k:'msg',ids:[c.id],pick:{m},body:CARD_TEMPLATES[m][1]});}
+function ifMessage(c,m=ifGuess(c),v={}){const s={k:'msg',ids:[c.id],p:c.p,title:c.nome,pick:{m},v:{nome:'',empresa:'',docs:[],outro:'',orgs:[],valor:'',fim:'',vence:'',...v},set:new Set()};ifOpen(s);ifMsgRead(ifV.sheet,c);}
+// Nome, empresa, serviço e datas do card, numa leitura só. O que a pessoa já mexeu na ficha não é trocado.
+async function ifMsgRead(s,c){
+ s.loading=true;s.note='Lendo os dados do card…';ifSheet();
+ try{
+  const o=(await crmBlock(c.p,[c.id],'finance')).get(c.id);if(ifV.sheet!==s)return;
+  if(!o)s.note='O CRM só manda estes dados dos seus cards. Preencha abaixo.';
+  else{
+   const f=msgFrom(o,dupService(o).name),bill=monState.late.filter(x=>x.client===String(o.client_id||''));
+   if(bill.length===1&&!s.v.vence)Object.assign(f,{vence:bill[0].due,valor:payMoney(bill[0].total)});
+   for(const [k,x] of Object.entries(f))if(!s.set.has(k)&&x.length)s.v[k]=x;
+   s.note=f.docs.length||s.set.has('docs')?'':f.raw?'O card diz “'+f.raw+'”. Escolha os documentos.':'O card não diz o serviço. Escolha abaixo.';
+  }
+ }catch(e){s.note='Não consegui ler o card: '+e.message+' Preencha abaixo.';}
+ s.loading=false;ifSheetSoon(s);
+}
 // ---------- Abas ----------
 function ifHoje(m){
  const snap=ifSnap(),all=[...snap.values()],mine=all.filter(c=>c.mine),free=c=>!c.job&&!c.wait,due=mine.filter(c=>c.kind==='hoje'&&free(c)).sort(ifByCad),next=due[0];
@@ -323,7 +338,7 @@ function ifResultados(m){
  if(monState.undo)ifB(ifWrap(m),'Desfazer Visto de '+monState.undo.name,()=>{monMark(monState.undo.ids,false);monState.undo=null;monCompute();monRender();ifDrawNow();});
  for(const x of monState.late){
   const n=monDays(followDate(0),x.due),card=monFound.get(x.client),hit=card&&monCard({day:'9999'},card.cards);
-  pay(x.name,x.total,n>0?'Atrasado há '+ifS(n,'dia','dias'):'Vence hoje',n>0?'late':'',[['Cobrar',()=>ifOpen({k:'msg',ids:[],title:x.name,pick:{m:'pagamento'},body:CARD_TEMPLATES.pagamento[1]})],['Abrir card',hit?open(hit):async()=>{ifSay('Procurando o card de '+x.name+'…');monFound.delete(x.client);const c=monCard({day:'9999'},(await monFind(x.client,x.name)).cards);if(!c)throw Error('Não achei o card deste cliente no Kanban.');await ifOpenCard(c.id,c.p);}]]);
+  pay(x.name,x.total,n>0?'Atrasado há '+ifS(n,'dia','dias'):'Vence hoje',n>0?'late':'',[['Cobrar',()=>{const v={empresa:x.name,vence:x.due,valor:payMoney(x.total)};if(hit)ifMessage({...hit,nome:x.name},'pagamento',v);else ifOpen({k:'msg',ids:[],title:x.name,pick:{m:'pagamento'},v:{nome:'',docs:[],outro:'',orgs:[],fim:'',...v},set:new Set()});}],['Abrir card',hit?open(hit):async()=>{ifSay('Procurando o card de '+x.name+'…');monFound.delete(x.client);const c=monCard({day:'9999'},(await monFind(x.client,x.name)).cards);if(!c)throw Error('Não achei o card deste cliente no Kanban.');await ifOpenCard(c.id,c.p);}]]);
  }
  if(shown>8)ifB(ifWrap(m),ifV.morePay?'Mostrar menos':'Ver todos os '+shown,()=>{ifV.morePay=!ifV.morePay;ifDrawNow();});
  if(!shown&&monState.pays)el('p','Nenhum pagamento novo nem atrasado.',m,'mut');
