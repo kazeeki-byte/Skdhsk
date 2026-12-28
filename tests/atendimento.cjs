@@ -1251,7 +1251,7 @@ async function run(browser){
  });
  await test('Área de transferência sem resposta libera o controle e mantém cópia manual',async p=>{
   await p.evaluate(()=>{navigator.clipboard.writeText=()=>new Promise(()=>{});document.execCommand=()=>false;});
-  await abrirMenu(p).then(()=>p.click('.sr-templates'));await p.click('.sr-copy');
+  await abrirMenu(p).then(()=>p.click('.sr-templates'));await p.click('.sr-copy');await p.locator('.sr-copy-info').filter({hasText:'Complete ['}).waitFor();await p.fill('.sr-message textarea','Texto completo');await p.click('.sr-copy');
   await p.locator('.sr-copy-info').filter({hasText:'Ctrl+C'}).waitFor();
   assert.ok(await p.isEnabled('.sr-copy'));await noWrite(p);
  });
@@ -1402,8 +1402,9 @@ async function run(browser){
   await p.evaluate(()=>document.querySelector('.crm360-stage-node').dataset.stageName='Ag. Ass./PAG');
   await abrirMenu(p).then(()=>p.click('.sr-templates'));assert.equal(await p.inputValue('.sr-message select'),'assinatura');
   await p.click('.sr-personalize');await p.getByLabel('Nome do contato').fill('Fictício');
-  await p.getByLabel('Serviço',{exact:true}).fill('PCMSO');await p.click('.sr-apply');await p.click('.sr-copy');
-  assert.match(await p.evaluate(()=>copias.at(-1)),/Fictício.*\nPCMSO/);
+  await p.getByLabel('Serviço',{exact:true}).fill('PCMSO');await p.click('.sr-apply');
+  const pronto=(await p.inputValue('.sr-message textarea')).replace('[empresa]','Empresa Fictícia');await p.fill('.sr-message textarea',pronto);await p.click('.sr-copy');
+  assert.match(await p.evaluate(()=>copias.at(-1)),/, Fictício, tudo bem\?\n\nFicou pendente a assinatura do contrato do PCMSO da Empresa Fictícia\./);
   assert.ok(await p.evaluate(()=>!JSON.stringify([localStorage,sessionStorage]).includes('Fictício')));
   await noWrite(p);
  });

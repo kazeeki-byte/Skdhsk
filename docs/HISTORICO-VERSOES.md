@@ -2,6 +2,14 @@
 
 O que mudou em cada versão do Gerenciador, da mais nova para a mais antiga. Até a 0.11.1.1 este texto ficava dentro do próprio script (27 KB em toda página do CRM). A partir da 0.12.0.0 fica só aqui.
 
+## 0.14.0.0
+
+**Mensagem pronta com os textos aprovados pelo Caio em 28/12/2026.**
+- Os seis textos são novos. Pagamento muda entre a cobrança que vence hoje e a atrasada, e Renovação entre o documento vencido e o que vai vencer, pela data.
+- Saudação pelo horário de Brasília. Nome, empresa, serviço, valor e vencimento vêm do CRM quando ele tem, e podem ser trocados na ficha.
+- Na Renovação, o órgão sai do documento: PGR, PCMSO e LTCAT; PGRSS e POP; PGRCC e PGRS.
+- Quando o card não diz o serviço, ou diz algo fora da lista, a ficha pergunta com opções para clicar. Sem o que falta, a mensagem não é montada.
+
 ## 0.13.1.0
 
 - **Duplicados**, novo botão na aba Clientes do Comercial. Mostra juntos os cards da mesma pessoa com o mesmo serviço, só entre os seus. Mesma pessoa com serviços diferentes não aparece.

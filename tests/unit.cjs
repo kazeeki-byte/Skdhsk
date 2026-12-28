@@ -23,6 +23,33 @@ function test(name,fn){if(process.env.FILTRO&&!new RegExp(process.env.FILTRO,'i'
  });
 }
 
+// ---------- Mensagem pronta (0.14.0.0) ----------
+{
+ const {msgDocs,msgText,msgMissing,msgHello,msgFrom,msgOrgs}=pure('mensagens',['msgDocs','msgText','msgMissing','msgHello','msgFrom','msgOrgs']);
+ const X={today:'2026-12-28',intro:'o Caio',hello:'Boa tarde'},V={nome:'Ana',empresa:'Alfa',docs:['PGR','PCMSO'],data:'2026-12-10',valor:'450,00'},T=(m,v={})=>msgText(m,{...V,...v},X),me='Sou o Caio, especialista em Segurança e Saúde do Trabalho da SP Segmed.';
+ test('Mensagem · os textos são os aprovados pelo Caio, palavra por palavra',()=>{
+  assert.equal(T('contato'),'Boa tarde, Ana, tudo bem?\n\n'+me+' Recebemos sua solicitação para elaboração do PGR e do PCMSO da Alfa.\n\nPara te orientar corretamente e verificar a melhor condição de contratação, poderia me contar qual é a atividade da empresa e quais funções os funcionários desempenham?');
+  assert.equal(T('ligacao'),'Boa tarde, Ana, tudo bem?\n\nTentei te ligar agora há pouco para falar sobre o PGR e o PCMSO da Alfa, mas não consegui contato. Quando puder, me responde por aqui e já damos andamento.');
+  assert.equal(T('proposta'),'Boa tarde, Ana, tudo bem?\n\nAlgum retorno sobre a contratação do PGR e do PCMSO da Alfa? Se estiver tudo certo, já posso dar andamento ao cadastro e preparar o contrato.');
+  assert.equal(T('assinatura'),'Boa tarde, Ana, tudo bem?\n\nFicou pendente a assinatura do contrato do PGR e do PCMSO da Alfa. Assim que o contrato estiver assinado e o pagamento feito, já encaminho para o nosso setor técnico iniciar.\n\nO link continua o mesmo que te enviei. Se tiver qualquer dificuldade, é só me chamar aqui.');
+  assert.equal(T('pagamento',{data:X.today}),'Boa tarde, Ana, tudo bem?\n\nPassando para lembrar que hoje vence o pagamento do PGR e do PCMSO da Alfa, no valor de R$ 450,00. Assim que fizer o pagamento, você me manda o comprovante por aqui, por gentileza?');
+  assert.equal(T('pagamento'),'Boa tarde, Ana, tudo bem?\n\nPassando para lembrar do pagamento do PGR e do PCMSO da Alfa, que ficou pendente desde 10/12/2026. O link é o mesmo que te enviei. Se tiver qualquer dificuldade para pagar, é só me chamar aqui.');
+  assert.equal(T('renovacao'),'Boa tarde, Ana, tudo bem?\n\n'+me+'\n\nEstou entrando em contato porque constou no nosso sistema, que é diretamente interligado aos sistemas do Ministério do Trabalho, que o PGR e o PCMSO da Alfa estão com o prazo de validade vencido desde 10/12/2026, podendo gerar multas.\n\nFomos nós que fizemos esses laudos no ano passado. Você se lembra?');
+  assert.equal(T('renovacao',{docs:['PGRSS'],data:'2027-01-05'}),'Boa tarde, Ana, tudo bem?\n\n'+me+'\n\nEstou entrando em contato porque constou no nosso sistema, que é diretamente interligado aos sistemas sanitários, que o PGRSS da Alfa vai vencer em 05/01/2027, deixando sua empresa exposta a multas e fiscalizações.\n\nFomos nós que fizemos esse laudo no ano passado. Você se lembra?');
+  assert.ok(T('renovacao',{docs:['PGR','PGRSS']}).includes('aos sistemas do Ministério do Trabalho e aos sistemas sanitários, que o PGR e o PGRSS'));assert.ok(T('ligacao',{docs:['PGR','PCMSO','LTCAT'],nome:''}).startsWith('Boa tarde, tudo bem?\n\nTentei te ligar agora há pouco para falar sobre o PGR, o PCMSO e o LTCAT da'));
+ });
+ test('Mensagem · serviço do card: só vale se todas as palavras forem conhecidas',()=>{
+  assert.deepEqual(['Elaboração PGR / PCMSO','PCMSO-PGR','Elaboração de PGRSS','Elaboração do POP','Elaboração PGR / PCMSO / LTCAT'].map(msgDocs),[['PGR','PCMSO'],['PGR','PCMSO'],['PGRSS'],['POP'],['PGR','PCMSO','LTCAT']]);
+  for(const x of ['Monitoramento no eSocial + Laudos','Renovação de contrato','POP + Manual de Normas e Rotinas','PGR, PCMSO, APR, OS','constructor','',null])assert.deepEqual(msgDocs(x),[],x);
+ });
+ test('Mensagem · saudação pelo horário de Brasília e o que falta',()=>{
+  const h=(H,M)=>msgHello(new Date(Date.UTC(2026,11,28,H+3,M)));assert.deepEqual([h(0,0),h(11,59),h(12,0),h(17,59),h(18,0),h(23,59)],['Bom dia','Bom dia','Boa tarde','Boa tarde','Boa noite','Boa noite']);
+  assert.deepEqual(msgMissing('renovacao',{},X.today),['o serviço','a empresa','o vencimento']);assert.deepEqual(msgMissing('renovacao',{...V,outro:'AET'},X.today),['o órgão']);assert.deepEqual(msgMissing('pagamento',{...V,data:X.today,valor:''},X.today),['o valor']);assert.deepEqual(msgMissing('pagamento',{...V,valor:''},X.today),[]);assert.deepEqual(msgOrgs({docs:['PGR'],outro:'AET',orgs:['ambiental']}),['trabalho','ambiental']);
+ });
+ test('Mensagem · nome da pessoa no lugar da empresa não vira empresa',()=>{
+  const a=msgFrom({lead_firstname:'ANA',lead_lastname:'Souza',lead_company:'Ana Souza',product_name_snapshot:'PCMSO-PGR'});assert.deepEqual([a.nome,a.empresa,a.docs],['Ana','',['PGR','PCMSO']]);assert.equal(msgFrom({lead_firstname:'Ana',lead_company:'Alfa'}).empresa,'Alfa');assert.deepEqual(msgFrom({},'PCMSO').docs,['PCMSO']);
+ });
+}
 // ---------- Duplicados (0.13.1.0) ----------
 {
  const {dupService,dupInfo,dupPair,dupGroups}=pure('duplicados',['dupService','dupInfo','dupPair','dupGroups']);

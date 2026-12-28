@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         SPHubs - Gerenciador de Carteira
 // @namespace    caio-sp-segmed
-// @version      0.13.1.0
+// @version      0.14.0.0
 // @description  Atendimento por card com cadência de retomadas, retomada de marcados, preservação do retorno, rascunhos e conferência financeira
 // @match        https://app.crmsphubs.com.br/admin/*
 // @run-at       document-idle
@@ -54,7 +54,7 @@ if(ME_ID?!Object.hasOwn(USERS,ME_ID):/\/crm_kanban360\/kanban\/?$/.test(location
  }
  return;
 }
-const ME=USERS[ME_ID]||{name:'',short:'',tag:''},ME_SHORT=ME.short,ME_TAG=ME.tag,ME_HELLO='Aqui é '+(ME.intro||ME_SHORT)+', da SP Segmed.';
+const ME=USERS[ME_ID]||{name:'',short:'',tag:''},ME_SHORT=ME.short,ME_TAG=ME.tag;
 const ME_NAME=(()=>{const o=[...document.querySelectorAll('#crm360-filter-owner option')].find(o=>ME_ID&&o.value===ME_ID);return String(o?.textContent||'').trim().replace(/\s+/g,' ')||ME.name;})();
 // Daqui para baixo, localStorage e sessionStorage já são os do usuário logado.
 const localStorage=userStorage(ME_ID,()=>window.localStorage),sessionStorage=userStorage(ME_ID,()=>window.sessionStorage);
@@ -62,7 +62,7 @@ const storageKey=e=>ownKey(ME_ID,e.key);
 // Se alguém trocou de login em outra aba, esta página ainda é do usuário anterior: não grava.
 function assertSameUser(b){if(b?.current_staff_id!=null&&String(b.current_staff_id)!==ME_ID)throw Error('O login do CRM mudou. Recarregue a página.');}
 // 0.9.1.0: configuração central. Versão num lugar só (a identidade do usuário fica em 09-usuario.js); as conferências de identidade continuam onde estavam.
-const VERSION='0.13.1.0';
+const VERSION='0.14.0.0';
 // 0.9.1.0: registro central de falhas. Guarda só o que ajuda a diagnosticar: quando, versão, módulo, operação, etapa,
 // categoria (critica | operacional | visual), um código técnico, se a operação pode ser recuperada e quantas vezes repetiu.
 // Não guarda nomes, telefones, valores, respostas do CRM nem tokens: o texto do erro perde números, aspas e trechos longos.
@@ -4745,6 +4745,52 @@ function rbRenderResults(){
  btn(boardBox,'Reagendar os marcados',()=>{checkedBoardSelection();rbUI.source='marks';showTab('resched');}).classList.add('primary');
 }
 
+// 0.14.0.0: textos da Mensagem pronta aprovados pelo Caio em 28/12/2026. Os textos e as regras são dele: não mude uma palavra sem ele pedir.
+// Nada é enviado nem gravado. O que falta no card é perguntado na ficha, e a mensagem só aparece completa.
+// <pure:mensagens>
+const CARD_TEMPLATES={contato:['Primeiro contato'],ligacao:['Após ligação sem resposta'],proposta:['Retorno de proposta'],assinatura:['Assinatura'],pagamento:['Pagamento'],renovacao:['Renovação']};
+// Órgão de cada documento, só para a Renovação. A ordem é a que aparece no texto.
+const MSG_ORGS={trabalho:'sistemas do Ministério do Trabalho',sanitario:'sistemas sanitários',ambiental:'sistemas dos órgãos ambientais'};
+const MSG_DOCS={PGR:'trabalho',PCMSO:'trabalho',LTCAT:'trabalho',PGRSS:'sanitario',POP:'sanitario',PGRCC:'ambiental',PGRS:'ambiental'};
+// Documentos escritos no card ("Elaboração PGR / PCMSO"). Sobrou qualquer palavra desconhecida ("Laudos", "Manual"): devolve [], e a pessoa escolhe.
+function msgDocs(text){
+ const words=String(text||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase().split(/[^A-Z0-9]+/).filter(w=>w&&!/^(ELABORACAO|RENOVACAO|DE|DO|DA|DOS|E|O|OS)$/.test(w)).map(w=>w==='POPS'?'POP':w);
+ return words.length&&words.every(w=>Object.hasOwn(MSG_DOCS,w))?Object.keys(MSG_DOCS).filter(k=>words.includes(k)):[];
+}
+const msgList=(l,art)=>l.map((x,i)=>i?(i===l.length-1?' e ':', ')+art+' '+x:x).join('');
+function msgHello(now=new Date()){const h=+new Intl.DateTimeFormat('en-US',{timeZone:'America/Sao_Paulo',hour:'2-digit',hourCycle:'h23'}).format(now);return h<12?'Bom dia':h<18?'Boa tarde':'Boa noite';}
+const msgBR=d=>/^\d{4}-\d{2}-\d{2}$/.test(d||'')?d.split('-').reverse().join('/'):'';
+const msgMoney=v=>{const s=String(v||'').replace(/\s+/g,' ').trim();return s&&!/^R\$/.test(s)?'R$ '+s:s;};
+const msgAll=v=>[...(v.docs||[]),...(v.outro?.trim()?[v.outro.trim()]:[])];
+// Órgãos do texto: os dos documentos conhecidos e, para um serviço de fora da lista, os que a pessoa escolheu.
+const msgOrgs=v=>Object.keys(MSG_ORGS).filter(k=>(v.docs||[]).some(d=>MSG_DOCS[d]===k)||!!v.outro?.trim()&&(v.orgs||[]).includes(k));
+// O que ainda falta para montar o texto. O nome é o único que pode ficar vazio.
+function msgMissing(m,v,today){
+ const out=[];if(!msgAll(v).length)out.push('o serviço');if(m==='renovacao'&&v.outro?.trim()&&!v.orgs?.length)out.push('o órgão');if(!v.empresa?.trim())out.push('a empresa');
+ if((m==='renovacao'||m==='pagamento')&&!msgBR(v.data))out.push('o vencimento');if(m==='pagamento'&&v.data===today&&!v.valor?.trim())out.push('o valor');
+ return out;
+}
+// v: {nome,empresa,docs,outro,orgs,valor,data (AAAA-MM-DD)}. O que falta sai entre colchetes, para o painel antigo.
+function msgText(m,v,{today,intro,hello=msgHello()}){
+ const l=msgAll(v),o=msgList(l,'o')||'[documentos]',de=msgList(l,'do')||'[documentos]',emp=v.empresa?.trim()||'[empresa]',one=l.length===1,date=msgBR(v.data)||'[data]';
+ const name=v.nome?.trim(),head=hello+(name?', '+name:'')+', tudo bem?\n\n',me='Sou '+intro+', especialista em Segurança e Saúde do Trabalho da SP Segmed.';
+ if(m==='contato')return head+me+' Recebemos sua solicitação para elaboração do '+de+' da '+emp+'.\n\nPara te orientar corretamente e verificar a melhor condição de contratação, poderia me contar qual é a atividade da empresa e quais funções os funcionários desempenham?';
+ if(m==='ligacao')return head+'Tentei te ligar agora há pouco para falar sobre o '+o+' da '+emp+', mas não consegui contato. Quando puder, me responde por aqui e já damos andamento.';
+ if(m==='proposta')return head+'Algum retorno sobre a contratação do '+de+' da '+emp+'? Se estiver tudo certo, já posso dar andamento ao cadastro e preparar o contrato.';
+ if(m==='assinatura')return head+'Ficou pendente a assinatura do contrato do '+de+' da '+emp+'. Assim que o contrato estiver assinado e o pagamento feito, já encaminho para o nosso setor técnico iniciar.\n\nO link continua o mesmo que te enviei. Se tiver qualquer dificuldade, é só me chamar aqui.';
+ if(m==='pagamento')return head+(v.data&&v.data<today?'Passando para lembrar do pagamento do '+de+' da '+emp+', que ficou pendente desde '+date+'. O link é o mesmo que te enviei. Se tiver qualquer dificuldade para pagar, é só me chamar aqui.':'Passando para lembrar que hoje vence o pagamento do '+de+' da '+emp+', no valor de '+(msgMoney(v.valor)||'[valor]')+'. Assim que fizer o pagamento, você me manda o comprovante por aqui, por gentileza?');
+ const orgs=msgList(msgOrgs(v).map(k=>MSG_ORGS[k]),'aos')||'[órgão]';
+ return head+me+'\n\nEstou entrando em contato porque constou no nosso sistema, que é diretamente interligado aos '+orgs+', que o '+o+' da '+emp+' '+(v.data&&v.data>=today?(one?'vai':'vão')+' vencer em '+date+', deixando sua empresa exposta a multas e fiscalizações.':(one?'está':'estão')+' com o prazo de validade vencido desde '+date+', podendo gerar multas.')+'\n\nFomos nós que fizemos '+(one?'esse laudo':'esses laudos')+' no ano passado. Você se lembra?';
+}
+// Campos da mensagem a partir do card do CRM. Conferido no CRM real em 28/12/2026 (só leitura): em Renovações vêm empresa, contato, serviço e fim do
+// contrato; no Comercial, lead_company repete o nome da pessoa quando não há empresa, por isso só vale se for diferente dele.
+function msgFrom(c,service=''){
+ const s=v=>String(v??'').replace(/\s+/g,' ').trim(),low=v=>s(v).toLocaleLowerCase('pt-BR'),nice=v=>{const t=s(v).split(' ')[0];return t&&(t===t.toUpperCase()||t===t.toLowerCase())?t[0].toLocaleUpperCase('pt-BR')+t.slice(1).toLocaleLowerCase('pt-BR'):t;};
+ const person=low(s(c?.lead_firstname)+' '+s(c?.lead_lastname)),lead=s(c?.lead_company),raw=s(c?.renewal_contract_type||c?.product_name_snapshot||c?.product_service||c?.service_name||service),end=s(c?.renewal_contract_end_date).slice(0,10);
+ return {nome:nice(c?.contact_firstname||c?.lead_firstname),empresa:s(c?.company_display_name||c?.client_company||c?.header_company_name)||(low(lead)!==person?lead:''),docs:msgDocs(raw),raw,fim:msgBR(end)?end:''};
+}
+// </pure:mensagens>
+const msgCtx=()=>({today:followDate(0),intro:ME.intro||ME_SHORT});
 // 0.7.0: Meu dia · etapa 1 da central comercial. Resultado do atendimento no card, sem planilha.
 // Memória local (card -> dia do atendimento e resultado). Só números de card, datas e o rótulo do resultado; nada de cliente.
 // Gravações reaproveitam os caminhos já validados: registro de acompanhamento (followRegister), reagendamento (rescheduleRun)
@@ -4757,14 +4803,6 @@ const CARD_RESULTS={
  negociacao:{label:'Em negociação',channel:'whatsapp',note:'Negociação em andamento com o cliente pelo WhatsApp.'},
  assinatura:{label:'Cobrei assinatura',channel:'whatsapp',note:'Solicitado retorno pelo WhatsApp sobre a assinatura do contrato.'},
  pagamento:{label:'Cobrei pagamento',channel:'whatsapp',note:'Solicitado retorno pelo WhatsApp sobre o pagamento.'}
-};
-const CARD_TEMPLATES={
- contato:['Primeiro contato','Olá! '+ME_HELLO+' É com você que posso falar sobre o PGR, o PCMSO e os exames ocupacionais da empresa?'],
- ligacao:['Após ligação sem resposta','Olá! '+ME_HELLO+' Tentei ligar para conversarmos sobre saúde e segurança do trabalho. Prefere falar por aqui ou combinar um horário para a ligação?'],
- proposta:['Retorno de proposta','Olá! '+ME_HELLO+' Conseguiu avaliar a proposta? Se quiser, posso detalhar o que está incluído e como funciona o atendimento da sua equipe.'],
- assinatura:['Assinatura','Olá! '+ME_HELLO+' Conseguiu acessar o contrato para assinatura? Se precisar, posso ajudar com o acesso.'],
- pagamento:['Pagamento','Olá! '+ME_HELLO+' Você conseguiu acessar a cobrança? Se já realizou o pagamento, pode me avisar para eu conferir por aqui?'],
- renovacao:['Renovação','Olá! '+ME_HELLO+' Podemos revisar a renovação dos serviços de saúde e segurança do trabalho? Houve alguma mudança no quadro de funcionários ou nas atividades da empresa?']
 };
 function suggestedTemplate(ctx,rec){
  const key={sem_resposta:'ligacao',proposta:'proposta',assinatura:'assinatura',pagamento:'pagamento'}[rec?.result];
@@ -5156,9 +5194,11 @@ function messageControls(h,mk,initial){
    }
   }
  };
- let selected='',copied='',copying=false;
+ // O que falta no card fica entre [colchetes], e a cópia só sai sem eles.
+ let selected='',copied='',copying=false,typed={},base='';
+ const make=key=>{const o=window.crm360CenterState?.bootstrap?.opportunity,v=msgFrom(String(o?.id)===initial.r.id&&String(o?.pipeline_id)===initial.p?o:{});return msgText(key,{...v,data:key==='renovacao'?v.fim:'',...typed},msgCtx());};
  function refresh(){
-  const changed=!!area.value.trim()&&area.value!==CARD_TEMPLATES[selected]?.[1]&&area.value!==copied;
+  const changed=!!area.value.trim()&&area.value!==base&&area.value!==copied;
   box.dataset.edited=changed?'yes':'no';
   if(changed)messageDrafts.set(draftKey,{selected,text:area.value});else messageDrafts.delete(draftKey);
   toggle.textContent=changed?'Mensagens · editada':'Mensagens';
@@ -5169,12 +5209,11 @@ function messageControls(h,mk,initial){
   const name=norm(contact.value),subject=norm(service.value),when=date.value;
   if(!name&&!subject&&!when){hint.textContent='Informe pelo menos um dado para personalizar.';return;}
   if(box.dataset.edited==='yes'&&!confirm('Aplicar os dados ao modelo e substituir a edição?'))return;
-  const greeting='Olá'+(name?', '+name:'')+'! '+ME_HELLO;
-  const reference=[subject,when?when.split('-').reverse().join('/'):''].filter(Boolean).join(' · ');
-  area.value=CARD_TEMPLATES[selected][1].replace('Olá! '+ME_HELLO,()=>greeting+(reference?'\n'+reference+'\n':''));
+  const docs=msgDocs(subject);typed={...typed,...(name?{nome:name}:{}),...(when?{data:when}:{}),...(subject?docs.length?{docs,outro:''}:{docs:[],outro:subject}:{})};
+  area.value=make(selected);
   details.hidden=true;custom.setAttribute('aria-expanded','false');refresh();
  };
- function pick(key){selected=menu.value=key;area.value=CARD_TEMPLATES[key][1];copied='';refresh();}
+ function pick(key){selected=menu.value=key;base=area.value=make(key);copied='';refresh();}
  menu.onchange=()=>{
   if(box.dataset.edited==='yes'&&!confirm('Substituir o texto que você editou?')){menu.value=selected;return;}
   pick(menu.value);
@@ -5190,6 +5229,7 @@ function messageControls(h,mk,initial){
  copy.onclick=async()=>{
   const text=area.value;
   if(copying||!text.trim()||!cardMatches(initial,h)||hasOtherModal()||document.hidden||scanning||busy)return;
+  const gap=text.match(/\[(?:documentos|empresa|valor|data|órgão)\]/);if(gap){hint.textContent='Complete '+gap[0]+' antes de copiar.';return;}
   copying=true;refresh();let ok=false;
   try{ok=await copyPhoneText(text,()=>cardMatches(initial,h)&&area.value===text&&!document.hidden);}
   finally{copying=false;copy.disabled=!area.value.trim();}
@@ -10355,7 +10395,22 @@ function ifGroups(c){
  return out;
 }
 function ifGroupsDraw(parent,c,cls='chip'){const off=!!c.job||c.wait;for(const [name,opts] of ifGroups(c)){const g=el('div',undefined,parent,'grp');el('div',name,g,'gn');const w=ifWrap(g);for(const [t,fn] of opts){const x=ifB(w,t,fn,cls);x.disabled=off&&t!=='Mensagem pronta';}}}
-function ifMessage(c){const m=ifGuess(c);ifOpen({k:'msg',ids:[c.id],pick:{m},body:CARD_TEMPLATES[m][1]});}
+function ifMessage(c,m=ifGuess(c),v={}){const s={k:'msg',ids:[c.id],p:c.p,title:c.nome,pick:{m},v:{nome:'',empresa:'',docs:[],outro:'',orgs:[],valor:'',fim:'',vence:'',...v},set:new Set()};ifOpen(s);ifMsgRead(ifV.sheet,c);}
+// Nome, empresa, serviço e datas do card, numa leitura só. O que a pessoa já mexeu na ficha não é trocado.
+async function ifMsgRead(s,c){
+ s.loading=true;s.note='Lendo os dados do card…';ifSheet();
+ try{
+  const o=(await crmBlock(c.p,[c.id],'finance')).get(c.id);if(ifV.sheet!==s)return;
+  if(!o)s.note='O CRM só manda estes dados dos seus cards. Preencha abaixo.';
+  else{
+   const f=msgFrom(o,dupService(o).name),bill=monState.late.filter(x=>x.client===String(o.client_id||''));
+   if(bill.length===1&&!s.v.vence)Object.assign(f,{vence:bill[0].due,valor:payMoney(bill[0].total)});
+   for(const [k,x] of Object.entries(f))if(!s.set.has(k)&&x.length)s.v[k]=x;
+   s.note=f.docs.length||s.set.has('docs')?'':f.raw?'O card diz “'+f.raw+'”. Escolha os documentos.':'O card não diz o serviço. Escolha abaixo.';
+  }
+ }catch(e){s.note='Não consegui ler o card: '+e.message+' Preencha abaixo.';}
+ s.loading=false;ifSheetSoon(s);
+}
 // ---------- Abas ----------
 function ifHoje(m){
  const snap=ifSnap(),all=[...snap.values()],mine=all.filter(c=>c.mine),free=c=>!c.job&&!c.wait,due=mine.filter(c=>c.kind==='hoje'&&free(c)).sort(ifByCad),next=due[0];
@@ -10484,7 +10539,7 @@ function ifResultados(m){
  if(monState.undo)ifB(ifWrap(m),'Desfazer Visto de '+monState.undo.name,()=>{monMark(monState.undo.ids,false);monState.undo=null;monCompute();monRender();ifDrawNow();});
  for(const x of monState.late){
   const n=monDays(followDate(0),x.due),card=monFound.get(x.client),hit=card&&monCard({day:'9999'},card.cards);
-  pay(x.name,x.total,n>0?'Atrasado há '+ifS(n,'dia','dias'):'Vence hoje',n>0?'late':'',[['Cobrar',()=>ifOpen({k:'msg',ids:[],title:x.name,pick:{m:'pagamento'},body:CARD_TEMPLATES.pagamento[1]})],['Abrir card',hit?open(hit):async()=>{ifSay('Procurando o card de '+x.name+'…');monFound.delete(x.client);const c=monCard({day:'9999'},(await monFind(x.client,x.name)).cards);if(!c)throw Error('Não achei o card deste cliente no Kanban.');await ifOpenCard(c.id,c.p);}]]);
+  pay(x.name,x.total,n>0?'Atrasado há '+ifS(n,'dia','dias'):'Vence hoje',n>0?'late':'',[['Cobrar',()=>{const v={empresa:x.name,vence:x.due,valor:payMoney(x.total)};if(hit)ifMessage({...hit,nome:x.name},'pagamento',v);else ifOpen({k:'msg',ids:[],title:x.name,pick:{m:'pagamento'},v:{nome:'',docs:[],outro:'',orgs:[],fim:'',...v},set:new Set()});}],['Abrir card',hit?open(hit):async()=>{ifSay('Procurando o card de '+x.name+'…');monFound.delete(x.client);const c=monCard({day:'9999'},(await monFind(x.client,x.name)).cards);if(!c)throw Error('Não achei o card deste cliente no Kanban.');await ifOpenCard(c.id,c.p);}]]);
  }
  if(shown>8)ifB(ifWrap(m),ifV.morePay?'Mostrar menos':'Ver todos os '+shown,()=>{ifV.morePay=!ifV.morePay;ifDrawNow();});
  if(!shown&&monState.pays)el('p','Nenhum pagamento novo nem atrasado.',m,'mut');
@@ -10546,6 +10601,7 @@ function ifWhenInputs(x,p,label,go,can){
  note=el('p','',x.box,'note');b=x.go('',true,()=>{if(!ready())throw Error('Escolha data e hora a partir de agora.');go();});sync();return b;
 }
 const ifWhom=n=>'Vale para '+ifS(n,'cliente','clientes')+'.';
+const msgJoin=l=>l.length>1?l.slice(0,-1).join(', ')+' e '+l.at(-1):l.join('');
 const IF_SHEETS={
  cliente(x,s){
   const c=ifFind(s.ids[0]),h=c.s?.hist||[];
@@ -10622,11 +10678,37 @@ const IF_SHEETS={
   if(ifDupOn()){const k=new Set(ok.map(c=>c.id));for(const g of dupNow())if(g.cards.every(c=>k.has(c.id)))el('p','Atenção: todos os cards de '+g.cards[0].nome+' estão na lista. Não ficaria nenhum aberto.',x.box,'note');}
   x.out(out);b=x.go('',true,()=>{const o=p.motivo==='9'?(p.outro||'').trim():'';ifSend(ok,()=>({how:'perder',reason:{id:p.motivo,name,other:o}}),(ok.length===1?'perdido':'perdidos')+', motivo '+name.toLowerCase(),ok.map(c=>c.id));},'red');sync();
  },
+ // O texto só aparece quando nada falta. Trocar um campo monta o texto de novo; mexer no texto vale até trocar um campo.
  msg(x,s){
-  const p=s.pick,c=s.ids[0]&&ifFind(s.ids[0]);x.head('Mensagem pronta',(c?c.nome:s.title)+'. Já escolhi a que combina com o momento. Nada é enviado sozinho.');
-  x.group('',Object.entries(CARD_TEMPLATES).map(([k,t])=>[k,t[0]]),p.m,k=>{p.m=k;s.body=CARD_TEMPLATES[k][1];});
-  x.input('Texto (pode mudar se quiser)','area',s.body,v=>{s.body=v;});
-  x.go('Copiar mensagem',true,async()=>{if(!await copyPhoneText(s.body))throw Error('O navegador não deixou copiar. Selecione o texto e copie.');ifCloseSheet();ifSay('Mensagem copiada. Cole no WhatsApp.');});
+  const p=s.pick,v=s.v,renew=()=>p.m==='renovacao',dk=()=>renew()?'fim':'vence',data=()=>({...v,data:['renovacao','pagamento'].includes(p.m)?v[dk()]:''}),today=followDate(0);
+  x.head('Mensagem pronta',s.title+'. Já escolhi a que combina com o momento. Nada é enviado sozinho.');
+  x.group('',Object.entries(CARD_TEMPLATES).map(([k,t])=>[k,t[0]]),p.m,k=>{p.m=k;s.own=false;});
+  if(s.note)el('p',s.note,x.box,s.loading?'mut':'note');if(s.loading)return;
+  const early=()=>p.m==='pagamento'&&v.vence>today,wrong=()=>msgMissing(p.m,data(),today).length>0||early(),full=s.open||wrong();
+  const set=(k,y)=>{v[k]=y;s.set.add(k);s.own=false;s.open=true;},flip=(k,y)=>()=>{set(k,v[k].includes(y)?v[k].filter(z=>z!==y):[...v[k],y]);ifSheet();};
+  // Com tudo preenchido, os dados cabem numa linha e o texto aparece logo.
+  if(!full){const r=x.row(msgList(msgAll(v),'o'),[v.nome,v.empresa,data().data&&(p.m==='pagamento'?'cobrança de ':data().data<today?'venceu em ':'vence em ')+msgBR(data().data)].filter(Boolean).join(', '));ifB(r,'Trocar',()=>{s.open=true;ifSheet();},'sec','trocar');}
+  const F=el('div',undefined,x.box);F.hidden=!full;
+  {
+   const g=el('div',undefined,F,'grp');el('div','Serviço',g,'gn');const w=ifWrap(g);for(const d of Object.keys(MSG_DOCS))ifChip(w,d,v.docs.includes(d),flip('docs',d)).dataset.fk='d'+d;
+   F.append(x.input('Outro serviço','text',v.outro,y=>{set('outro',y);sync();}).parentElement);
+  }
+  const og=el('div',undefined,F,'grp');el('div','Órgão do outro serviço',og,'gn');{const w=ifWrap(og);for(const [k,t] of Object.entries(MSG_ORGS))ifChip(w,t[0].toUpperCase()+t.slice(1),v.orgs.includes(k),flip('orgs',k)).dataset.fk='o'+k;}
+  const field=(label,k,type='text')=>{const e=x.input(label,type,v[k],y=>{set(k,y);sync();});F.append(e.parentElement);return e;},two=(...l)=>{const g=el('div',undefined,F,'two');g.append(...l.map(e=>e.parentElement));};
+  const co=field('Empresa','empresa');two(field('Nome','nome'),co);
+  const mine=ifB(F,'Não sei a empresa: usar “sua empresa”',()=>{set('empresa','sua empresa');ifSheet();},'sec','suaemp');mine.style.marginBottom='14px';
+  let val=null;if(renew()||p.m==='pagamento'){const d=field(renew()?'Vencimento do documento':'Vencimento',dk(),'date');if(!renew()){val=field('Valor','valor');two(d,val);}}
+  const gap=el('p','',x.box,'note'),area=x.input('Texto (pode mudar se quiser)','area','',y=>{s.body=y;s.own=true;});area.rows=7;
+  const make=()=>msgText(p.m,data(),msgCtx());
+  const b=x.go('Copiar mensagem',true,async()=>{
+   if(wrong())return;const text=s.own?s.body:make();if(!text.trim())throw Error('O texto está vazio.');
+   if(!await copyPhoneText(text))throw Error('O navegador não deixou copiar. Selecione o texto e copie.');ifCloseSheet();ifSay('Mensagem copiada. Cole no WhatsApp.');});
+  function sync(){
+   const miss=msgMissing(p.m,data(),today),bad=miss.length>0||early();og.hidden=!renew()||!v.outro.trim();mine.hidden=!!v.empresa.trim();if(val)val.parentElement.hidden=!!v.vence&&v.vence<today;
+   gap.hidden=!bad;gap.textContent=miss.length?'Falta '+msgJoin(miss)+'.':'Esta cobrança ainda não venceu. Os textos valem para a que vence hoje ou está atrasada.';
+   if(!s.own)s.body=bad?'':make();area.value=s.body;area.parentElement.hidden=bad;b.disabled=bad;b.className='go'+(bad?' off':'');
+  }
+  sync();
  },
  conferir(x,s){
   const l=ifChecks(),js=l.filter(e=>e.job).map(e=>e.job.jid);x.head('Para conferir',l.length?'Veja o card no CRM antes de repetir.':'Nada para conferir.');
