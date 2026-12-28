@@ -108,7 +108,7 @@ function ifBuild(){
  const g=el('div',undefined,t,'grip');el('strong','Gerenciador',g);const mv=el('button',undefined,g,'mv');mv.type='button';el('span','Mover',mv);ifIcon(mv,'mover',18);mv.title='Clique para trocar de lado. Segure e arraste para pôr onde quiser.';ifMoveOn(mv);
  u.fold=ifB(g,'',ifFold,'');u.foldText=el('span','',u.fold);
  const h=el('header',undefined,t);u.title=el('h1','',h);u.funil=ifB(h,'',()=>ifFunil(ifV.p==='2'?'1':'2'),'chip');u.funil.title='Trocar entre Comercial e Renovações';const c=ifB(h,'',()=>ifTab('ajustes'),'cfg');ifIcon(c,'ajustes',24);c.setAttribute('aria-label','Ajustes');
- const r=el('div',undefined,t,'read');u.read=el('span','',r,'mut');u.reload=ifB(r,'Atualizar',()=>{if(jnRead.running||ifRead.busy){jnRead.stop=true;return;}ifFeed(true);},'lk');
+ const r=el('div',undefined,t,'read');u.read=el('span','',r,'mut');u.reload=ifB(r,'Atualizar',()=>{if(jnRead.running||ifRead.busy){jnRead.stop=true;return;}if(ifV.tab==='resultados'){rc.next=0;rcRun(true);}ifFeed(true);},'lk');
  u.main=el('main',undefined,t);
  u.strip=el('div',undefined,t,'strip show');u.stripText=el('span','',u.strip);u.stripGo=ifB(u.strip,'',()=>u.stripFn?.(),'');u.strip.setAttribute('role','status');
  u.round=el('div',undefined,t,'dark show');u.roundText=el('span','',u.round);ifB(u.round,'Parar',()=>{ifV.round=null;ifDrawNow();},'plain');u.roundNext=ifB(u.round,'',()=>ifRoundGo(ifV.round.i+1),'');
@@ -172,6 +172,7 @@ function ifTickNow(){
  if(ifV.listen>Date.now()&&driveBusy!==ifV.driving){ifV.driving=driveBusy;ifDraw();}else if(driveBusy&&ifV.tab==='hoje')ifDraw();
  // Pagamento novo aparece em Hoje e em Resultados assim que o monitor termina.
  if(['hoje','resultados'].includes(ifV.tab)&&ifV.monRev!==monState.rev){ifV.monRev=monState.rev;ifDraw();}
+ if(ifV.tab==='resultados'&&!ifV.min)rcLook();
  ifFoot();
  const next=ifNext();if(next&&Date.now()>next&&!ifV.min&&!d&&!jnRead.running&&!jnPending&&!ifV.sheet&&!traffic.paused('batch'))ifFeed();
 }

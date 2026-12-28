@@ -231,6 +231,30 @@ const dentro=async p=>{const a=await p.j.locator('.tool').boundingBox(),v=p.view
   await p.b('Compromisso').click();await p.ficha.getByRole('button',{name:'Sem compromisso'}).click();await p.ficha.getByRole('button',{name:'Ver 1 cliente'}).click();await p.linha('Hotel Beira Rio').waitFor();await p.b('Sem compromisso').first().click();await p.ficha.getByRole('button',{name:'Todos'}).click();await p.ficha.getByRole('button',{name:/^Ver/}).click();
   await p.b('Tempo').click();await p.ficha.getByRole('button',{name:'No funil'}).click();await p.ficha.getByLabel('De quantos dias').fill('10');await p.ficha.getByLabel(/^Até/).fill('20');await p.ficha.getByRole('button',{name:'Ver clientes'}).click();await p.t('No funil de 10 a 20 dias');await p.t('2 clientes');await print(p,'8-clientes');assert.equal(s.posts.length,0);
  });
+ const venda=(id,dia,valor,x={})=>card(id,'Venda '+id,'1',0,'',{status:'won',won_at:dia+' 10:00:00',final:valor,...x}),vendas=p=>p.j.locator('[data-vendas]');
+ await test('Resultados lê vendas, valor, perdas e tentativas do CRM sozinho, e o navegador vazio não faz falta',{s:crm([...base(),venda(301,day(0),'1000.50'),venda(302,day(0),'200.00'),venda(303,day(-45),'50.00'),venda(304,day(0),'999.00',{owner:24}),venda(305,day(0),'70.00',{p:'2'}),card(311,'Perdido A','1',2,'',{status:'lost',lost_at:day(0)+' 09:00:00',reason:'Sem retorno'}),card(312,'Perdido B','1',0,'',{status:'lost',lost_at:day(0)+' 09:00:00',reason:'Duplicidade'})])},async(p,s)=>{
+  await p.aba('Resultados');await p.b('30 dias').click();await p.t('2 vendas');await p.t(/^R\$\s1\.200,50$/);await p.t(/^Nos 30 dias anteriores: 1 venda, R\$\s50,00\.$/);await p.t(/^1 perdido\. Nos 30 dias anteriores: nenhum\.$/);await p.t(/^Lido no CRM: \d{2}:\d{2}\.$/);
+  const procurou=async n=>{for(let i=0;i<100&&await p.j.locator('.brow',{hasText:'Clientes que você procurou'}).locator('strong').innerText().catch(()=>'')!==n;i++)await p.waitForTimeout(100);assert.equal(await linha('Clientes que você procurou').innerText(),n);};
+  // 201 e 202 abertos com nota de retomada + o perdido 311.
+  const linha=n=>p.j.locator('.brow',{hasText:n}).locator('strong');await procurou('3');assert.equal(await linha('Vendas').innerText(),'2');assert.equal(await p.j.getByText('Receberam proposta').count(),0,'barra zerada');assert.equal(await p.j.getByText('Responderam').count(),0);await p.t(/^Nenhuma resposta marcada|Nenhuma resposta marcada neste navegador/);await print(p,'10b-vendas');
+  const listas=()=>s.log.filter(x=>/opportunities$/.test(x.rota)).length,n=listas(),h=s.historicos;await p.waitForTimeout(4000);assert.equal(listas(),n,'ficou relendo a lista');assert.equal(s.historicos,h,'ficou relendo históricos');
+  // Outro navegador, ou dados apagados: tudo volta.
+  await p.evaluate(()=>new Promise(z=>{localStorage.removeItem('sphubs-resultados-crm-v1');const q=indexedDB.deleteDatabase('sphubs-eventos');q.onsuccess=q.onerror=q.onblocked=z;}));await p.recarregar();await p.aba('Resultados');await p.b('30 dias').click();await p.t('2 vendas');await p.t('Clientes que você procurou');await p.t(/^Lido no CRM/);await procurou('3');
+  await p.b('Comercial').click();await p.t('1 venda');await p.t(/^R\$\s70,00$/);assert.equal(s.posts.length,0,'gravou no CRM');
+ });
+ await test('Resultados mostra o andamento ao vivo, para quando a pessoa pede e continua de onde parou',{s:crm([...base(),...Array.from({length:230},(_,i)=>venda(1000+i,day(0),'10.00'))])},async(p,s)=>{
+  let solta;const trava=new Promise(z=>solta=z);let blocos=0;s.espera=rota=>rota==='cards-status'&&++blocos===2?trava:null;
+  await p.aba('Resultados');await p.t('Lendo vendas no CRM: 100 de 230…');await p.t('100 vendas até agora');await print(p,'10c-lendo');await p.b('Parar leitura').click();solta();await p.b('Parar leitura').waitFor({state:'detached'});await p.waitForTimeout(3000);assert.equal(blocos,2,'continuou depois de parar');
+  await p.b('Atualizar').click();await p.t('230 vendas');await p.t(/^Lido no CRM/);
+ });
+ await test('Resultados: falha do CRM mantém os números, diz o motivo e tenta de novo; tabela diferente não apaga nada',{s:crm([...base(),venda(301,day(0),'300.00')])},async(p,s)=>{
+  await p.aba('Resultados');await p.t('1 venda');await p.t(/^Lido no CRM/);s.lista='<p>Página nova</p>';await p.b('Atualizar').click();await p.t(/^Leitura parou: A lista de oportunidades do CRM mudou de formato\. Tento de novo às/);assert.match(await vendas(p).innerText(),/1 venda/);
+  s.lista='';await p.lido();await p.b('Atualizar').click();await p.t(/^Lido no CRM/);assert.equal(await p.j.getByText(/^Leitura parou/).count(),0);
+ });
+ await test('Resultados: venda que reabriu sai da conta e venda nova entra',{s:crm([...base(),venda(301,day(0),'300.00'),venda(302,day(0),'40.00')])},async(p,s)=>{
+  await p.aba('Resultados');await p.t('2 vendas');await p.t(/^Lido no CRM/);Object.assign(s.cards.get('301'),{status:'open',won_at:null});s.cards.get('302').final='45.00';s.cards.set('303',venda(303,day(0),'5.00'));
+  await p.b('Atualizar').click();await p.t(/^R\$\s50,00$/);await p.t('2 vendas');
+ });
  await test('Resultados, Ajustes e volta ao painel antigo',{},async(p,s)=>{
   await p.aba('Cadência');await print(p,'9-cadencia');await p.aba('Resultados');await p.t('Do contato até a venda');await p.t('Por que você perdeu');await print(p,'10-resultados');await p.b('Ajustes').click();await print(p,'11-ajustes');
   await p.b(/^Dias da cadência/).click();await p.ficha.getByRole('button',{name:'Mais um dia, 6ª tentativa'}).click();await p.ficha.getByRole('button',{name:'Salvar'}).click();assert.equal(await p.evaluate(()=>JSON.parse(localStorage.getItem('sphubs-cadencia-ajustes-v085')).novo.dias[5]),15);

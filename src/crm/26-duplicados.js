@@ -1,4 +1,4 @@
-// 0.12.2.0: filtro Duplicados do Comercial (pedido do Caio, 28/12/2026). Só lê e mostra: nada vira perdido sem ele confirmar na ficha Perdido.
+// 0.13.1.0: filtro Duplicados do Comercial (pedido do Caio, 28/12/2026). Só lê e mostra: nada vira perdido sem ele confirmar na ficha Perdido.
 // Mesma pessoa com serviços diferentes está certo e não aparece. O CRM só manda o cadastro do lead dos seus próprios cards, então vale só para eles.
 // Conferido no CRM real em 28/12/2026 (só leitura): telefone, e-mail e nome completo acharam os mesmos pares que o número do cadastro (lead_id),
 // que vem na leitura em bloco. CNPJ estava vazio em todos os cards.

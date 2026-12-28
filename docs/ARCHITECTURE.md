@@ -4,7 +4,7 @@ Atualizado em 25/12/2026, no fim da auditoria integral e do ensaio no CRM real. 
 
 ## Regra de ouro
 
-O Tampermonkey baixa **um arquivo só**, `sphubs-gerenciador.user.js` (1003 KB), sempre da mesma URL. Ele é a junção, byte a byte, dos 40 pedaços de `src/`, na ordem de `src/ordem.json`. Não há bundler, dependência, servidor nem custo. Todos os pedaços vivem dentro da mesma função e enxergam as mesmas variáveis.
+O Tampermonkey baixa **um arquivo só**, `sphubs-gerenciador.user.js` (1018 KB), sempre da mesma URL. Ele é a junção, byte a byte, dos 41 pedaços de `src/`, na ordem de `src/ordem.json`. Não há bundler, dependência, servidor nem custo. Todos os pedaços vivem dentro da mesma função e enxergam as mesmas variáveis.
 
 **Para mudar algo:** edite o pedaço em `src/`, rode `node tools/montar.cjs`, depois os testes (`tests/README.md`), e faça o commit dos dois. Nunca edite o `.user.js` direto: `node tools/montar.cjs --check` e o GitHub recusam. **Publicar** é mesclar na `main`, só com o "pode publicar" do Caio. **Voltar atrás** é reverter o commit.
 
@@ -70,6 +70,7 @@ O CRM atende **um pedido por vez** para cada login (limite do servidor, não nos
 | `janela/91-gravacao.js` | 32,4 | Fila de gravação: um registro por pedido, envio direto, reserva pelo formulário, conferência do lote em bloco, espera quando o CRM cai, reenvio seguro. |
 | `janela/92-janela.js` | 33,4 | Regras de cada ação da cadência (`JN_ACTS`), Desfazer, proteção contra clique duplo (`uiTwice`) e a tabela antiga da cadência. |
 | `janela/93-entre-abas.js` | 2,8 | O que uma aba leu ou gravou passa para as outras, e o que você faz pelos botões do próprio CRM também (`jnCrmDid`). |
+| `comercial/85-resultados-do-crm.js` | 15 | Números da aba Resultados: vendas e perdas pela lista de oportunidades e leitura em bloco, contatos pelo histórico dos cards. Cópia em `sphubs-resultados-crm-v1`, que pode ser perdida sem prejuízo. |
 | `interface/95-gravar.js` | 18,2 | Perdido, tag, responsável e etapa pela fila; cards de todos do funil; card aberto por link. |
 | `interface/96-app.js` | 32,7 | As quatro abas e Ajustes. |
 | `interface/97-fichas.js` | 18,7 | As fichas de cada ação. |
