@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         SPHubs - Gerenciador de Carteira
 // @namespace    caio-sp-segmed
-// @version      0.12.1.0
+// @version      0.13.0.0
 // @description  Atendimento por card com cadência de retomadas, retomada de marcados, preservação do retorno, rascunhos e conferência financeira
 // @match        https://app.crmsphubs.com.br/admin/*
 // @run-at       document-idle
@@ -62,7 +62,7 @@ const storageKey=e=>ownKey(ME_ID,e.key);
 // Se alguém trocou de login em outra aba, esta página ainda é do usuário anterior: não grava.
 function assertSameUser(b){if(b?.current_staff_id!=null&&String(b.current_staff_id)!==ME_ID)throw Error('O login do CRM mudou. Recarregue a página.');}
 // 0.9.1.0: configuração central. Versão num lugar só (a identidade do usuário fica em 09-usuario.js); as conferências de identidade continuam onde estavam.
-const VERSION='0.12.1.0';
+const VERSION='0.13.0.0';
 // 0.9.1.0: registro central de falhas. Guarda só o que ajuda a diagnosticar: quando, versão, módulo, operação, etapa,
 // categoria (critica | operacional | visual), um código técnico, se a operação pode ser recuperada e quantas vezes repetiu.
 // Não guarda nomes, telefones, valores, respostas do CRM nem tokens: o texto do erro perde números, aspas e trechos longos.
@@ -780,7 +780,7 @@ function evRecord(x){
  })).then(out=>{
   evState.seen.add(ev.eventId);if(evState.seen.size>500)evState.seen.delete(evState.seen.values().next().value);
   if(out==='repetido')evState.dup++;
-  else{evState.saved++;evMetaPut(m=>{const day=dateKey(new Date());m.n=(m.n||0)+1;m.since=m.since||day;m.last=ev.recordedAt;m.byType[ev.eventType]=(m.byType[ev.eventType]||0)+1;});}
+  else{rcTouch(ev);evState.saved++;evMetaPut(m=>{const day=dateKey(new Date());m.n=(m.n||0)+1;m.since=m.since||day;m.last=ev.recordedAt;m.byType[ev.eventType]=(m.byType[ev.eventType]||0)+1;});}
   return out;
  }).catch(err=>{
   evState.fail++;fault('eventos','registrar','gravar','operacional',err,{recoverable:true});
@@ -8679,7 +8679,7 @@ function jnReadTimeline(items,cfg,me,{text,dayOf}){
 // w = {inter,note,at} do registro novo, {newKey,due} do compromisso novo e {oldKey} do que saiu. exact = false: a cadência voltou para o meio e as datas
 // das tentativas anteriores podem ser outras; quem guarda pede o histórico de novo na próxima leitura.
 function jnAdvance(old,w,cfg,me,fns){
- const out={...old,exact:true};
+ const out={...old,exact:true};delete out.tries; // os contatos para Resultados são recontados no histórico
  if(w.inter){
   const one=jnReadTimeline([{kind:'interaction',id:w.inter,created_at:w.at,body:w.note}],cfg,me,fns),first=(old.n||0)-old.days.length+1;
   if(one.c&&one.n>1&&(one.c!==old.c||one.n!==old.n+1))out.exact=false;
@@ -8809,6 +8809,7 @@ function jnTimelineOf(k,j){
  const t=j?.data||j,items=Array.isArray(t?.items)?t.items.filter(i=>i?.opportunity_id==null||id(i.opportunity_id)===k):null;
  if(!items||!items.length&&t.items.length)throw Error('Histórico do card #'+k+' sem confirmação.');
  const r=jnReadTimeline(items,cadCfg(),ME_ID,{text:payText,dayOf:cadHistDay});
+ r.tries=rcTries(items,ME_ID,{text:payText,dayOf:cadHistDay});
  r.others=Math.max(0,(Number(t.counts?.activity_pending)||0)-r.pend.length)+r.pend.filter(x=>!x.mine).length;
  return r;
 }
@@ -8829,6 +8830,7 @@ function jnAdopt(p,k,r){
 // sig = assinatura do card (leitura em bloco ou histórico); u = última mudança que a lista mostrava ANTES deste histórico. Sem u, a próxima leitura relê o card.
 function jnStore(p,k,r,{sig='',u=''}={}){
  jnPutCard(k,{p,pend:r.pend.map(x=>({key:x.key,due:x.due,mine:x.mine})),others:r.others,days:r.days.slice(-12),c:r.c,n:r.n,day:r.day,newer:r.newer,base:r.base,last:r.last||'',sig:sig||jnSignOf(r),u,at:Date.now()});
+ rcTake(p,k,r);
  try{jnAdopt(p,k,r);}catch(e){fault('janela','leitura','cadencia','operacional',e);}
 }
 // 0.12.0.0: a lista do Kanban traz a hora da última mudança de cada card. Só quem mudou desde a última vez tem o histórico aberto de novo; antes, cada
@@ -9691,6 +9693,170 @@ function jnCrmDid(k,write,done){
  if(!write){jnShownAt.set(k,performance.now());return;}
  jnForget(k,done!==null);jnTell('card',{k,touch:done===null?'saiu':'fim'});if(done&&ifOn())ifTakeSoon(k);
 }
+// 0.13.0.0: os números de Resultados saem do CRM, não do histórico deste navegador. Só leitura.
+// 1) Vendas e perdas: lista de oportunidades ganhas e perdidas + leitura em bloco (até 100 cards por pedido), que já traz data, valor final e motivo.
+//    Conferido no CRM real em 28/12/2026: 127 de 127 ganhos com won_at e final_amount, 100 de 100 perdidos com lost_at, motivo e valor.
+// 2) Tentativas e propostas: os contatos registrados no histórico de cada card (notas "Retomada N/M", WhatsApp, ligação e proposta).
+// O que fica guardado aqui é só uma cópia: se o navegador perder, a próxima leitura traz de volta. Sem nomes nem textos, só número do card, datas, valor e motivo.
+// <pure:resultados>
+const RC_SINCE='2026-12-16'; // antes deste dia não existia a nota "Retomada N/M"
+const RC_KINDS=['venda_ganha','oportunidade_perdida','motivo_perda_identificado','etapa_alterada','oportunidade_criada']; // o que o CRM responde melhor que o navegador
+const rcTime=v=>/^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}/.test(String(v||''))?String(v).replace('T',' ').slice(0,19):'';
+const rcMs=v=>Date.parse(String(v).replace(' ','T'));
+const rcMoney=(...l)=>{for(const v of l)if(v!=null&&v!==''&&Number.isFinite(Number(v)))return Math.round(Number(v)*100)/100;return 0;};
+// Card fechado como a leitura em bloco mostra → o que a tela usa. null = não é venda nem perda sua, ou falta a data.
+function rcCard(c,me){
+ const s=c?.status,p=String(c?.pipeline_id??''),at=rcTime(s==='won'?c.won_at:s==='lost'?c.lost_at:'');
+ if(!at||!['1','2'].includes(p)||String(c.owner_id)!==String(me))return null;
+ const x={p,s,at,v:s==='won'?rcMoney(c.final_amount,c.amount):rcMoney(c.lost_value,c.amount),last:rcTime(c.last_interaction_at)};
+ if(s==='lost'){const k=lossClassify(c.loss_reason_snapshot,c.loss_reason_other,c.closing_notes);Object.assign(x,{r:String(c.loss_reason_snapshot||'').slice(0,40),c:k.cat,via:k.via});}
+ return x;
+}
+// Contatos registrados num card: d = dias em que você procurou o cliente, cad = primeira nota da cadência, pr = dias de proposta.
+function rcTries(items,me,{text,dayOf}){
+ const d=new Set(),pr=new Set();let cad='';
+ for(const i of Array.isArray(items)?items:[]){
+  const day=rcTime(i?.created_at).slice(0,10);if(i?.kind!=='interaction'||!day||/^[1-9]\d*$/.test(String(i.created_by??''))&&String(i.created_by)!==String(me))continue;
+  const t=text(i.body||i.summary||'');
+  if(/Retomada \d{1,2}\/\d{1,2} · /.test(t)){const on=/feita em \d{2}\/\d{2}/.test(t)&&dayOf(t)||day;d.add(on);if(!cad||on<cad)cad=on;}
+  else if(i.type==='proposal')pr.add(day);
+  else if(['whatsapp','call'].includes(i.type))d.add(day);
+ }
+ return {d:[...d].sort(),cad,pr:[...pr].sort()};
+}
+// Período e o anterior, para comparar. No mês, compara com os mesmos dias do mês passado: dia 28 com dia 28, não com o mês inteiro.
+function rcPeriod(kind,now){
+ const n=new Date(now),y=n.getFullYear(),m=n.getMonth(),day=n.getDate(),at=(...a)=>new Date(...a).getTime();
+ if(kind==='mes'){
+  const first=at(y,m,1),cut=at(y,m-1,day+1),name=new Date(y,m-1,1).toLocaleDateString('pt-BR',{month:'long'}),whole=cut>=first;
+  return {from:first,to:now+1,prevFrom:at(y,m-1,1),prevTo:whole?first:cut,before:whole?'Em '+name:'Até '+day+' de '+name};
+ }
+ const len=+kind;return {from:at(y,m,day-len+1),to:now+1,prevFrom:at(y,m,day-2*len+1),prevTo:at(y,m,day-len+1),before:'Nos '+len+' dias anteriores'};
+}
+// Vendas e perdas do funil. Duplicidade não é perda comercial.
+function rcTotals(cards,p,per){
+ const z=()=>({n:0,v:0}),out={won:z(),wonPrev:z(),lost:z(),lostPrev:z()};
+ for(const c of Object.values(cards)){
+  if(c.p!==p||c.c==='duplicidade')continue;const t=rcMs(c.at),k=t>=per.from&&t<per.to?c.s:t>=per.prevFrom&&t<per.prevTo?c.s+'Prev':'';
+  if(k){out[k].n++;out[k].v=Math.round((out[k].v+c.v)*100)/100;}
+ }
+ return out;
+}
+// Junta o CRM com o que só o navegador sabe (respostas marcadas e o que acabou de ser gravado), no formato do histórico comercial.
+function rcEvents(cards,tries,local,p){
+ const out=local.filter(e=>e.pipelineId===p&&!RC_KINDS.includes(e.eventType)),add=(k,eventType,occurredAt,more)=>out.push({opportunityId:k,pipelineId:p,cycleId:p+':'+k,eventType,occurredAt,recordedAt:occurredAt,source:'crm',...more});
+ for(const [k,t] of Object.entries(tries))if(t.p===p){
+  for(const d of t.d)add(k,'tentativa_realizada',d+'T12:00:00');for(const d of t.pr)add(k,'proposta_enviada',d+'T12:00:00');if(t.cad)add(k,'cadencia_iniciada',t.cad+'T00:00:00');
+ }
+ for(const [k,c] of Object.entries(cards))if(c.p===p&&c.s==='lost')add(k,'motivo_perda_identificado',c.at,{lossReason:c.r,lossCategory:c.c,lossVia:c.via});
+ return out;
+}
+// Clientes únicos no período, não ações.
+function rcFunnel(events,per){
+ const n=type=>new Set(events.filter(e=>{const t=rcMs(e.occurredAt||e.recordedAt);return e.eventType===type&&t>=per.from&&t<per.to;}).map(e=>e.cycleId)).size;
+ return {tried:n('tentativa_realizada'),replied:n('resposta_confirmada'),proposal:n('proposta_enviada')};
+}
+// Perdidos "Sem retorno" que não passaram pela cadência. Só desde que a nota da cadência existe: antes disso não dá para saber.
+function rcQuiet(events,per){
+ const from=Math.max(per.from,rcMs(RC_SINCE+' 00:00')),cad=new Map();
+ for(const e of events)if(e.eventType==='cadencia_iniciada'){const t=rcMs(e.occurredAt||e.recordedAt);if(!(cad.get(e.cycleId)<=t))cad.set(e.cycleId,t);}
+ const l=events.filter(e=>{const t=rcMs(e.occurredAt);return e.eventType==='motivo_perda_identificado'&&lossFold(e.lossReason)==='sem retorno'&&t>=from&&t<per.to;});
+ return {total:l.length,out:l.filter(e=>!(cad.get(e.cycleId)<=rcMs(e.occurredAt))).length,since:from>per.from};
+}
+// </pure:resultados>
+const RC_KEY='sphubs-resultados-crm-v1',RC_FRESH=6e5,RC_GAP=3e4,RC_DAYS=190;
+const rc={running:false,stop:false,text:'',error:'',next:0,fails:0,dirty:false,began:0,looked:0,rev:0,bad:new Map()};
+let rcMem=null,rcRaw;
+const rcNew=()=>({won:0,lost:0,cards:{},tries:{}});
+// A cópia é comum às abas. Estragada, é descartada e lida de novo.
+function rcData(){
+ const raw=localStorage.getItem(RC_KEY);if(rcMem&&raw===rcRaw)return rcMem;
+ let v=null;try{v=JSON.parse(raw||'null');}catch(e){fault('resultados','leitura','guarda','operacional',e,{recoverable:true});}
+ const map=x=>!!x&&typeof x==='object'&&!Array.isArray(x);
+ rcRaw=raw;rcMem=map(v)&&map(v.cards)&&map(v.tries)&&Object.values(v.tries).every(t=>Array.isArray(t?.d)&&Array.isArray(t.pr))?v:rcNew();rc.rev++;return rcMem;
+}
+function rcPut(change){
+ const v=rcData();change(v);const old=followDate(-RC_DAYS);
+ for(const [k,t] of Object.entries(v.tries))if((t.last||'').slice(0,10)<old)delete v.tries[k];
+ try{const raw=JSON.stringify(v);localStorage.setItem(RC_KEY,raw);rcRaw=raw;}catch(e){fault('resultados','leitura','salvar','operacional',e,{recoverable:true});}
+ rc.rev++;rcDraw();
+}
+function rcDraw(){if(ifV.tab==='resultados'&&!ifV.min)ifDraw();}
+function rcSay(t){rc.text=t;rcDraw();}
+const rcClock=t=>new Date(t).toLocaleString('pt-BR',{...(dateKey(new Date(t))===followDate(0)?{}:{day:'2-digit',month:'2-digit'}),hour:'2-digit',minute:'2-digit'}).replace(', ',' às ');
+const rcFrom=()=>{const d=followDate(-180);return d>RC_SINCE?d:RC_SINCE;};
+// Históricos que a janela já abriu para a cadência servem aqui também: nada é lido duas vezes. last = o último contato que a janela guardou do card.
+const rcTaken=new Map();
+function rcTake(p,k,r){
+ if(!r.tries||!r.last||r.last<rcFrom())return;
+ if(!rcTaken.size)setTimeout(()=>{const l=[...rcTaken];rcTaken.clear();rcPut(v=>{for(const [k,t] of l)v.tries[k]=t;});},500);
+ rcTaken.set(k,{p,last:r.last,...r.tries});
+}
+// Uma venda ou perda acabou de acontecer aqui: a próxima olhada busca de novo no CRM.
+function rcTouch(ev){if(['venda_ganha','oportunidade_perdida'].includes(ev.eventType)&&ev.source!=='importacao')rc.dirty=true;}
+async function rcGate(){while(jnRun.job&&!rc.stop)await wait(300);if(rc.stop)throw jnStop('',{halt:true});}
+async function rcClosed(status,force){
+ const name=status==='won'?'vendas':'perdas',seen=new Map();
+ for(let page=1;;page++){
+  if(page>JN_MAX_PAGES)throw Error('Lista de '+name+' maior que o previsto.');
+  await rcGate();rcSay('Lendo a lista de '+name+' no CRM, página '+page+'…');
+  const html=await dsListPage(status,page);let got;
+  // Total múltiplo de 100: a página seguinte vem sem a tabela. Na primeira, tabela ausente é mudança do CRM e não pode apagar o que já foi lido.
+  try{got=jnListRows(html);}catch(e){if(page>1&&!/<tr[^>]*>[^]*detail\/\d/.test(html))break;throw e;}
+  for(const x of got.list)if(DEFAULTS[x.p]&&x.owner&&dsMine(x.owner))seen.set(x.id,x.valor);
+  if(got.rows<100||!got.list.length)break;
+ }
+ const have=rcData().cards,now=Date.now(),recent=followDate(-35);
+ // Relê o que é novo, o que mudou de valor e, uma vez por dia, o que fechou há pouco: data e motivo ainda podem ser corrigidos no CRM.
+ const todo=[...seen].filter(([k,g])=>{const c=have[k];return force||!c||c.s!==status||c.g!==g||now-c.t>864e5&&c.at.slice(0,10)>=recent;}).map(([k])=>k).sort((a,b)=>+b-+a);
+ let missed=0;
+ for(let n=0;n<todo.length;n+=BLOCK_MAX){
+  await rcGate();rcSay('Lendo '+name+' no CRM: '+n+' de '+todo.length+'…');
+  const ids=todo.slice(n,n+BLOCK_MAX),got=await crmBlock('1',ids);
+  rcPut(v=>{for(const k of ids){const x=rcCard(got.get(k),ME_ID);if(x)v.cards[k]={...x,g:seen.get(k),t:Date.now()};else{missed++;delete v.cards[k];}}});
+ }
+ rcPut(v=>{for(const [k,c] of Object.entries(v.cards))if(c.s===status&&!seen.has(k))delete v.cards[k];v[status]=Date.now();});
+ return missed;
+}
+// Cards com contato desde que a cadência existe e cujo histórico ainda não foi contado, do contato mais novo para o mais antigo.
+function rcTodo(){
+ const {cards,tries}=rcData(),from=rcFrom(),out=new Map(),add=(k,p,last)=>{if(last&&last>=from&&rcTaken.get(k)?.last!==last&&tries[k]?.last!==last&&rc.bad.get(k)!==last)out.set(k,{k,p,last});};
+ for(const [k,c] of Object.entries(cards))add(k,c.p,c.last);
+ if(jnRead.complete)for(const [k,c] of Object.entries(jnCards()))if(!c.lite&&!cards[k])add(k,c.p,c.last);
+ return [...out.values()].sort((a,b)=>b.last.localeCompare(a.last));
+}
+async function rcReadTries(){
+ const todo=rcTodo();
+ for(let n=0;n<todo.length;n+=JN_GROUP){
+  await rcGate();rcSay('Contando as tentativas pelo histórico do CRM: '+n+' de '+todo.length+'…');
+  const part=todo.slice(n,n+JN_GROUP),got=await jnTimelines(part.map(x=>x.k));
+  rcPut(v=>part.forEach((x,i)=>{const g=got[i];if(g.status==='fulfilled')v.tries[x.k]={p:x.p,last:x.last,...g.value.tries};else rc.bad.set(x.k,x.last);}));
+  if(got.every(g=>g.status!=='fulfilled')||traffic.paused('batch'))throw got.find(g=>g.status!=='fulfilled')?.reason||Error('Leitura em pausa.');
+ }
+}
+const rcOld=()=>{const v=rcData();return rc.dirty||Date.now()-Math.min(v.won,v.lost)>RC_FRESH;};
+async function rcRun(force=false){
+ if(rc.running)return;Object.assign(rc,{running:true,stop:false,error:'',began:Date.now(),text:'Lendo vendas e perdas no CRM…'});if(force)rc.bad.clear();rcDraw();
+ try{
+  await navigator.locks.request('sphubs-resultados-leitura',{ifAvailable:true},async lock=>{
+   if(!lock){rc.next=Date.now()+5000;return;} // outra aba está lendo; o que ela gravar aparece aqui
+   if(force||rcOld()){
+    rc.dirty=false;const missed=await rcClosed('won',force)+await rcClosed('lost',force);
+    if(missed)fault('resultados','leitura','bloco','operacional',Error('Cards fechados sem dados na leitura em bloco: '+missed),{recoverable:true});
+   }
+   await rcReadTries();Object.assign(rc,{fails:0,next:0});
+  });
+ }catch(e){
+  if(e.halt)rc.next=Date.now()+RC_FRESH;
+  else{rc.fails++;rc.error=e.message;rc.next=Math.max(Date.now()+Math.min(3e5,3e4*2**(rc.fails-1)),traffic.freeAt('batch'));fault('resultados','leitura','geral','operacional',e,{recoverable:true});}
+ }finally{Object.assign(rc,{running:false,text:''});rc.rev++;rcDraw();}
+}
+// Chamada com Resultados à vista. Lê sozinha quando a cópia passou de 10 minutos ou falta contar algum histórico.
+function rcLook(){
+ const now=Date.now();if(now-rc.looked<1500)return;rc.looked=now;const rev=rc.rev;rcData();if(rc.rev!==rev)rcDraw();
+ if(rc.running||now<rc.next||rc.began&&now-rc.began<RC_GAP&&!rcTodo().length||traffic.paused('batch')||scanning||busy||jnRun.job)return;
+ if(rcOld()||rcTodo().length)rcRun();
+}
 // 0.11.0.0: interface nova. Esta parte leva para a mesma fila de gravação (91-gravacao.js) o que antes só existia em lote no painel antigo:
 // marcar perdido e mudar tag, responsável e etapa. São os mesmos pedidos do CRM usados no Saneamento e nos Perdidos em lote.
 // Cada card é relido antes de gravar e conferido depois. Perda enviada e não confirmada nunca é reenviada.
@@ -10190,18 +10356,33 @@ function ifCadencia(m){
  if(list.length>ifV.limit)ifB(ifWrap(m),'Mostrar mais',()=>{ifV.limit+=IF_LIST;ifDrawNow();});
  if(!list.length)el('p',jnRead.running||ifReading()&&!jnRead.complete?'Lendo a cadência no CRM…':ifV.cad==='hoje'?'Tudo feito por hoje.':'Ninguém aqui agora.',m);
 }
-const ifRes={key:'',at:0,busy:false,v:null,error:''};
+const ifRes={key:'',at:0,rev:-1,busy:false,v:null};
+// Soma o que veio do CRM com as respostas marcadas neste navegador. Sem o histórico do navegador, os números do CRM aparecem do mesmo jeito.
 async function ifResRead(key){
  if(ifRes.busy)return;ifRes.busy=true;
- try{
-  const now=Date.now(),evs=(await evAll()).filter(e=>e.pipelineId===ifV.p),per=ifV.per==='90'?{from:dsStart(now)-89*864e5,to:now+1,prevFrom:dsStart(now)-179*864e5,prevTo:dsStart(now)-89*864e5}:dsPeriod(ifV.per,now),current={};
-  for(const [k,c] of Object.entries(dsState().cards)){const s=(DS_STAGES[c.p]||[]).find(x=>fold(x[1])===fold(c.stage));if(s)current[c.p+':'+k]=s[0];}
-  const since=evs.filter(e=>!['historico_crm','importacao','evento_crm','leitura_contrato'].includes(e.source)).map(e=>e.recordedAt).sort()[0]||'';
-  Object.assign(ifRes,{v:{x:dsIndicators(evs,{...per,pipe:ifV.p,since:null,current}),loss:lossIndicators(evs,{now,days:(now-per.from)/864e5}),since},error:''});
- }catch(e){ifRes.error=faultHint(e);ifRes.v=null;}
- ifRes.key=key;ifRes.at=Date.now();ifRes.busy=false;ifDraw();
+ const p=ifV.p,now=Date.now(),per=rcPeriod(ifV.per,now),{cards,tries}=rcData(),rev=rc.rev;let local=[];
+ try{local=await evAll();}catch(e){fault('resultados','tela','historico','operacional',e,{recoverable:true});}
+ try{const evs=rcEvents(cards,tries,local,p);Object.assign(ifRes,{v:{per,sum:rcTotals(cards,p,per),fun:rcFunnel(evs,per),quiet:rcQuiet(evs,per),loss:lossIndicators(evs,{now,days:(now-per.from)/864e5})},key,rev,at:Date.now()});}
+ catch(e){Object.assign(ifRes,{v:null,key,rev,at:Date.now()});fault('resultados','tela','somar','operacional',e,{recoverable:true});}
+ finally{ifRes.busy=false;}
+ ifDraw();
+}
+// Vendas e valor primeiro, comparados com o mesmo pedaço do período anterior.
+function ifVendas(m,v,d){
+ const s=v?.sum,money=(x,a,b)=>ifS(x.n,a,b)+(x.n?', '+payMoney(x.v):''),box=el('div',undefined,m,'calm');box.dataset.vendas='1';box.style.marginBottom='8px';
+ if(s&&(d.won||s.won.n)){
+  el('p',ifS(s.won.n,'venda','vendas')+(d.won?'':' até agora'),box,'big');if(s.won.n)el('p',payMoney(s.won.v),box,'big');
+  if(d.won)el('p',v.per.before+': '+(s.wonPrev.n?money(s.wonPrev,'venda','vendas'):'nenhuma venda')+'.',box,'mut');
+ }else el('p',rc.running?'Lendo suas vendas no CRM…':'As vendas ainda não foram lidas no CRM.',box);
+ if(s&&d.lost)el('p',(s.lost.n?ifS(s.lost.n,'perdido','perdidos'):'Nenhum perdido')+'. '+v.per.before+': '+(s.lostPrev.n||'nenhum')+'.',box,'mut');
+ if(rc.running){const r=el('div',undefined,m,'row0');el('span',rc.text,r,'mut nm').setAttribute('role','status');ifB(r,'Parar leitura',()=>{rc.stop=true;});}
+ else if(rc.error)el('p','Leitura parou: '+rc.error+(rc.next>Date.now()?' Tento de novo às '+rcClock(rc.next)+'.':'')+(d.won?' Os números acima são da última leitura.':''),m,'note');
+ else if(d.won&&d.lost)el('p','Lido no CRM: '+rcClock(Math.min(d.won,d.lost))+'.',m,'mut');
 }
 function ifResultados(m){
+ const w=ifWrap(m);for(const [k,t] of [['mes','Este mês'],['30','30 dias'],['90','90 dias']])ifChip(w,t,ifV.per===k,()=>{ifV.per=k;ifDrawNow();});
+ rcLook();const key=[ifV.p,ifV.per].join(),d=rcData();if(ifRes.key!==key||ifRes.rev!==rc.rev||Date.now()-ifRes.at>60000)ifResRead(key);
+ const v=ifRes.key===key?ifRes.v:null;ifVendas(m,v,d);
  const h=el('div',undefined,m,'hd');el('h2','Pagamentos',h);ifB(h,monState.busy?'Conferindo…':'Conferir agora',()=>{if(!monState.busy){monCheck();ifDrawNow();}});
  el('p',monSays(),m,monState.err&&!monState.busy?'note':'mut');
  const ago=d=>{const n=monDays(followDate(0),d);return n===0?'hoje':n===1?'ontem':'em '+dm(d);},open=c=>()=>ifOpenCard(c.id,c.p);let shown=0;
@@ -10215,17 +10396,17 @@ function ifResultados(m){
  if(shown>8)ifB(ifWrap(m),ifV.morePay?'Mostrar menos':'Ver todos os '+shown,()=>{ifV.morePay=!ifV.morePay;ifDrawNow();});
  if(!shown&&monState.pays)el('p','Nenhum pagamento novo nem atrasado.',m,'mut');
  if(monState.auto.length)el('p','Saíram sozinhos, com o card em Ganho e o contrato assinado: '+monState.auto.map(g=>g.name+', '+payMoney(g.total)).join('; ')+'.',m,'mut');
- const w=ifWrap(m);w.style.marginTop='24px';for(const [k,t] of [['mes','Este mês'],['30','30 dias'],['90','90 dias']])ifChip(w,t,ifV.per===k,()=>{ifV.per=k;ifDrawNow();});
- const key=[ifV.p,ifV.per].join();if(ifRes.key!==key||Date.now()-ifRes.at>60000)ifResRead(key);
- if(ifRes.key!==key||!ifRes.v){el('p',ifRes.error||'Somando…',m,'mut');return;}
- const {x,loss,since}=ifRes.v,bars=(rows,cls)=>{const top=Math.max(1,...rows.map(r=>r[1]));for(const [t,n,more] of rows){const b=el('div',undefined,m,'brow'),l=el('div',undefined,b,'row0');el('span',t,l,'nm');el('strong',String(n),l);const k=el('div',undefined,b,'track');el('div',undefined,k,cls).style.width=Math.round(100*n/top)+'%';if(more)el('small',more,b);}};
- el('h2','Do contato até a venda',m);bars([['Clientes que você procurou',x.cohort.tried.length],['Responderam',x.cohort.replied.length],['Receberam proposta',x.cohort.proposal.length],['Vendas',x.closes.won.length]],'fill');
- el('p',since?'Tentativas e respostas contam desde '+new Date(since).toLocaleDateString('pt-BR')+', neste navegador.':'Ainda não há atendimento registrado pelo Gerenciador neste navegador.',m,'mut');
+ if(!v)return;
+ const {fun,loss,quiet,sum,per}=v,bars=(rows,cls)=>{const top=Math.max(1,...rows.map(r=>r[1]));for(const [t,n,more] of rows){const b=el('div',undefined,m,'brow'),l=el('div',undefined,b,'row0');el('span',t,l,'nm');el('strong',String(n),l);const k=el('div',undefined,b,'track');el('div',undefined,k,cls).style.width=Math.round(100*n/top)+'%';if(more)el('small',more,b);}};
+ const counting=rc.running||jnRead.running||!jnRead.complete||rcTaken.size>0||rcTodo().length>0;
+ // Sem dado não há barra: zero aqui quase sempre quer dizer "não registrado", e não "não aconteceu".
+ const steps=[['Clientes que você procurou',fun.tried],['Responderam',fun.replied],['Receberam proposta',fun.proposal],['Vendas',d.won?sum.won.n:0]].filter(x=>x[1]);
+ el('h2','Do contato até a venda',m);if(steps.length)bars(steps,'fill');else el('p',counting?'Contando no CRM…':'Nenhum contato registrado neste período.',m);
+ el('p',[counting&&'Ainda contando os contatos no CRM: o número pode subir.',!counting&&!fun.tried&&'O CRM não tem tentativa registrada neste período.',per.from<rcMs(RC_SINCE+' 00:00')&&'As tentativas contam desde 16/12/2026, quando as notas de retomada começaram.',fun.replied?'As respostas são as marcadas neste navegador.':'Nenhuma resposta marcada neste navegador no período.'].filter(Boolean).join(' '),m,'mut');
  el('h2','Por que você perdeu',m);// Os nomes são os dos botões de Perdido. Embaixo, o que a observação disse a mais.
  const why=loss.reasons.map(r=>[PL_REASONS.find(x=>plFold(x[1])===r.key)?.[1]||r.name||LOSS_CATS.nao_identificado,r.total,r.detail.map(([k,n])=>LOSS_CATS[k]+': '+n).join(', ')]).slice(0,6);
- if(why.length)bars(why,'fill red');else el('p','Nenhuma perda registrada neste período.',m);
- const quiet=loss.reasons.find(r=>r.key==='sem retorno');if(quiet){const n=quiet.total-quiet.cadence;if(n>0)el('p','Dos '+quiet.total+' sem retorno, '+ifS(n,'não passou','não passaram')+' pela cadência.',m,'note');}
- const g=ifWrap(m);ifB(g,dsImport.running?'Parar leitura':'Trazer vendas e perdas do CRM',()=>{const p=dsImportRun();p?.finally?.(()=>{ifRes.at=0;ifDraw();});ifDraw();});if(dsImport.running)el('p',dsImport.text,m,'mut');
+ if(why.length)bars(why,'fill red');else el('p',d.lost?'Nenhuma perda neste período.':rc.running?'Lendo suas perdas no CRM…':'As perdas ainda não foram lidas no CRM.',m);
+ if(quiet.out&&!counting)el('p',(quiet.total===1?'O único':'Dos '+quiet.total)+' sem retorno'+(quiet.since?' desde 16/12':'')+(quiet.total===1?' ':', ')+(quiet.total===1?'não passou':ifS(quiet.out,'não passou','não passaram'))+' pela cadência.',m,'note');
 }
 // Card com gravação parada: os da fila nova e as pendências do sistema antigo.
 function ifChecks(){
@@ -10514,7 +10695,7 @@ function ifBuild(){
  const g=el('div',undefined,t,'grip');el('strong','Gerenciador',g);const mv=el('button',undefined,g,'mv');mv.type='button';el('span','Mover',mv);ifIcon(mv,'mover',18);mv.title='Clique para trocar de lado. Segure e arraste para pôr onde quiser.';ifMoveOn(mv);
  u.fold=ifB(g,'',ifFold,'');u.foldText=el('span','',u.fold);
  const h=el('header',undefined,t);u.title=el('h1','',h);u.funil=ifB(h,'',()=>ifFunil(ifV.p==='2'?'1':'2'),'chip');u.funil.title='Trocar entre Comercial e Renovações';const c=ifB(h,'',()=>ifTab('ajustes'),'cfg');ifIcon(c,'ajustes',24);c.setAttribute('aria-label','Ajustes');
- const r=el('div',undefined,t,'read');u.read=el('span','',r,'mut');u.reload=ifB(r,'Atualizar',()=>{if(jnRead.running||ifRead.busy){jnRead.stop=true;return;}ifFeed(true);},'lk');
+ const r=el('div',undefined,t,'read');u.read=el('span','',r,'mut');u.reload=ifB(r,'Atualizar',()=>{if(jnRead.running||ifRead.busy){jnRead.stop=true;return;}if(ifV.tab==='resultados'){rc.next=0;rcRun(true);}ifFeed(true);},'lk');
  u.main=el('main',undefined,t);
  u.strip=el('div',undefined,t,'strip show');u.stripText=el('span','',u.strip);u.stripGo=ifB(u.strip,'',()=>u.stripFn?.(),'');u.strip.setAttribute('role','status');
  u.round=el('div',undefined,t,'dark show');u.roundText=el('span','',u.round);ifB(u.round,'Parar',()=>{ifV.round=null;ifDrawNow();},'plain');u.roundNext=ifB(u.round,'',()=>ifRoundGo(ifV.round.i+1),'');
@@ -10578,6 +10759,7 @@ function ifTickNow(){
  if(ifV.listen>Date.now()&&driveBusy!==ifV.driving){ifV.driving=driveBusy;ifDraw();}else if(driveBusy&&ifV.tab==='hoje')ifDraw();
  // Pagamento novo aparece em Hoje e em Resultados assim que o monitor termina.
  if(['hoje','resultados'].includes(ifV.tab)&&ifV.monRev!==monState.rev){ifV.monRev=monState.rev;ifDraw();}
+ if(ifV.tab==='resultados'&&!ifV.min)rcLook();
  ifFoot();
  const next=ifNext();if(next&&Date.now()>next&&!ifV.min&&!d&&!jnRead.running&&!jnPending&&!ifV.sheet&&!traffic.paused('batch'))ifFeed();
 }

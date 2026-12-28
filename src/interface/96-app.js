@@ -268,18 +268,33 @@ function ifCadencia(m){
  if(list.length>ifV.limit)ifB(ifWrap(m),'Mostrar mais',()=>{ifV.limit+=IF_LIST;ifDrawNow();});
  if(!list.length)el('p',jnRead.running||ifReading()&&!jnRead.complete?'Lendo a cadência no CRM…':ifV.cad==='hoje'?'Tudo feito por hoje.':'Ninguém aqui agora.',m);
 }
-const ifRes={key:'',at:0,busy:false,v:null,error:''};
+const ifRes={key:'',at:0,rev:-1,busy:false,v:null};
+// Soma o que veio do CRM com as respostas marcadas neste navegador. Sem o histórico do navegador, os números do CRM aparecem do mesmo jeito.
 async function ifResRead(key){
  if(ifRes.busy)return;ifRes.busy=true;
- try{
-  const now=Date.now(),evs=(await evAll()).filter(e=>e.pipelineId===ifV.p),per=ifV.per==='90'?{from:dsStart(now)-89*864e5,to:now+1,prevFrom:dsStart(now)-179*864e5,prevTo:dsStart(now)-89*864e5}:dsPeriod(ifV.per,now),current={};
-  for(const [k,c] of Object.entries(dsState().cards)){const s=(DS_STAGES[c.p]||[]).find(x=>fold(x[1])===fold(c.stage));if(s)current[c.p+':'+k]=s[0];}
-  const since=evs.filter(e=>!['historico_crm','importacao','evento_crm','leitura_contrato'].includes(e.source)).map(e=>e.recordedAt).sort()[0]||'';
-  Object.assign(ifRes,{v:{x:dsIndicators(evs,{...per,pipe:ifV.p,since:null,current}),loss:lossIndicators(evs,{now,days:(now-per.from)/864e5}),since},error:''});
- }catch(e){ifRes.error=faultHint(e);ifRes.v=null;}
- ifRes.key=key;ifRes.at=Date.now();ifRes.busy=false;ifDraw();
+ const p=ifV.p,now=Date.now(),per=rcPeriod(ifV.per,now),{cards,tries}=rcData(),rev=rc.rev;let local=[];
+ try{local=await evAll();}catch(e){fault('resultados','tela','historico','operacional',e,{recoverable:true});}
+ try{const evs=rcEvents(cards,tries,local,p);Object.assign(ifRes,{v:{per,sum:rcTotals(cards,p,per),fun:rcFunnel(evs,per),quiet:rcQuiet(evs,per),loss:lossIndicators(evs,{now,days:(now-per.from)/864e5})},key,rev,at:Date.now()});}
+ catch(e){Object.assign(ifRes,{v:null,key,rev,at:Date.now()});fault('resultados','tela','somar','operacional',e,{recoverable:true});}
+ finally{ifRes.busy=false;}
+ ifDraw();
+}
+// Vendas e valor primeiro, comparados com o mesmo pedaço do período anterior.
+function ifVendas(m,v,d){
+ const s=v?.sum,money=(x,a,b)=>ifS(x.n,a,b)+(x.n?', '+payMoney(x.v):''),box=el('div',undefined,m,'calm');box.dataset.vendas='1';box.style.marginBottom='8px';
+ if(s&&(d.won||s.won.n)){
+  el('p',ifS(s.won.n,'venda','vendas')+(d.won?'':' até agora'),box,'big');if(s.won.n)el('p',payMoney(s.won.v),box,'big');
+  if(d.won)el('p',v.per.before+': '+(s.wonPrev.n?money(s.wonPrev,'venda','vendas'):'nenhuma venda')+'.',box,'mut');
+ }else el('p',rc.running?'Lendo suas vendas no CRM…':'As vendas ainda não foram lidas no CRM.',box);
+ if(s&&d.lost)el('p',(s.lost.n?ifS(s.lost.n,'perdido','perdidos'):'Nenhum perdido')+'. '+v.per.before+': '+(s.lostPrev.n||'nenhum')+'.',box,'mut');
+ if(rc.running){const r=el('div',undefined,m,'row0');el('span',rc.text,r,'mut nm').setAttribute('role','status');ifB(r,'Parar leitura',()=>{rc.stop=true;});}
+ else if(rc.error)el('p','Leitura parou: '+rc.error+(rc.next>Date.now()?' Tento de novo às '+rcClock(rc.next)+'.':'')+(d.won?' Os números acima são da última leitura.':''),m,'note');
+ else if(d.won&&d.lost)el('p','Lido no CRM: '+rcClock(Math.min(d.won,d.lost))+'.',m,'mut');
 }
 function ifResultados(m){
+ const w=ifWrap(m);for(const [k,t] of [['mes','Este mês'],['30','30 dias'],['90','90 dias']])ifChip(w,t,ifV.per===k,()=>{ifV.per=k;ifDrawNow();});
+ rcLook();const key=[ifV.p,ifV.per].join(),d=rcData();if(ifRes.key!==key||ifRes.rev!==rc.rev||Date.now()-ifRes.at>60000)ifResRead(key);
+ const v=ifRes.key===key?ifRes.v:null;ifVendas(m,v,d);
  const h=el('div',undefined,m,'hd');el('h2','Pagamentos',h);ifB(h,monState.busy?'Conferindo…':'Conferir agora',()=>{if(!monState.busy){monCheck();ifDrawNow();}});
  el('p',monSays(),m,monState.err&&!monState.busy?'note':'mut');
  const ago=d=>{const n=monDays(followDate(0),d);return n===0?'hoje':n===1?'ontem':'em '+dm(d);},open=c=>()=>ifOpenCard(c.id,c.p);let shown=0;
@@ -293,17 +308,17 @@ function ifResultados(m){
  if(shown>8)ifB(ifWrap(m),ifV.morePay?'Mostrar menos':'Ver todos os '+shown,()=>{ifV.morePay=!ifV.morePay;ifDrawNow();});
  if(!shown&&monState.pays)el('p','Nenhum pagamento novo nem atrasado.',m,'mut');
  if(monState.auto.length)el('p','Saíram sozinhos, com o card em Ganho e o contrato assinado: '+monState.auto.map(g=>g.name+', '+payMoney(g.total)).join('; ')+'.',m,'mut');
- const w=ifWrap(m);w.style.marginTop='24px';for(const [k,t] of [['mes','Este mês'],['30','30 dias'],['90','90 dias']])ifChip(w,t,ifV.per===k,()=>{ifV.per=k;ifDrawNow();});
- const key=[ifV.p,ifV.per].join();if(ifRes.key!==key||Date.now()-ifRes.at>60000)ifResRead(key);
- if(ifRes.key!==key||!ifRes.v){el('p',ifRes.error||'Somando…',m,'mut');return;}
- const {x,loss,since}=ifRes.v,bars=(rows,cls)=>{const top=Math.max(1,...rows.map(r=>r[1]));for(const [t,n,more] of rows){const b=el('div',undefined,m,'brow'),l=el('div',undefined,b,'row0');el('span',t,l,'nm');el('strong',String(n),l);const k=el('div',undefined,b,'track');el('div',undefined,k,cls).style.width=Math.round(100*n/top)+'%';if(more)el('small',more,b);}};
- el('h2','Do contato até a venda',m);bars([['Clientes que você procurou',x.cohort.tried.length],['Responderam',x.cohort.replied.length],['Receberam proposta',x.cohort.proposal.length],['Vendas',x.closes.won.length]],'fill');
- el('p',since?'Tentativas e respostas contam desde '+new Date(since).toLocaleDateString('pt-BR')+', neste navegador.':'Ainda não há atendimento registrado pelo Gerenciador neste navegador.',m,'mut');
+ if(!v)return;
+ const {fun,loss,quiet,sum,per}=v,bars=(rows,cls)=>{const top=Math.max(1,...rows.map(r=>r[1]));for(const [t,n,more] of rows){const b=el('div',undefined,m,'brow'),l=el('div',undefined,b,'row0');el('span',t,l,'nm');el('strong',String(n),l);const k=el('div',undefined,b,'track');el('div',undefined,k,cls).style.width=Math.round(100*n/top)+'%';if(more)el('small',more,b);}};
+ const counting=rc.running||jnRead.running||!jnRead.complete||rcTaken.size>0||rcTodo().length>0;
+ // Sem dado não há barra: zero aqui quase sempre quer dizer "não registrado", e não "não aconteceu".
+ const steps=[['Clientes que você procurou',fun.tried],['Responderam',fun.replied],['Receberam proposta',fun.proposal],['Vendas',d.won?sum.won.n:0]].filter(x=>x[1]);
+ el('h2','Do contato até a venda',m);if(steps.length)bars(steps,'fill');else el('p',counting?'Contando no CRM…':'Nenhum contato registrado neste período.',m);
+ el('p',[counting&&'Ainda contando os contatos no CRM: o número pode subir.',!counting&&!fun.tried&&'O CRM não tem tentativa registrada neste período.',per.from<rcMs(RC_SINCE+' 00:00')&&'As tentativas contam desde 16/12/2026, quando as notas de retomada começaram.',fun.replied?'As respostas são as marcadas neste navegador.':'Nenhuma resposta marcada neste navegador no período.'].filter(Boolean).join(' '),m,'mut');
  el('h2','Por que você perdeu',m);// Os nomes são os dos botões de Perdido. Embaixo, o que a observação disse a mais.
  const why=loss.reasons.map(r=>[PL_REASONS.find(x=>plFold(x[1])===r.key)?.[1]||r.name||LOSS_CATS.nao_identificado,r.total,r.detail.map(([k,n])=>LOSS_CATS[k]+': '+n).join(', ')]).slice(0,6);
- if(why.length)bars(why,'fill red');else el('p','Nenhuma perda registrada neste período.',m);
- const quiet=loss.reasons.find(r=>r.key==='sem retorno');if(quiet){const n=quiet.total-quiet.cadence;if(n>0)el('p','Dos '+quiet.total+' sem retorno, '+ifS(n,'não passou','não passaram')+' pela cadência.',m,'note');}
- const g=ifWrap(m);ifB(g,dsImport.running?'Parar leitura':'Trazer vendas e perdas do CRM',()=>{const p=dsImportRun();p?.finally?.(()=>{ifRes.at=0;ifDraw();});ifDraw();});if(dsImport.running)el('p',dsImport.text,m,'mut');
+ if(why.length)bars(why,'fill red');else el('p',d.lost?'Nenhuma perda neste período.':rc.running?'Lendo suas perdas no CRM…':'As perdas ainda não foram lidas no CRM.',m);
+ if(quiet.out&&!counting)el('p',(quiet.total===1?'O único':'Dos '+quiet.total)+' sem retorno'+(quiet.since?' desde 16/12':'')+(quiet.total===1?' ':', ')+(quiet.total===1?'não passou':ifS(quiet.out,'não passou','não passaram'))+' pela cadência.',m,'note');
 }
 // Card com gravação parada: os da fila nova e as pendências do sistema antigo.
 function ifChecks(){

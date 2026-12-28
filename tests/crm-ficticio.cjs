@@ -28,7 +28,7 @@ const pend=c=>c.acts.filter(a=>a.status==='pending').sort((a,b)=>a.due_at.locale
 const esc=s=>String(s).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;'),opts=(m,sel)=>Object.entries(m).map(([k,v])=>'<option value="'+k+'"'+(sel.map(String).includes(k)?' selected':'')+'>'+v+'</option>').join('');
 const etapas=(s,p)=>s.etapas?.[p]||STAGES[p];
 const html=(c,s)=>'<form id="crm360-occ-edit-form"><input type="text" name="title" value="'+esc(c.nome)+'"><select name="owner_id">'+(OWNERS[c.owner]?'':'<option value="'+c.owner+'" selected disabled>Fulana Exemplo</option>')+opts(OWNERS,[c.owner])+'</select></form><select id="crm360-occ-tag-select" multiple>'+opts(TAGS,c.tags)+'</select><select class="crm360-occ-stage-select">'+opts(etapas(s,c.p),[c.stage])+'</select>';
-const opp=c=>({id:c.id,title:c.nome,pipeline_id:+c.p,stage_id:c.stage,owner_id:c.owner,status:c.status,won_at:null,lost_at:c.lost_at,loss_reason_snapshot:c.reason,lock_version:c.lock,last_interaction_at:c.inter.at(-1)?.created_at||null,next_activity_id:pend(c)[0]?.activity_id||null,next_due_at:pend(c)[0]?.due_at||null,updated_at:c.mudou||day(-3)+' 10:00:00'});
+const opp=c=>({id:c.id,title:c.nome,pipeline_id:+c.p,stage_id:c.stage,owner_id:c.owner,status:c.status,won_at:c.won_at||null,final_amount:c.final??null,amount:c.valor??'450.00',lost_value:c.status==='lost'?c.valor??'450.00':null,lost_at:c.lost_at,loss_reason_snapshot:c.reason,loss_reason_other:c.outro||null,lock_version:c.lock,last_interaction_at:c.inter.at(-1)?.created_at||null,next_activity_id:pend(c)[0]?.activity_id||null,next_due_at:pend(c)[0]?.due_at||null,updated_at:c.mudou||day(-3)+' 10:00:00'});
 // Card como o CRM devolve na resposta de uma gravação e na leitura em bloco.
 const inteiro=(c,s)=>({...opp(c),stage_name:etapas(s,c.p)[c.stage],tags:c.tags.map(id=>({id,name:TAGS[id]}))});
 const linha=(c,ate)=>historico(c.id,[...c.inter,...c.acts].reverse().map(x=>x.status==='pending'&&x.due_at<now()?{...x,status:'overdue'}:x),ate,pend(c).length);
@@ -64,7 +64,7 @@ function tela(cs,auto){
  if(auto){const K='/admin/crm_kanban360/',vai=()=>{if(document.hidden)return;$.ajax({url:K+'kanban/cards-status?auto=1',type:'POST',data:{opportunity_ids:$('.crm360-card').map((_,e)=>$(e).attr('data-opportunity-id')).get().slice(0,100)}});$.ajax({url:K+'kanban/new_opportunities?auto=1'});$.ajax({url:K+'task_alerts/due?auto=1'});};setTimeout(vai,3000);setInterval(vai,30000);}
 }
 // Tempo de cada rota no CRM real, em ms (medido só com leitura em 24/12/2026 e nas gravações do Caio de 23/12). Os marcados com * são estimativa.
-const TEMPO={pagina:800/* * */,data:850,stage_cards:650,'cards-status':n=>600+24*n,new_opportunities:300/* * */,due:300/* * */,load:420,bootstrap:420,timeline:300,save_interaction:620,complete_activity:850,postpone_activity:600/* * */,mark_lost:700/* * */,update_opportunity:600/* * */,sync_tags:500/* * */,move_stage:600/* * */};
+const TEMPO={pagina:800/* * */,data:850,stage_cards:650,'cards-status':n=>600+24*n,new_opportunities:300/* * */,due:300/* * */,load:420,bootstrap:420,timeline:300,'/admin/crm_kanban360/opportunities':1500,save_interaction:620,complete_activity:850,postpone_activity:600/* * */,mark_lost:700/* * */,update_opportunity:600/* * */,sync_tags:500/* * */,move_stage:600/* * */};
 // O navegador da pessoa: várias abas com o mesmo armazenamento, a mesma trava e a mesma sessão no CRM. s.log guarda cada pedido.
 // s.tempo = responde como o CRM real: um pedido por vez, com o tempo de cada rota. Sem isso, responde na hora.
 async function contexto(browser,s,{w=1366,h=860}={}){
@@ -87,6 +87,11 @@ async function responder(s,r,q,u){
   const g=k=>u.searchParams.get(k);
   if(u.pathname.endsWith('/kanban')){const f=!!g('opportunity_id');return r.fulfill({contentType:'text/html',body:'<!doctype html><html><head><meta charset="utf-8"><script src="/jq.js"></script></head><body><script>('+(f?quadro:tela)+')('+(f?'':JSON.stringify([...s.cards.values()].filter(c=>c.p===g('pipeline_id')&&c.status==='open'&&!c.oculto).map(c=>({id:c.id,nome:c.nome})))+(s.consultas?',1':''))+')</script></body></html>'});}
   if(/\/(?:new_opportunities|due)$/.test(u.pathname))return r.fulfill({json:{success:true,data:[]}});
+  // Lista de oportunidades (Ganho, Perdido): tabela de 100 em 100, com cards de todos, como no CRM real em 28/12/2026.
+  if(u.pathname.endsWith('/crm_kanban360/opportunities')){
+   const l=[...s.cards.values()].filter(c=>c.status===g('status')).reverse(),de=(+g('page')-1)*100;
+   return r.fulfill({contentType:'text/html',body:s.lista||'<table><thead><tr>'+['Título','Funil','Etapa','Status','Responsável','Valor'].map(t=>'<th>'+t+'</th>').join('')+'</tr></thead><tbody>'+l.slice(de,de+100).map(c=>'<tr><td><a class="crm360-opp-list-title" href="/admin/crm_kanban360/opportunities/detail/'+c.id+'">'+esc(c.nome)+'</a></td><td>'+(c.p==='2'?'RNV':'Funil Comercial')+'</td><td>x</td><td>'+c.status+'</td><td>'+(OWNERS[c.owner]||'Fulana Exemplo')+'</td><td>'+(c.final??c.valor??'450.00')+'</td></tr>').join('')+'</tbody></table>'}).catch(()=>{});
+  }
   if(/\/kanban\/(data|stage_cards)$/.test(u.pathname)){
    s.kan=(s.kan||0)+1;s.kanEm=Date.now();if(s.lento)await new Promise(z=>setTimeout(z,s.lento));
    const quiet=g('no_interaction_days'),old=g('created_days_ago'),l=[...s.cards.values()].filter(c=>c.status==='open'&&c.p===g('pipeline_id')&&(!g('owner_id')||String(c.owner)===g('owner_id'))&&(!quiet||!c.inter.some(i=>i.created_at>day(-quiet)))&&(!old||(c.dias||0)>=+old));
@@ -107,10 +112,10 @@ async function responder(s,r,q,u){
   if(act==='sumiu')return r.abort().catch(()=>{}); // não chegou: o CRM não gravou
   if(act==='recusa')return ok({success:false,message:'Campo inválido'}); // recusa clara, nada gravado
   if(act==='fingiu')return ok({success:true,card:{id:c.id}}); // respondeu que salvou e não salvou
-  if(m[1]==='save_interaction'){const i=++seq;c.inter.push({kind:'interaction',id:i,activity_id:0,opportunity_id:c.id,created_at:now(),body:f.get('body')});if(f.get('schedule_enabled')==='1'&&act!=='sem_data')c.acts.push({kind:'activity',activity_id:++seq,interaction_id:i,opportunity_id:c.id,owner_id:s.eu||137,status:'pending',completed_at:null,due_at:f.get('next_date')+' '+f.get('next_time')+':00',created_at:now()});}
+  if(m[1]==='save_interaction'){const i=++seq;c.inter.push({kind:'interaction',id:i,activity_id:0,opportunity_id:c.id,created_at:now(),created_by:s.eu||137,type:f.get('channel')||'note',body:f.get('body')});if(f.get('schedule_enabled')==='1'&&act!=='sem_data')c.acts.push({kind:'activity',activity_id:++seq,interaction_id:i,opportunity_id:c.id,owner_id:s.eu||137,status:'pending',completed_at:null,due_at:f.get('next_date')+' '+f.get('next_time')+':00',created_at:now()});}
   if(m[1]==='complete_activity')Object.assign(c.acts.find(a=>String(a.activity_id)===f.get('activity_id')),{status:'completed',completed_at:now()});
   if(m[1]==='postpone_activity')c.acts.find(a=>String(a.activity_id)===f.get('activity_id')).due_at=f.get('next_date')+' '+f.get('next_time')+':00';
-  if(m[1]==='mark_lost')Object.assign(c,{status:'lost',lost_at:now(),reason:REASONS[f.get('loss_reason_id')],acts:[]});
+  if(m[1]==='mark_lost')Object.assign(c,{status:'lost',lost_at:now(),reason:REASONS[f.get('loss_reason_id')],outro:f.get('loss_reason_other'),acts:[]});
   if(m[1]==='update_opportunity')c.owner=+f.get('owner_id');if(m[1]==='sync_tags')c.tags=f.getAll('tag_ids[]').map(Number);if(m[1]==='move_stage')c.stage=+f.get('stage_id');
   c.lock++;c.mudou=now();if(act==='perdida')return r.abort().catch(()=>{});
   if(act==='salvou500')return r.fulfill({status:500,json:{success:false,message:'Erro interno'}}).catch(()=>{}); // gravou e depois falhou

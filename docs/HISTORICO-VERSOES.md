@@ -2,6 +2,15 @@
 
 O que mudou em cada versão do Gerenciador, da mais nova para a mais antiga. Até a 0.11.1.1 este texto ficava dentro do próprio script (27 KB em toda página do CRM). A partir da 0.12.0.0 fica só aqui.
 
+## 0.13.0.0
+
+**Resultados com os números do CRM.** Só leitura, nada novo é gravado.
+- Vendas, valor, perdas e motivos vêm direto do CRM, sozinhos, ao abrir a aba. Antes dependiam do histórico guardado no navegador e de um botão que abria os cards um por um.
+- Vendas e valor aparecem primeiro, comparados com os mesmos dias do mês anterior.
+- Clientes procurados e propostas são contados pelos contatos registrados no histórico dos cards (notas "Retomada", WhatsApp, ligação e proposta), desde 16/12/2026. As respostas continuam só neste navegador.
+- O andamento da leitura muda na tela enquanto ela acontece, com os números parciais. Falha mostra o motivo, mantém a última leitura e tenta de novo.
+- Linha sem dado não vira mais barra zerada.
+
 ## 0.12.1.0
 
 - Depois de gravar uma mudança em lote, os clientes marcados continuam marcados, para fazer outra mudança no mesmo grupo. Enquanto o grupo grava, os botões esperam. Perdidos saem da seleção.
