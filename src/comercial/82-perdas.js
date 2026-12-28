@@ -47,9 +47,15 @@ function lossIndicators(events,{now,days}){
  for(const e of real){const c=cats[e.lossCategory]||cats.nao_identificado;c.total++;if(e.pipelineId==='1')c.p1++;else if(e.pipelineId==='2')c.p2++;}
  for(const e of prev)if(e.lossCategory!=='duplicidade')(cats[e.lossCategory]||cats.nao_identificado).prev++;
  const before=(e,type)=>(byCycle.get(e.cycleId)||[]).some(x=>x.eventType===type&&when(x)<=when(e));
+ // 0.12.1.0: por motivo escolhido no botão de Perdido. detail = o que o texto disse a mais, só nos motivos vagos.
+ const byReason=new Map();for(const e of real){
+  const key=lossFold(e.lossReason),r=byReason.get(key)||{key,name:e.lossReason||'',total:0,cadence:0,detail:{}};byReason.set(key,r);r.total++;if(before(e,'cadencia_iniciada'))r.cadence++;
+  if(e.lossVia==='texto'&&e.lossCategory!=='outros'&&LOSS_CATS[e.lossCategory])r.detail[e.lossCategory]=(r.detail[e.lossCategory]||0)+1;
+ }
+ const reasons=[...byReason.values()].map(r=>({...r,detail:Object.entries(r.detail).sort((a,b)=>b[1]-a[1])})).sort((a,b)=>b.total-a.total);
  const stages={};for(const e of real)if(e.stageName)stages[e.stageName]=(stages[e.stageName]||0)+1;
  const value={p1:0,p2:0,n1:0,n2:0};for(const e of real)if(e.amount>0){if(e.pipelineId==='1'){value.p1+=e.amount;value.n1++;}else if(e.pipelineId==='2'){value.p2+=e.amount;value.n2++;}}
- return {total:real.length,prevTotal:prev.filter(e=>e.lossCategory!=='duplicidade').length,dup:cur.length-real.length,p1:real.filter(e=>e.pipelineId==='1').length,p2:real.filter(e=>e.pipelineId==='2').length,cats,
+ return {total:real.length,prevTotal:prev.filter(e=>e.lossCategory!=='duplicidade').length,dup:cur.length-real.length,p1:real.filter(e=>e.pipelineId==='1').length,p2:real.filter(e=>e.pipelineId==='2').length,cats,reasons,
   afterProposal:real.filter(e=>before(e,'proposta_enviada')).length,noReply:cats.sem_retorno.total,noReplyCadence:real.filter(e=>e.lossCategory==='sem_retorno'&&before(e,'cadencia_iniciada')).length,
   competitor:cats.concorrente.total,byText:real.filter(e=>e.lossVia==='texto').length,stages,value:{p1:Math.round(value.p1*100)/100,p2:Math.round(value.p2*100)/100,n1:value.n1,n2:value.n2}};
 }

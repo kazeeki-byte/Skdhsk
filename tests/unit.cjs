@@ -237,6 +237,11 @@ test('Prova 3.7 · próxima ação precisa ser outra pendente anterior',()=>{
   assert.deepEqual(x.stages,{'Negociação':1});assert.deepEqual(x.value,{p1:808.75,p2:1000,n1:2,n2:1});
   assert.equal(lossIndicators(list,{now,days:0}).total,5);
  });
+ test('Perdas 5 · agrupadas pelo motivo do botão, com o detalhe do texto à parte',()=>{
+  const L=(opp,reason,cat,via)=>ev('motivo_perda_identificado',opp,'1',3,{lossReason:reason,lossCategory:cat,lossVia:via});
+  const x=lossIndicators([L('1','Desistência','sem_necessidade','nativo'),L('2','Desistência','empresa_encerrada','texto'),L('3','desistencia','sem_necessidade','nativo'),L('4','Sem orçamento','preco','nativo'),L('5','Preço','preco','nativo'),L('6','Serviço não atendido','outros','nativo'),L('7','Outro','outros','texto'),L('8','Duplicidade','duplicidade','nativo'),ev('cadencia_iniciada','9','1',9),L('9','Sem retorno','sem_retorno','nativo')],{now,days:30});
+  assert.deepEqual(x.reasons.map(r=>[r.key,r.total,r.cadence,r.detail]),[['desistencia',3,0,[['empresa_encerrada',1]]],['sem orcamento',1,0,[]],['preco',1,0,[]],['servico nao atendido',1,0,[]],['outro',1,0,[]],['sem retorno',1,1,[]]]);
+ });
 }
 // ---------- Desempenho e funil (0.9.5.0) ----------
 {

@@ -26,7 +26,7 @@ const enviou=async(s,q)=>{for(let t=0;t<600&&s.posts.length<q;t++)await new Prom
   const h=s.historicos||0;await p.b('Atualizar').click();await p.waitForTimeout(400);await p.lido();await p.waitForTimeout(700);assert.equal((s.historicos||0)-h,0);assert.equal(await p.b(/compromissos? atrasados?/).count(),0);
  });
  await test('Um segundo lote com os mesmos cards também usa o bloco',{s:crm(muitos(10))},async(p,s)=>{
-  await marca(p,ids(300,310));await reagendar(p,10);await p.t('Gravado no CRM: 10 clientes.');await marca(p,ids(300,310));const de=s.log.length;
+  await marca(p,ids(300,310));await reagendar(p,10);await p.t('Gravado no CRM: 10 clientes.');await p.t(/^10 clientes marcados$/);const de=s.log.length;
   await p.b(/^Mudar etapa/).click();await p.ficha.getByRole('button',{name:'Quente'}).click();await p.ficha.getByRole('button',{name:/^Mover 10/}).click();await p.gravou(20);await p.waitForFunction(()=>!Object.keys(localStorage).some(k=>k.startsWith('sphubs-janela-pedido-')),null,{timeout:20000});
   const c=conta(s,de);assert.equal(c.move_stage,10);assert.equal(c['cards-status'],2,JSON.stringify(c));assert.equal(c.load,1,'um card lido por inteiro, os outros pelo bloco: '+JSON.stringify(c));for(const k of ids(300,310))assert.equal(s.cards.get(k).stage,2);
  });

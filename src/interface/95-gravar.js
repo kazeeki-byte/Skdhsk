@@ -77,7 +77,7 @@ function ifRetouch(since){
 function ifPatch(k,patch){for(const c of [ifLoose?.c.id===k?ifLoose.c:null,jnInfo.get(k),ifBoards['1']?.cards.get(k),ifBoards['2']?.cards.get(k)])if(c)Object.assign(c,patch);}
 function ifDropCard(k){if(ifLoose?.c.id===k)ifLoose.c={...ifLoose.c,id:''};jnInfo.delete(k);jnCutCard(k);for(const b of Object.values(ifBoards))b?.cards.delete(k);}
 // Card que saiu (perdido) ou mudou (dono, tag, etapa), gravado nesta aba ou em outra: acerta tudo o que a tela já sabia dele.
-function ifGone(k){ifDropCard(k);ifTouched.set(k,{at:Date.now(),lost:true});ifOwnMarks.delete(k);jnSaveCards();}
+function ifGone(k){ifDropCard(k);ifTouched.set(k,{at:Date.now(),lost:true});ifOwnMarks.delete(k);if(boardSelection.delete(k))try{syncBoardMarks();}catch{}jnSaveCards();}
 function ifMoved(k,was,now){
  if(was)ifTouched.set(k,{at:Date.now(),card:{...was,...now}});ifPatch(k,now);
  if(now.ownerId!==ME_ID){jnInfo.delete(k);jnCutCard(k);jnSaveCards();}

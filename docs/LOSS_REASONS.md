@@ -67,7 +67,7 @@ Complementa a Central de Insights Comerciais do CRM, que já tem os gráficos "M
 
 ## Indicadores (painel antigo, Mais ▾ → Perdas)
 
-Na interface nova, **Resultados** mostra o resumo em "Por que você perdeu".
+Na interface nova, **Resultados** mostra o resumo em "Por que você perdeu". Desde a 0.12.1.0 ele agrupa pelo motivo escolhido no botão de Perdido (`lossReason`), com o nome do botão, e mostra embaixo a categoria que veio do texto (`lossVia` = texto). As categorias abaixo continuam valendo no painel antigo.
 
 Para os últimos 30 dias, 90 dias, 12 meses ou todo o histórico, comparando com o período anterior de mesmo tamanho:
 
