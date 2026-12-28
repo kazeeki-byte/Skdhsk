@@ -8,12 +8,20 @@ const CONTATOS=[linha(10,1,'Carlos','Lima','carlos@exemplo.test','HOTEL BEIRA RI
  linha(12,3,'Rui','Melo','rui@exemplo.test','MERCADO MATRIZ','00900003333'),linha(13,4,'Rui','Melo','rui2@exemplo.test','MERCADO FILIAL','(00) 9 0000-3333'),linha(14,5,'Outro','DDD','x@exemplo.test','OUTRA CIDADE','(11) 9 0000-1111')];
 const novo=()=>({contacts:{1:{id:1,name:'Carlos',number:'5500900001111',email:''},2:{id:2,name:'Ana Reis',number:'550090002222',email:''},3:{id:3,name:'Rui',number:'5500900003333',email:''},4:{id:4,name:'Joana',number:'5500900004444',email:'joana@exemplo.test'},5:{id:5,name:'Grupo',number:'1',email:''}},
  tickets:{70001:1,70002:2,70003:3,70004:4,70005:5},posts:[],crm:[],outros:[],logged:true,token:'t1',ignora:false,slow:0});
+// A memória da tela do Z-PRO, como a página a guarda: lista, conversa aberta e a função que troca um atendimento.
+function loja(tickets){
+ let st;const pinta=()=>{for(const t of st.tickets)for(const d of document.querySelectorAll('[role=button]'))if(d.innerText.includes('#'+t.id))d.firstElementChild.textContent=t.contact.name;document.querySelector('h1').textContent=st.currentTicket?.contact.name||'';};
+ st={tickets,currentTicket:null,updateTicket:n=>{const f=t=>t?.id===n.id?{...t,...n}:t;st={...st,tickets:st.tickets.map(f),currentTicket:f(st.currentTicket)};pinta();}};
+ window.abriu=id=>{st={...st,currentTicket:st.tickets.find(t=>t.id===id)};pinta();};window.loja=()=>st;
+ const need=()=>({l:{getState:()=>st}});need.m={1:()=>{},2:()=>({'updateTicket:':1,'signalTicketListRefresh:':1})};
+ window.webpackChunk_N_E={push:c=>c[2](need)};
+}
 const text=s=>s.replace(/\s+/g,' ');
 async function cena(browser,s,fn,{store={},width=1400}={}){
  const ctx=await browser.newContext({viewport:{width,height:900}}),p=await ctx.newPage(),erros=[];p.on('pageerror',e=>erros.push(e.message));
  await p.route('**/*',async r=>{
   const q=r.request(),u=new URL(q.url()),json=(b,status=200)=>r.fulfill({status,contentType:'application/json',headers:{'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'*'},body:JSON.stringify(b)});
-  if(u.host==='app.sphubs.com.br')return r.fulfill({contentType:'text/html; charset=utf-8',body:'<body style="margin:0"><script>localStorage.token=JSON.stringify("abc")</script>'+Object.entries(s.tickets).map(([t,c])=>`<div role="button" onclick="fetch('https://api1.sphubs.com.br/messages/${t}?pageNumber=1')"><span>${s.contacts[c].name}</span> <span>#${t}</span></div>`).join('')});
+  if(u.host==='app.sphubs.com.br')return r.fulfill({contentType:'text/html; charset=utf-8',body:'<body style="margin:0"><script>localStorage.token=JSON.stringify("abc")</script>'+'<h1></h1>'+Object.entries(s.tickets).map(([t,c])=>`<div role="button" onclick="window.abriu?.(${t});fetch('https://api1.sphubs.com.br/messages/${t}?pageNumber=1')"><span>${s.contacts[c].name}</span> <span>#${t}</span></div>`).join('')+(s.semLoja?'':`<script>(${loja})(${JSON.stringify(Object.entries(s.tickets).map(([t,c])=>({id:+t,contactId:c,name:s.contacts[c].name,unreadMessages:2,contact:{...s.contacts[c]}})))})</script>`)});
   if(u.host!=='api1.sphubs.com.br'){s.outros.push(u.href);return r.abort();}
   if(q.method()==='OPTIONS')return json({});
   const [,rota,id]=u.pathname.split('/');
@@ -40,7 +48,7 @@ async function cena(browser,s,fn,{store={},width=1400}={}){
  const inject=()=>p.evaluate(({code,store})=>{window.__store=store;const g=(k,d)=>k in window.__store?window.__store[k]:d;
   const gm=o=>window.__crm(o.method,o.url,o.data||'').then(r=>o.onload(r));
   const abrir=Element.prototype.attachShadow;Element.prototype.attachShadow=function(){return abrir.call(this,{mode:'open'});};
-  new Function('GM_getValue','GM_setValue','GM_xmlhttpRequest',code)(g,(k,v)=>{window.__store[k]=v;},gm);},{code,store});
+  new Function('GM_getValue','GM_setValue','GM_xmlhttpRequest','unsafeWindow',code)(g,(k,v)=>{window.__store[k]=v;},gm,window);},{code,store});
  await inject();
  const painel=p.locator('#sphubs-zpro-contatos section'),abre=t=>p.getByText('#'+t).click(),diz=async t=>{try{await painel.getByText(t).first().waitFor({timeout:6000});}catch{throw Error('Não apareceu "'+t+'". Painel: '+text(await painel.innerText()));}};
  await fn({p,s,painel,abre,diz});
@@ -62,6 +70,13 @@ const T=[
  if(process.env.PRINTS)await p.screenshot({path:path.join(process.env.PRINTS,'zpro-2.png')});
  await painel.getByText('Desfazer').click();await diz('Nome antigo de volta');assert.equal(s.contacts[1].name,'Carlos');
 })],
+['nome novo aparece na lista e no topo sem F5',b=>cena(b,Object.assign(novo(),{tickets:{70001:1,70006:1,70002:2}}),async({p,painel,abre,diz})=>{
+ const nomes=()=>p.evaluate(()=>[document.querySelector('h1').textContent,...[...document.querySelectorAll('[role=button] span:first-child')].map(e=>e.textContent)]);
+ await abre(70001);await diz('Vai ficar');await painel.getByText('Atualizar no Z-PRO').click();await diz('Nome atualizado no Z-PRO');await diz('O nome já está assim');
+ const n='Carlos | HOTEL BEIRA RIO';assert.deepEqual(await nomes(),[n,n,'Ana Reis',n]);assert(!(await painel.innerText()).includes('F5'));assert.equal(await p.evaluate(()=>loja().tickets[0].unreadMessages),2);
+ await painel.getByText('Desfazer').click();await diz('Nome antigo de volta');assert.deepEqual(await nomes(),['Carlos','Carlos','Ana Reis','Carlos']);
+})],
+['tela do Z-PRO mudou por dentro: grava e pede o F5',b=>cena(b,Object.assign(novo(),{semLoja:true}),async({s,painel,abre,diz})=>{await abre(70001);await diz('Vai ficar');await painel.getByText('Atualizar no Z-PRO').click();await diz('Aperte F5 para ver');assert.equal(s.posts.length,1);})],
 ['telefone de 10 dígitos guardado como 9 0002-222',b=>cena(b,novo(),async({abre,diz})=>{await abre(70002);await diz('OFICINA ROTA SUL LTDA');})],
 ['duas empresas: pergunta e lembra a escolha',b=>cena(b,novo(),async({p,s,painel,abre,diz})=>{
  await abre(70003);await diz('Este telefone está em 2 empresas');assert.equal(await painel.getByText('Atualizar no Z-PRO').count(),0);

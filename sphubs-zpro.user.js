@@ -1,13 +1,14 @@
 // ==UserScript==
 // @name         SPHubs - Contatos no Z-PRO
 // @namespace    caio-sp-segmed
-// @version      0.1.0
+// @version      0.1.1
 // @description  Ao lado da conversa do Z-PRO, mostra a empresa do contato no CRM e põe a empresa no nome do contato com um clique
 // @match        https://app.sphubs.com.br/*
 // @run-at       document-idle
 // @grant        GM_xmlhttpRequest
 // @grant        GM_getValue
 // @grant        GM_setValue
+// @grant        unsafeWindow
 // @connect      app.crmsphubs.com.br
 // @noframes
 // @updateURL    https://raw.githubusercontent.com/kazeeki-byte/Skdhsk/main/sphubs-zpro.user.js
@@ -59,6 +60,18 @@ async function zpro(path,body){
  if(r.status===401||r.status===403)throw Error('O Z-PRO recusou o acesso. Recarregue a página e tente de novo.');
  if(!r.ok)throw Error('O Z-PRO devolveu um erro ('+r.status+').');
  return r.json().catch(()=>null);
+}
+// O Z-PRO não avisa a própria tela quando o nome muda. Aqui o nome já conferido entra na lista e no topo da conversa, pela função que a página usa.
+// Só mexe no que está na tela. Se o site mudar por dentro, devolve false e o painel pede o F5.
+function showName(contactId,name){
+ try{
+  let need;unsafeWindow.webpackChunk_N_E.push([[Symbol()],{},r=>{need=r;}]);
+  const id=Object.keys(need.m).find(i=>{const t=String(need.m[i]);return t.includes('updateTicket:')&&t.includes('signalTicketListRefresh:');});
+  const store=Object.values(need(id)).find(x=>typeof x?.getState?.()?.updateTicket==='function'),mine=t=>t?.contactId===contactId;
+  const s=store.getState(),tickets=new Map([...s.tickets,s.currentTicket].filter(mine).map(t=>[t.id,t]));
+  for(const t of tickets.values())s.updateTicket({id:t.id,name,contact:{...t.contact,name}});
+  const now=store.getState();return tickets.size>0&&[...now.tickets,now.currentTicket].filter(mine).every(t=>t.contact.name===name);
+ }catch{return false;}
 }
 // ---- CRM: um pedido por vez, porque ele atende em fila.
 let line=Promise.resolve();
@@ -182,8 +195,8 @@ async function rename(name,undoing){
   const after=await zpro('/contacts/'+was.id).catch(()=>null);
   if(!after)throw Error('Não deu para confirmar se gravou. Confira o nome no Z-PRO.');
   if(after.name!==name)throw Error(failed||'O Z-PRO não gravou o nome novo. Ele continua como estava.');
-  if(run!==seq)return;
-  set({saving:false,contact:after,result:{ok:true,undone:undoing,before:undoing?null:was.name}});
+  const shown=showName(was.id,name);if(run!==seq)return;
+  set({saving:false,contact:after,result:{ok:true,shown,undone:undoing,before:undoing?null:was.name}});
  }catch(e){if(run===seq)set({saving:false,result:{ok:false,text:e.message}});}
 }
 async function findCompany(text){
@@ -208,14 +221,14 @@ function readyView(){
   return [...out,...cardsView()];
  }
  const inCrm=S.found.filter(f=>f.client===k.client),p=inCrm[0],right=hasCompany(c.name,k.company),r=S.result;
- if(r)out.push(r.ok?note('ok',r.undone?'Nome antigo de volta':'Nome atualizado no Z-PRO',c.name):note('warn','Não gravei',r.text));
+ if(r)out.push(r.ok?note('ok',r.undone?'Nome antigo de volta':'Nome atualizado no Z-PRO',c.name+(r.shown?'':'. Aperte F5 para ver o nome novo na lista.')):note('warn','Não gravei',r.text));
  if(r?.ok&&r.before)out.push(btn('Desfazer',()=>rename(r.before,true)));
  if(!r)out.push(right&&inCrm.length?note('ok','Os dois cadastros batem',''):note('warn','Falta acertar o cadastro',[!right&&'O nome no Z-PRO está sem a empresa.',!inCrm.length&&'Este telefone ainda não está nesta empresa no CRM.'].filter(Boolean).join(' ')));
  const line=(h,a,b)=>el('tr',{},el('th',{scope:'row'},h),el('td',{},a||'Não consta'),el('td',{},b||'Não consta'));
  out.push(el('table',{},el('tr',{},el('th'),el('th',{scope:'col'},'No Z-PRO'),el('th',{scope:'col'},'No CRM')),
   line('Nome',c.name,p?.name&&p.name+(p.active?'':' (inativo)')),line('Empresa',right?companyName(k.company):'',k.company),line('E-mail',c.email,p?.email)));
- const person=el('input',{value:S.person}),label=el('input',{value:S.label}),show=el('p'),save=btn(S.saving?'Gravando…':'Atualizar no Z-PRO',()=>rename(joinName(S.person,S.label)),'go');
- const fresh=()=>{S.person=person.value;S.label=label.value;const n=joinName(S.person,S.label);show.textContent='Vai ficar: '+n;save.disabled=!!S.saving||!tidy(S.person)||!tidy(S.label)||n===c.name;};
+ const person=el('input',{value:S.person}),label=el('input',{value:S.label}),show=el('p'),save=btn('',()=>rename(joinName(S.person,S.label)),'go');
+ const fresh=()=>{S.person=person.value;S.label=label.value;const n=joinName(S.person,S.label);show.textContent='Vai ficar: '+n;save.textContent=S.saving?'Gravando…':n===c.name?'O nome já está assim':'Atualizar no Z-PRO';save.disabled=!!S.saving||!tidy(S.person)||!tidy(S.label)||n===c.name;};
  person.oninput=label.oninput=fresh;fresh();
  out.push(el('label',{},'Pessoa',person),el('label',{},'Empresa',label),show,save,el('small',{},'O nome muda para todos que usam o Z-PRO.'));
  if(!inCrm.length)out.push(el('h2',{},'No CRM'),el('p',{},'Inclua a pessoa nos contatos da empresa. O CRM pede o e-mail.'),

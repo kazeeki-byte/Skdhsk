@@ -49,7 +49,7 @@ Durante o trabalho, rode os rápidos e as suítes da parte mexida. Antes de publ
 | `filtrar` | 15 | Filtrar e marcar |
 | `usuario` | 28 | Quem pode usar e a separação dos dados de cada pessoa |
 | `atendimento` | 163 | Painel antigo e tudo o que a interface nova ainda usa dele: faixa do card, contrato, ganho, venda, renovações |
-| `zpro` | 13 | O script do Z-PRO: achar a empresa pelo telefone, gravar o nome, desfazer, falhas dos dois sites. Não precisa de jQuery |
+| `zpro` | 15 | O script do Z-PRO: achar a empresa pelo telefone, gravar o nome, desfazer, falhas dos dois sites. Não precisa de jQuery |
 | `ensaio` | 3 | A ferramenta do ensaio no CRM real: nenhuma gravação sai, os dados da pessoa não mudam, nada fica para trás |
 
 ## O CRM fictício
