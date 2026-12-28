@@ -2,6 +2,13 @@
 
 O que mudou em cada versão do Gerenciador, da mais nova para a mais antiga. Até a 0.11.1.1 este texto ficava dentro do próprio script (27 KB em toda página do CRM). A partir da 0.12.0.0 fica só aqui.
 
+## 0.12.2.0
+
+- **Duplicados**, novo botão na aba Clientes do Comercial. Mostra juntos os cards da mesma pessoa com o mesmo serviço, só entre os seus. Mesma pessoa com serviços diferentes não aparece.
+- Cada caso traz o motivo: **Idênticos** (mesmo cadastro, mesmo serviço, até 1 hora entre um e outro), **Prováveis** (igual, mas falta o serviço em algum) e **Para conferir** (criados com mais tempo de diferença, só o nome igual ou serviços parecidos, como PCMSO e PCMSO-PGR).
+- **Marcar os que sobram** marca só o card a mais dos idênticos, e nunca um que já foi trabalhado. Fica o que tem etapa, contato, compromisso ou tag; no empate, o mais antigo.
+- Dali, Perdido abre com o motivo Duplicidade escolhido e avisa se a lista não deixaria nenhum card do cliente aberto. A confirmação continua sendo da pessoa.
+
 ## 0.12.1.0
 
 - Depois de gravar uma mudança em lote, os clientes marcados continuam marcados, para fazer outra mudança no mesmo grupo. Enquanto o grupo grava, os botões esperam. Perdidos saem da seleção.

@@ -23,6 +23,31 @@ function test(name,fn){if(process.env.FILTRO&&!new RegExp(process.env.FILTRO,'i'
  });
 }
 
+// ---------- Duplicados (0.12.2.0) ----------
+{
+ const {dupService,dupInfo,dupPair,dupGroups}=pure('duplicados',['dupService','dupInfo','dupPair','dupGroups']);
+ const c=(id,lead,min,o={})=>({id:String(id),lead:String(lead),name:'ana souza',at:1e12+min*6e4,talked:false,svc:'',svcName:'',moved:false,due:false,tagged:false,...o}),P={svc:'pcmso'},G=l=>dupGroups(l).map(g=>[g.kind,g.cards.map(x=>x.id).join(),g.extra.join()]);
+ test('Duplicados · serviço do card, da página do site ou desconhecido',()=>{
+  const k=x=>dupService(x).key;assert.equal(k({product_name_snapshot:'PCMSO-PGR'}),'pcmso pgr');assert.equal(k({lead_source_original:'- /pgr-pcmso/'}),'pcmso pgr');assert.equal(k({lead_source_original:'/sst/pcmso/'}),'pcmso');assert.equal(dupService({lead_source_original:'/sst/pcmso/'}).name,'PCMSO');
+  for(const v of ['crmperfex','-','','/contato/','/sst/',null])assert.equal(k({lead_source_original:v}),'',String(v));
+  assert.equal(dupInfo({lead_firstname:'Ana',lead_lastname:null}).name,'','só o primeiro nome não vale');assert.equal(dupInfo({lead_firstname:'Ána',lead_lastname:'SOUZA'}).name,'ana souza');
+ });
+ test('Duplicados · mesma pessoa com serviço diferente não aparece',()=>{
+  assert.deepEqual(G([c(1,9,0,P),c(2,9,1,{svc:'pgrss'})]),[]);assert.deepEqual(G([c(1,9,0),c(2,8,1,{name:'bia lima'})]),[]);
+  assert.deepEqual(G([c(1,9,0,P),c(2,9,1,P),c(3,9,1,{svc:'pop'})]),[['igual','1,2','2']]);
+ });
+ test('Duplicados · idêntico, provável e para conferir',()=>{
+  assert.deepEqual(G([c(2,9,1,P),c(1,9,0,P)]),[['igual','1,2','2']]);assert.deepEqual(G([c(1,9,0,P),c(2,9,1)]),[['provavel','1,2','']]);
+  assert.deepEqual(G([c(1,9,0,P),c(2,9,5000,P)]),[['conferir','1,2','']],'dias de diferença');assert.deepEqual(G([c(1,9,0,P),c(2,8,1,P)]),[['conferir','1,2','']],'só o nome');assert.deepEqual(G([c(1,9,0,P),c(2,9,1,{svc:'pcmso pgr'})]),[['conferir','1,2','']],'serviço em comum');
+  assert.equal(dupPair(c(1,'',0,{name:''}),c(2,'',0,{name:''})),'');assert.equal(dupPair(c(1,9,0,{...P,at:0}),c(2,9,0,P)),'conferir','sem a data');
+ });
+ test('Duplicados · fica o card trabalhado; se os dois foram, nenhum sobra',()=>{
+  assert.deepEqual(G([c(1,9,0,P),c(2,9,1,{...P,due:true})]),[['igual','2,1','1']]);assert.deepEqual(G([c(1,9,0,{...P,talked:true}),c(2,9,1,{...P,moved:true})]),[['igual','2,1','']]);
+  assert.deepEqual(G([c(1,9,0,P),c(2,9,1,P),c(3,9,2,P)]),[['igual','1,2,3','2,3']]);
+  const g=dupGroups([c(1,9,0,P),c(2,9,1,P),c(3,9,2)])[0];assert.equal(g.kind,'provavel');assert.deepEqual(g.extra,['2'],'só o que é idêntico a outro');
+ });
+}
+
 // ---------- Sentinela (3.5) ----------
 const {sentinelStep,sentinelSig}=pure('sentinel',['sentinelStep','sentinelSig','sentinelId']);
 let booted=true;
