@@ -84,7 +84,7 @@ function rcPut(change){
  const v=rcData();change(v);const old=followDate(-RC_DAYS);
  for(const [k,t] of Object.entries(v.tries))if((t.last||'').slice(0,10)<old)delete v.tries[k];
  try{const raw=JSON.stringify(v);localStorage.setItem(RC_KEY,raw);rcRaw=raw;}catch(e){fault('resultados','leitura','salvar','operacional',e,{recoverable:true});}
- rc.rev++;rcDraw();
+ rc.rev++;cpSoon();rcDraw();
 }
 function rcDraw(){if(ifV.tab==='resultados'&&!ifV.min)ifDraw();}
 function rcSay(t){rc.text=t;rcDraw();}
@@ -108,7 +108,7 @@ async function rcClosed(status,force){
   const html=await dsListPage(status,page);let got;
   // Total múltiplo de 100: a página seguinte vem sem a tabela. Na primeira, tabela ausente é mudança do CRM e não pode apagar o que já foi lido.
   try{got=jnListRows(html);}catch(e){if(page>1&&!/<tr[^>]*>[^]*detail\/\d/.test(html))break;throw e;}
-  for(const x of got.list)if(DEFAULTS[x.p]&&x.owner&&dsMine(x.owner))seen.set(x.id,x.valor);
+  for(const x of got.list)if(DEFAULTS[x.p]&&x.owner&&dsMine(x.owner)){seen.set(x.id,x.valor);cp.names.set(x.id,x.nome);}
   if(got.rows<100||!got.list.length)break;
  }
  const have=rcData().cards,now=Date.now(),recent=followDate(-35);

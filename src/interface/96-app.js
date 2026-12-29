@@ -213,7 +213,7 @@ async function ifMsgRead(s,c){
 // ---------- Abas ----------
 function ifHoje(m){
  const snap=ifSnap(),all=[...snap.values()],mine=all.filter(c=>c.mine),free=c=>!c.job&&!c.wait,due=mine.filter(c=>c.kind==='hoje'&&free(c)).sort(ifByCad),next=due[0];
- const issue=ifIssue();if(issue)el('p',issue,m,'note');
+ for(const t of [ifIssue(),cpWarn()])if(t)el('p',t,m,'note');
  if(next){
   const h=el('div',undefined,m,'hero');el('div','Próximo cliente, '+ifS(due.length,'para hoje','para hoje'),h,'soft');el('div',next.nome,h,'big');el('div',ifStep(next)+(next.s.next<followDate(0)?'. '+ifWhen(next.s.next):''),h);
   const g=el('div',undefined,h,'two');ifB(g,'Não respondeu',()=>ifAct([next.id],'nao'),'sec','hn');ifB(g,'Respondeu',()=>ifAct([next.id],'resp'),'sec','hr');
@@ -371,6 +371,7 @@ function ifAjustes(m){
  row('Quando sugerir perdido',L.days+' dias sem retorno e '+ifS(L.attempts,'tentativa','tentativas')+', no '+(ifV.p==='2'?'Renovações':'Comercial'),()=>ifOpen({k:'crit',crit:{days:L.days,attempts:L.attempts}}));
  row('Silenciar avisos do CRM','Adia ou fecha os avisos que atrapalham',()=>{silentSelect.value=sil?'off':'snooze';silentSelect.dispatchEvent(new Event('change'));ifDrawNow();},sil);
  row('Conferir pagamentos sozinho','A cada 15 minutos, com o Kanban aberto',()=>{localStorage.setItem(MON_AUTO,monAuto()?'off':'on');const c=monUI.box.querySelector('input[type=checkbox]');if(c)c.checked=monAuto();ifDrawNow();},monAuto());
+ cpRows(row);
  row('Baixar diagnóstico','O arquivo que você manda quando algo dá errado',()=>{exportReport();ifSay('Diagnóstico baixado.');});
  row('Voltar ao painel antigo','A interface nova fica guardada e volta por um botão no painel',()=>ifSwitch('antiga'));
  el('p','Versão '+VERSION,m,'mut');

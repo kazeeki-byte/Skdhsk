@@ -37,7 +37,7 @@ function cadTogether(fn){
  try{return fn();}finally{const {v}=cadHeld;cadHeld=null;if(v)try{cadSave(v);}catch(e){fault('cadencia','carteira','gravar','operacional',e);}}
 }
 function cadGet(p,k){return cadAll()[p]?.[k]||null;}
-function cadSave(v){if(cadHeld){cadHeld.v=v;return true;}try{persistChecked(localStorage,CAD_KEY,v);}catch{throw Error('Cadência local não salva. Confira o card sem repetir.');}if(currentTab==='day')try{dayRender();}catch{}if(currentTab==='cad')try{cadTabRender();}catch{}return true;}
+function cadSave(v){if(cadHeld){cadHeld.v=v;return true;}try{persistChecked(localStorage,CAD_KEY,v);}catch{throw Error('Cadência local não salva. Confira o card sem repetir.');}cpSoon();if(currentTab==='day')try{dayRender();}catch{}if(currentTab==='cad')try{cadTabRender();}catch{}return true;}
 // 0.9.3.0: cada mudança salva da cadência passa pelo histórico comercial (início, tentativa, encerramento).
 function cadPut(p,k,s,meta){const all=cadAll(),old=all[p]?.[k]||null,ok=cadSave({...all,[p]:{...all[p],[k]:s}});if(ok)evFromCadence(p,k,old,s,meta);return ok;}
 function cadStepDate(c,start,i){const P=cadCfg()[c],dia=i<P.passos.length?P.passos[i][0]:P.perdido;let d=rbAddDays(start,dia);while(rbOff(d))d=rbAddDays(d,1);return d;}

@@ -71,6 +71,7 @@ O CRM atende **um pedido por vez** para cada login (limite do servidor, não nos
 | `janela/92-janela.js` | 33,4 | Regras de cada ação da cadência (`JN_ACTS`), Desfazer, proteção contra clique duplo (`uiTwice`) e a tabela antiga da cadência. |
 | `janela/93-entre-abas.js` | 2,8 | O que uma aba leu ou gravou passa para as outras, e o que você faz pelos botões do próprio CRM também (`jnCrmDid`). |
 | `comercial/85-resultados-do-crm.js` | 15 | Números da aba Resultados: vendas e perdas pela lista de oportunidades e leitura em bloco, contatos pelo histórico dos cards. Cópia em `sphubs-resultados-crm-v1`, que pode ser perdida sem prejuízo. |
+| `comercial/86-copia-na-pasta.js` | 17 | Banco numa pasta escolhida pela pessoa (File System Access): um arquivo por assunto (`cpBanks`), o mais novo por cima (`cpJoin`), e a volta do que faltar. |
 | `interface/94-avisos.js` | 14 | Central de avisos: assinaturas e pagamentos das notificações do CRM, com o número no sino. `Visto` marca também no CRM. |
 | `interface/95-gravar.js` | 18,2 | Perdido, tag, responsável e etapa pela fila; cards de todos do funil; card aberto por link. |
 | `interface/96-app.js` | 32,7 | As quatro abas e Ajustes. |
@@ -148,7 +149,7 @@ Medições de 22 a 24/12/2026, só leitura ou em gravações feitas pelo Caio.
 
 ## O que fica guardado no navegador
 
-Nada de telefone, documento, e-mail ou conversa. Usuários diferentes têm chaves separadas (`sphubs-u<nº>|`).
+Nada de telefone, documento, e-mail ou conversa. Os arquivos da pasta escolhida em Ajustes (`86`) têm nome de cliente e texto das notas, e não ficam no navegador. Usuários diferentes têm chaves separadas (`sphubs-u<nº>|`).
 
 | Chave | Conteúdo |
 |---|---|
@@ -165,6 +166,7 @@ Nada de telefone, documento, e-mail ou conversa. Usuários diferentes têm chave
 | `sphubs-falhas-v1` | Registro técnico de falhas |
 | `sphubs-precos-v078-*` | Tabela de preços de Preparar venda |
 | IndexedDB `sphubs-eventos` | Histórico comercial |
+| IndexedDB `sphubs-copia-u*`, `sphubs-copia-v1` | Acesso à pasta da cópia e a conta da última cópia |
 
 ## O que roda sozinho
 
@@ -182,7 +184,7 @@ Fora da tela, um worker mantém o ritmo dos lotes; o resto pausa.
 
 ## Decisões e motivos
 
-- **Um arquivo, sem servidor.** Restrição do projeto. Backup, uso em outro computador e trabalho com o CRM fechado ficam limitados por isso.
+- **Um arquivo, sem servidor.** Restrição do projeto. A cópia do histórico usa uma pasta do computador, não um servidor. Trabalho com o CRM fechado fica limitado por isso.
 - **A tentativa mora na nota do CRM** ("Retomada N/M"), não no navegador. Por isso ela aparece em outro computador.
 - **A resposta do CRM é a prova**, com três conferências (card, número, data). Na dúvida, relê. Nunca se supõe que gravou.
 - **O envio direto usa os campos do botão do CRM**, incluindo a chave contra repetição. A cópia escondida é só reserva.
@@ -195,4 +197,4 @@ Fora da tela, um worker mantém o ritmo dos lotes; o resto pausa.
 3. Funções longas: `openSale`, `startNativeTrace`, `startGlobalSilence`, `resultSync`, `cadSync`, `followSync`.
 4. Os lotes conferem a permissão de mudar etapa pelo primeiro card. O CRM recusa os que não puderem, um a um.
 5. Nomes de atendentes e tags escritos no programa (`SAN_OWNERS`, `SAN_OWNER_TAG`, `IF_LEFT`). As etapas já vêm do CRM.
-6. Histórico comercial sem cópia fora do navegador.
+6. O banco na pasta (`86`) depende de a pessoa ligar.

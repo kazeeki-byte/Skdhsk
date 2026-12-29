@@ -229,6 +229,40 @@ test('Prova 3.7 · próxima ação precisa ser outra pendente anterior',()=>{
  assert.equal(otherHeaderProof(boot([act(4483,'2026-12-22 09:10:00')],null),'4483','2026-12-22 09:10'),false);
 });
 
+// ---------- Cópia na pasta (0.17.0.0) ----------
+{
+ const {cpMonths,cpParse,cpText,cpJoin,cpHash,cpBankParse,cpBankText,cpCadTime}=pure('copia',['cpMonths','cpParse','cpText','cpJoin','cpHash','cpBankParse','cpBankText','cpCadTime']);
+ const e=(id,at)=>({eventId:id,recordedAt:at});
+ test('Cópia 1 · separa por mês, vai e volta igual, e a ordem não muda o arquivo',()=>{
+  const a=e('b','2026-12-31T23:00:00Z'),b=e('a','2026-12-01T00:00:00Z'),c=e('c','2027-01-01T00:00:00Z'),m=cpMonths([a,b,c]);
+  assert.deepEqual(Object.keys(m),['2026-12','2027-01']);assert.deepEqual(cpParse(cpText('137',m['2026-12']),'137'),[b,a]);assert.equal(cpText('137',[a,b]),cpText('137',[b,a]));
+ });
+ test('Cópia 2 · vazio é arquivo novo; estragado ou de outra pessoa é recusado',()=>{
+  assert.deepEqual(cpParse('','137'),[]);assert.equal(cpParse('{"tipo":"sphubs-hist','137'),null);assert.equal(cpParse(cpText('1',[]),'137'),null);assert.equal(cpParse('null','137'),null);
+ });
+ test('Cópia 3 · consulta: junta os campos, marca o dia em que saiu da lista e tira a marca se voltar',()=>{
+  const o={keep:(f,l)=>{const {saiu,...x}=f;return {...x,...l};},all:true,today:'2026-12-30'},um=cpJoin({1:{v:10,nome:'A'},2:{v:20}},{2:{v:25}},{},o).out;
+  assert.deepEqual(um,{1:{v:10,nome:'A',saiu:'2026-12-30'},2:{v:25}});assert.deepEqual(cpJoin(um,{1:{v:11},2:{v:25}},{},o).out['1'],{v:11,nome:'A'});
+  assert.equal(cpJoin(um,{},{},{...o,today:'2026-12-31'}).out['1'].saiu,'2026-12-30','trocou o dia');
+ });
+ test('Cópia 4 · o mais novo fica por cima: quem mudou desde a última cópia, e no empate a hora',()=>{
+  const A={n:1},B={n:2},C={n:3},base={1:cpHash(A)},j=(f,l,b,o)=>cpJoin(f?{1:f}:{},l?{1:l}:{},b,o);
+  assert.deepEqual(j(A,B,base).out['1'],B);assert.deepEqual(j(A,B,base).back,{});
+  assert.deepEqual(j(B,A,base).out['1'],B);assert.deepEqual(j(B,A,base).back['1'],B,'mudança do outro computador não voltou');
+  const time=x=>x.n;assert.deepEqual(j(B,C,base,{time}).out['1'],C);assert.deepEqual(j(C,B,base,{time}).back['1'],C);
+  assert.deepEqual(j(A,null,{}).back['1'],A,'navegador vazio');const saiu=j(A,null,base);assert.deepEqual([saiu.out['1'],saiu.back],[A,{}]);
+  const pula=j(B,A,base,{skip:()=>true});assert.deepEqual([pula.out['1'],pula.back,pula.base],[B,{},{}]);
+ });
+ test('Cópia 5 · cadência: respondeu ganha da tentativa do mesmo dia; tentativa de outro dia ganha dela',()=>{
+  const resp={st:'respondeu',fim:'2026-12-20',hist:['2026-12-20'],set:'2026-12-10'},relida={st:'ativa',fim:'',hist:['2026-12-20'],set:'2026-12-29'},nova={...relida,hist:['2026-12-22']};
+  assert.ok(cpCadTime(resp)>cpCadTime(relida));assert.ok(cpCadTime(nova)>cpCadTime(resp));
+ });
+ test('Cópia 6 · arquivo do banco vai e volta; de outra pessoa, de outro assunto ou estragado é recusado',()=>{
+  const r={'1:2':{texto:'linha\n"aspas"'},'1:10':{v:1}},t=cpBankText('137','cadencia',r);assert.deepEqual(cpBankParse(t,'137','cadencia'),r);assert.deepEqual(cpBankParse('','137','cadencia'),{});assert.deepEqual(cpBankParse(cpBankText('137','x',{}),'137','x'),{});
+  for(const x of [cpBankParse(t,'1','cadencia'),cpBankParse(t,'137','ajustes'),cpBankParse(t.slice(0,-3),'137','cadencia')])assert.equal(x,null);
+ });
+}
+
 // ---------- Eventos comerciais (0.9.3.0) ----------
 {
  const {evBuild,evCheck,EV_SCHEMA}=pure('eventos',['evBuild','evCheck','EV_SCHEMA','EV_TYPES']);
