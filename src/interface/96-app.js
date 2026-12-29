@@ -62,7 +62,7 @@ const ifRenewDue=()=>new Map((driveBatch?.results||[]).filter(x=>x.due).map(x=>[
 function ifSay(t,ms=5000){ifV.msg=t;ifV.until=Date.now()+ms;ifFoot();}
 let ifSeen='';
 function ifFoot(){
- const u=ifUI;if(!u||!ifOn())return;
+ const u=ifUI;if(!u||!ifOn())return;avBadge();
  const q=jnQueue(),err=q.filter(j=>j.st==='erro').length,n=q.length-err,late=q.filter(j=>j.later).length,cur=q.find(j=>j.jid===jnRun.job);
  if(jnView.msg!==ifSeen){
   ifSeen=jnView.msg;
@@ -103,10 +103,10 @@ function ifDrawNow(){
   ifFoot();
   if(!ifV.min){
    for(const [k,b] of u.tabs)b.className='nav'+(ifV.tab===k?' on':'');
-   ifText(u.title,{hoje:'Hoje, '+dm(followDate(0)),clientes:'Clientes',cadencia:'Cadência',resultados:'Resultados',ajustes:'Ajustes'}[ifV.tab]);ifText(u.funil,ifV.p==='2'?'Renovações':'Comercial');
-   ifText(u.read,ifReadText());ifText(u.reload,jnRead.running||ifRead.busy?'Parar':'Atualizar');
+   ifText(u.title,{hoje:'Hoje, '+dm(followDate(0)),clientes:'Clientes',cadencia:'Cadência',resultados:'Resultados',ajustes:'Ajustes',avisos:'Avisos'}[ifV.tab]);u.funil.hidden=ifV.tab==='avisos';ifText(u.funil,ifV.p==='2'?'Renovações':'Comercial');
+   if(ifV.tab==='avisos'){ifText(u.read,avSays());ifText(u.reload,'Atualizar');}else{ifText(u.read,ifReadText());ifText(u.reload,jnRead.running||ifRead.busy?'Parar':'Atualizar');}
    const a=ifUI.sh.activeElement,fk=a?.dataset?.fk||'',sel=a&&a.type==='search'?[a.selectionStart,a.selectionEnd]:null,top=u.main.scrollTop;
-   u.main.replaceChildren();({hoje:ifHoje,clientes:ifClientes,cadencia:ifCadencia,resultados:ifResultados,ajustes:ifAjustes})[ifV.tab](u.main);
+   u.main.replaceChildren();({hoje:ifHoje,clientes:ifClientes,cadencia:ifCadencia,resultados:ifResultados,ajustes:ifAjustes,avisos:ifAvisos})[ifV.tab](u.main);
    u.main.scrollTop=top;
    if(fk){const e=[...u.main.querySelectorAll('[data-fk]')].find(e=>e.dataset.fk===fk);if(e){e.focus({preventScroll:true});if(sel)e.setSelectionRange(...sel);}}
   }

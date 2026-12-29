@@ -1,4 +1,4 @@
-// 0.15.0.0: cópia do histórico numa pasta do computador, que o Google Drive leva para a nuvem. Sem servidor, sem senha e sem nada no CRM.
+// 0.17.0.0: cópia do histórico numa pasta do computador, que o Google Drive leva para a nuvem. Sem servidor, sem senha e sem nada no CRM.
 // A pessoa escolhe a pasta uma vez (o Chrome exige o clique). Depois, só o arquivo do mês que mudou é regravado, 1 minuto após a mudança.
 // historico-USUARIO-AAAA-MM.json: o histórico comercial deste navegador, com as respostas marcadas, que o CRM não tem. Ao ligar, o que falta aqui volta da pasta.
 // Os outros arquivos são o banco: um registro por card, com o mais novo por cima (cpBanks). Voltam para o navegador a cadência, os resultados dela e os ajustes.

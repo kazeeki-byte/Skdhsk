@@ -72,6 +72,7 @@ O CRM atende **um pedido por vez** para cada login (limite do servidor, não nos
 | `janela/93-entre-abas.js` | 2,8 | O que uma aba leu ou gravou passa para as outras, e o que você faz pelos botões do próprio CRM também (`jnCrmDid`). |
 | `comercial/85-resultados-do-crm.js` | 15 | Números da aba Resultados: vendas e perdas pela lista de oportunidades e leitura em bloco, contatos pelo histórico dos cards. Cópia em `sphubs-resultados-crm-v1`, que pode ser perdida sem prejuízo. |
 | `comercial/86-copia-na-pasta.js` | 17 | Banco numa pasta escolhida pela pessoa (File System Access): um arquivo por assunto (`cpBanks`), o mais novo por cima (`cpJoin`), e a volta do que faltar. |
+| `interface/94-avisos.js` | 14 | Central de avisos: assinaturas e pagamentos das notificações do CRM, com o número no sino. `Visto` marca também no CRM. |
 | `interface/95-gravar.js` | 18,2 | Perdido, tag, responsável e etapa pela fila; cards de todos do funil; card aberto por link. |
 | `interface/96-app.js` | 32,7 | As quatro abas e Ajustes. |
 | `interface/97-fichas.js` | 18,7 | As fichas de cada ação. |
@@ -124,6 +125,7 @@ Uma aba lê por vez (`sphubs-janela-leitura`); a que esperou recebe pronto. `upd
 | `sphubs-janela-fila` | Uma aba trabalha na fila de gravação |
 | `sphubs-janela-leitura` | Uma aba lê a carteira |
 | `sphubs-monitor` | Uma aba confere pagamentos |
+| `sphubs-avisos`, `sphubs-avisos-envio` | Uma aba lê as notificações do CRM e uma avisa os vistos |
 
 Entre abas também: canal `sphubs-abas-<usuário>` (`oi`, `lista`, `quadro`, `card`, `pagamentos`, `fim`), só na memória.
 
@@ -157,6 +159,7 @@ Nada de telefone, documento, e-mail ou conversa. Os arquivos da pasta escolhida 
 | `sphubs-janela-direta-v1` | Cards e versão em que o envio direto foi recusado |
 | `sphubs-resultados-v070`, `sphubs-retorno-padrao-v1`, `sphubs-interface-v1` | Resultado do dia, retorno padrão, posição e modo da janela |
 | `sphubs-monitor-pagamentos-v1`, `sphubs-monitor-auto-v1` | Pagamentos vistos e conferência automática |
+| `sphubs-avisos-v1`, `sphubs-avisos-enviar-v1` | Avisos de assinatura e pagamento dos últimos 7 dias (só números e horas) e os vistos que o CRM ainda não confirmou |
 | `sphubs-rb-*` | Lote de reagendar do painel antigo |
 | `sphubs-saneamento-journal-v050`, `sphubs-card-holds-v063`, `sphubs-agenda-holds-v063`, `sphubs-carteira-*` | Lotes, pendências, critérios e observações do painel antigo |
 | `sphubs-net-*` | Pausas da proteção de tráfego |

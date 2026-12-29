@@ -2,7 +2,7 @@
 
 O que mudou em cada versão do Gerenciador, da mais nova para a mais antiga. Até a 0.11.1.1 este texto ficava dentro do próprio script (27 KB em toda página do CRM). A partir da 0.12.0.0 fica só aqui.
 
-## 0.15.0.0
+## 0.17.0.0
 
 **Cópia do histórico no Google Drive**, em Ajustes. Desligada até a pessoa escolher a pasta.
 - Grava numa pasta do computador que o Google Drive sincroniza. Sem servidor e sem senha. Nada é enviado pelo Gerenciador: quem leva para a nuvem é o programa do Google.
@@ -15,6 +15,15 @@ O que mudou em cada versão do Gerenciador, da mais nova para a mais antiga. At�
 - Se o Chrome tirar a permissão da pasta, um aviso aparece em Hoje e um clique em Ajustes libera.
 - Voltam para o navegador: histórico comercial, cadência (inclusive quem respondeu), resultados da cadência e ajustes. O resto é consulta, porque o CRM continua sendo a fonte.
 - Os contatos dos clientes entram conforme os históricos são lidos do CRM; card que não mudou só entra na próxima leitura dele.
+
+## 0.16.0.0
+
+**Central de avisos.** Um sino na barra da janela, com o número de avisos sem ver, também quando ela está recolhida e nas outras páginas do CRM.
+- Só entram contrato assinado pelo cliente e pagamento de fatura. Tarefa, comentário, anexo e fatura visualizada ficam de fora.
+- Mostra quem assinou ou pagou, o contrato ou o valor, e a hora. Parcelas do mesmo cliente no mesmo dia ficam numa linha.
+- **Visto** e **Marcar todas como vistas** marcam os mesmos avisos como lidos no CRM. O que é marcado no CRM some daqui. Os outros avisos do CRM não são mexidos.
+- Confere a cada 2 minutos, numa aba só; com todas as abas escondidas, a cada 5. O CRM só atualiza o sino dele quando a página é recarregada.
+- Os já vistos dos últimos 7 dias ficam embaixo, para consulta.
 
 ## 0.14.0.0
 

@@ -43,16 +43,16 @@ function payProgress(message){if(payState.busy){payState.note=message;payUI.stat
 
 
 const payMoney=v=>Number.isFinite(v)?'R$ '+v.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2}):'—';
-async function payTablePage(path,ncols,start,scope){
+async function payTablePage(path,ncols,start,scope,size=PAY_PAGE){
  const c=window.csrfData;if(!c?.token_name||!c.hash)throw Error('Token do CRM não encontrado. Recarregue a página.');
- const b=new URLSearchParams({draw:'1',start:String(start),length:String(PAY_PAGE),'search[value]':'','search[regex]':'false','order[0][column]':'0','order[0][dir]':'desc'});
+ const b=new URLSearchParams({draw:'1',start:String(start),length:String(size),'search[value]':'','search[regex]':'false','order[0][column]':'0','order[0][dir]':'desc'});
  for(let i=0;i<ncols;i++){b.set(`columns[${i}][data]`,String(i));b.set(`columns[${i}][searchable]`,'true');b.set(`columns[${i}][orderable]`,'true');}
  b.set(c.token_name,c.hash);
  const j=await readFinancialJSON('/admin/'+path,{method:'POST',body:b},scope);
  const rows=j.aaData??j.data,count=j.iTotalDisplayRecords??j.recordsFiltered??j.iTotalRecords??j.recordsTotal;
  if(j.iTotalDisplayRecords!=null&&j.recordsFiltered!=null&&+j.iTotalDisplayRecords!==+j.recordsFiltered)throw Error('Totais da listagem divergentes.');
  if(!Array.isArray(rows)||!/^\d+$/.test(String(count))||!Number.isSafeInteger(+count)||+count>20*PAY_PAGE)throw Error('Total da listagem não confirmado. Confira no CRM.');
- if(rows.length!==Math.min(PAY_PAGE,+count-start))throw Error('Página financeira incompleta. Atualize a leitura.');
+ if(rows.length!==Math.min(size,+count-start))throw Error('Página financeira incompleta. Atualize a leitura.');
  return {total:+count,rows:rows.map(row=>{
   if(!row||typeof row!=='object')throw Error('Formato de linha alterado.');
   const keys=Object.keys(row).filter(k=>/^\d+$/.test(k));

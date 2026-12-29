@@ -20,9 +20,9 @@
  const caminho=u=>{try{return new URL(u,location.href).pathname;}catch{return '';}};
  // Endereço sem números nem parâmetros: nada que identifique um cliente entra no registro.
  const rota=u=>{try{const x=new URL(u,location.href);return x.origin===location.origin?x.pathname.replace(/\/\d+(?=\/|$)/g,'/:n').replace(/^\/admin\/crm_kanban360\//,''):x.origin;}catch{return '?';}};
- // O que passa: GET, HEAD e as cinco listas que o CRM só entrega por POST.
- const LISTAS=/^\/admin\/(?:crm_kanban360\/kanban\/cards-status|(?:payments|invoices|contracts|clients)\/table(?:\/\d+)?)$/;
- const leitura=(m,u)=>m==='GET'||m==='HEAD'||m==='POST'&&LISTAS.test(caminho(u));
+ // O que passa: GET, HEAD e as seis listas que o CRM só entrega por POST. Marcar notificação como lida é GET no CRM, mas grava: não passa.
+ const LISTAS=/^\/admin\/(?:crm_kanban360\/kanban\/cards-status|staff\/notifications|(?:payments|invoices|contracts|clients)\/table(?:\/\d+)?)$/,GRAVA_POR_GET=/^\/admin\/misc\/(?:set_|mark_)/;
+ const leitura=(m,u)=>(m==='GET'||m==='HEAD')&&!GRAVA_POR_GET.test(caminho(u))||m==='POST'&&LISTAS.test(caminho(u));
  const troca=(o,k,v)=>Object.defineProperty(o,k,{configurable:true,value:v});
  const barra=(m,r,q='')=>{E.bloqueados.push({m,r,q});};
 
