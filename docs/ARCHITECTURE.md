@@ -71,7 +71,7 @@ O CRM atende **um pedido por vez** para cada login (limite do servidor, não nos
 | `janela/92-janela.js` | 33,4 | Regras de cada ação da cadência (`JN_ACTS`), Desfazer, proteção contra clique duplo (`uiTwice`) e a tabela antiga da cadência. |
 | `janela/93-entre-abas.js` | 2,8 | O que uma aba leu ou gravou passa para as outras, e o que você faz pelos botões do próprio CRM também (`jnCrmDid`). |
 | `comercial/85-resultados-do-crm.js` | 15 | Números da aba Resultados: vendas e perdas pela lista de oportunidades e leitura em bloco, contatos pelo histórico dos cards. Cópia em `sphubs-resultados-crm-v1`, que pode ser perdida sem prejuízo. |
-| `comercial/86-copia-na-pasta.js` | 10 | Cópia do histórico comercial e das vendas numa pasta escolhida pela pessoa (File System Access), e a volta do que faltar. |
+| `comercial/86-copia-na-pasta.js` | 17 | Banco numa pasta escolhida pela pessoa (File System Access): um arquivo por assunto (`cpBanks`), o mais novo por cima (`cpJoin`), e a volta do que faltar. |
 | `interface/95-gravar.js` | 18,2 | Perdido, tag, responsável e etapa pela fila; cards de todos do funil; card aberto por link. |
 | `interface/96-app.js` | 32,7 | As quatro abas e Ajustes. |
 | `interface/97-fichas.js` | 18,7 | As fichas de cada ação. |
@@ -147,7 +147,7 @@ Medições de 22 a 24/12/2026, só leitura ou em gravações feitas pelo Caio.
 
 ## O que fica guardado no navegador
 
-Nada de telefone, documento, e-mail ou conversa. Usuários diferentes têm chaves separadas (`sphubs-u<nº>|`).
+Nada de telefone, documento, e-mail ou conversa. Os arquivos da pasta escolhida em Ajustes (`86`) têm nome de cliente e texto das notas, e não ficam no navegador. Usuários diferentes têm chaves separadas (`sphubs-u<nº>|`).
 
 | Chave | Conteúdo |
 |---|---|
@@ -194,4 +194,4 @@ Fora da tela, um worker mantém o ritmo dos lotes; o resto pausa.
 3. Funções longas: `openSale`, `startNativeTrace`, `startGlobalSilence`, `resultSync`, `cadSync`, `followSync`.
 4. Os lotes conferem a permissão de mudar etapa pelo primeiro card. O CRM recusa os que não puderem, um a um.
 5. Nomes de atendentes e tags escritos no programa (`SAN_OWNERS`, `SAN_OWNER_TAG`, `IF_LEFT`). As etapas já vêm do CRM.
-6. A cópia do histórico (`86`) depende de a pessoa ligar e não leva o estado da cadência.
+6. O banco na pasta (`86`) depende de a pessoa ligar.

@@ -157,7 +157,7 @@ function jnTimelineOf(k,j){
  const t=j?.data||j,items=Array.isArray(t?.items)?t.items.filter(i=>i?.opportunity_id==null||id(i.opportunity_id)===k):null;
  if(!items||!items.length&&t.items.length)throw Error('Histórico do card #'+k+' sem confirmação.');
  const r=jnReadTimeline(items,cadCfg(),ME_ID,{text:payText,dayOf:cadHistDay});
- r.tries=rcTries(items,ME_ID,{text:payText,dayOf:cadHistDay});
+ r.tries=rcTries(items,ME_ID,{text:payText,dayOf:cadHistDay});cpNote(k,r.inter);
  r.others=Math.max(0,(Number(t.counts?.activity_pending)||0)-r.pend.length)+r.pend.filter(x=>!x.mine).length;
  return r;
 }
@@ -244,5 +244,5 @@ async function jnReadAll(force=false){
   }
   if(failed)jnRead.error=failed+(failed===1?' card não foi lido.':' cards não foram lidos.');
  }catch(e){if(e.halt)return;jnRead.error=e.message;fault('janela','leitura','ler','operacional',e,{recoverable:true});}
- finally{jnRead.running=false;jnRead.text='';jnSaveCards();jnDraw();}
+ finally{jnRead.running=false;jnRead.text='';jnSaveCards();jnDraw();cpSoon();}
 }

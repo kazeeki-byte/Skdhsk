@@ -89,7 +89,7 @@ function monCompute(){
  monState.groups=monGroups(monState.pays,monState.inv,done);monState.late=monLate(monState.inv,followDate(0),monState.pays);
 }
 // O que esta aba conferiu serve para as outras. Vai pela memória do navegador; nada além do número do pagamento é salvo.
-function monShare(full=false){const {round,at,next,bad,auto,pays,inv}=monState;jnTell('pagamentos',{round,at,next,bad,auto,verdicts:[...monVerdicts],found:[...monFound],...(full?{pays,inv}:{})});}
+function monShare(full=false){cpSoon();const {round,at,next,bad,auto,pays,inv}=monState;jnTell('pagamentos',{round,at,next,bad,auto,verdicts:[...monVerdicts],found:[...monFound],...(full?{pays,inv}:{})});}
 function monHear(m){
  if(!(m.round>=monState.round)||!m.pays&&m.round!==monState.round)return;
  const {round,at,next,bad,auto}=m;Object.assign(monState,{round,at,next,bad,auto,err:'',...(m.pays?{pays:m.pays,inv:m.inv}:{})});

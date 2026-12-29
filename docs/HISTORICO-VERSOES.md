@@ -6,11 +6,15 @@ O que mudou em cada versão do Gerenciador, da mais nova para a mais antiga. At�
 
 **Cópia do histórico no Google Drive**, em Ajustes. Desligada até a pessoa escolher a pasta.
 - Grava numa pasta do computador que o Google Drive sincroniza. Sem servidor e sem senha. Nada é enviado pelo Gerenciador: quem leva para a nuvem é o programa do Google.
-- Um arquivo por mês com o histórico comercial (inclui as respostas marcadas, que o CRM não tem) e um com as vendas, perdas e contatos já lidos. Sem nomes, telefones, documentos nem textos.
-- Um minuto depois de uma mudança, só o arquivo do mês que mudou é regravado.
+- Um arquivo por assunto, com um registro por card e o mais novo sempre por cima: clientes abertos, vendas e perdas, contatos dos clientes (texto das notas), pagamentos e faturas, cadência, resultados da cadência e ajustes. O histórico comercial fica num arquivo por mês.
+- Estes arquivos têm nome de cliente e texto das notas do CRM. Eles ficam só na pasta: no navegador, nada disso é salvo.
+- Card que sai da lista do CRM continua no arquivo, com o dia em que saiu.
+- Um minuto depois de uma mudança, só os arquivos que mudaram são regravados.
+- Dois computadores na mesma pasta: vale o registro que mudou por último.
 - Ao escolher uma pasta que já tem cópia, o que falta no navegador volta sozinho, sem duplicar. Vale para navegador limpo ou computador novo.
 - Se o Chrome tirar a permissão da pasta, um aviso aparece em Hoje e um clique em Ajustes libera.
-- Não volta da pasta: a situação "Respondeu" de cada cliente na aba Cadência. O registro da resposta volta e conta em Resultados.
+- Voltam para o navegador: histórico comercial, cadência (inclusive quem respondeu), resultados da cadência e ajustes. O resto é consulta, porque o CRM continua sendo a fonte.
+- Os contatos dos clientes entram conforme os históricos são lidos do CRM; card que não mudou só entra na próxima leitura dele.
 
 ## 0.14.0.0
 

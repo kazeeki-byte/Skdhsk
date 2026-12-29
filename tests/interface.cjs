@@ -287,10 +287,17 @@ const dentro=async p=>{const a=await p.j.locator('.tool').boundingBox(),v=p.view
   await escolhe(p);await p.b('Respondeu',{exact:true}).first().click();await p.aba('Resultados');await p.t(/^Lido no CRM/);for(let i=0;i<50&&!(await registros(p)).length;i++)await p.waitForTimeout(100);
   const antes=await registros(p);assert.ok(antes.some(e=>e.eventType==='resposta_confirmada'));
   await p.b('Ajustes').click();await print(p,'20-copia-desligada');await p.b(/^Cópia no Google Drive/).click();await p.t(/^Pasta copia\. Última cópia: /);await print(p,'21-copia-ligada');
-  let a=await pasta(p);const mes=Object.keys(a).find(n=>/^historico-137-\d{4}-\d{2}\.json$/.test(n));assert.equal(JSON.parse(a[mes]).eventos.length,antes.length);assert.equal(JSON.parse(a['vendas-e-perdas-137.json']).cards['301'].v,300);
-  assert.doesNotMatch(JSON.stringify(a),/Vale Verde|Padaria|Venda 301/,'nome de cliente na cópia');
+  let a=await pasta(p);const mes=Object.keys(a).find(n=>/^historico-137-\d{4}-\d{2}\.json$/.test(n));assert.equal(JSON.parse(a[mes]).eventos.length,antes.length);const banco=(a,n)=>JSON.parse(a[n+'-137.json']).registros;
+  assert.equal(banco(a,'vendas-e-perdas')['301'].valor,300);assert.equal(banco(a,'vendas-e-perdas')['301'].nome,'Venda 301');assert.equal(banco(a,'clientes-abertos')['202'].nome,'Padaria Dois Irmãos');
+  assert.ok(Object.values(banco(a,'contatos-dos-clientes')['201']).some(x=>/Retomada 1/.test(x.texto)));const [quem]=Object.entries(banco(a,'cadencia')).find(([,x])=>x.st==='respondeu');
+  assert.doesNotMatch(await p.evaluate(()=>Object.entries(localStorage).filter(([k])=>/copia/.test(k)).join()),/Vale Verde|Padaria|Venda 301/,'nome de cliente no navegador');
+  // Uma mudança nova sobrescreve o registro do card, sem criar outro.
+  const total=Object.keys(banco(a,'cadencia')).length;s.cards.get('202').nome='Padaria Nova';s.cards.get('202').lock++;s.cards.get('202').mudou=now();await p.b('Atualizar').click();await p.waitForTimeout(500);await p.lido();
+  await p.b(/^Cópia no Google Drive/).click();for(let i=0;i<50&&banco(a,'clientes-abertos')['202'].nome!=='Padaria Nova';i++){await p.waitForTimeout(100);a=await pasta(p).catch(()=>a);}
+  assert.equal(banco(a,'clientes-abertos')['202'].nome,'Padaria Nova');assert.equal(Object.keys(banco(a,'cadencia')).length,total);
   await limpa(p);await p.recarregar();await escolhe(p);assert.equal((await registros(p)).length,0);
   await p.b('Ajustes').click();await p.b(/^Cópia no Google Drive/).click();await p.t(/(voltou|voltaram) de lá/);assert.deepEqual((await registros(p)).map(e=>e.eventId).sort(),antes.map(e=>e.eventId).sort());
+  assert.equal(await p.evaluate(q=>{const [f,k]=q.split(':');return JSON.parse(localStorage.getItem('sphubs-cadencia-v085'))[f][k].st;},quem),'respondeu','a situação da cadência não voltou');
   await p.b(/^Cópia no Google Drive/).click();await p.waitForTimeout(800);assert.equal((await registros(p)).length,antes.length);assert.equal(JSON.parse((await pasta(p))[mes]).eventos.length,antes.length,'duplicou');
   // Depois de recarregar, a pasta continua ligada sem pedir nada.
   await p.recarregar();await p.b('Ajustes').click();await p.t(/^Pasta copia\. Última cópia: /);

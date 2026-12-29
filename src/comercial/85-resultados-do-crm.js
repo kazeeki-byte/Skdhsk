@@ -108,7 +108,7 @@ async function rcClosed(status,force){
   const html=await dsListPage(status,page);let got;
   // Total múltiplo de 100: a página seguinte vem sem a tabela. Na primeira, tabela ausente é mudança do CRM e não pode apagar o que já foi lido.
   try{got=jnListRows(html);}catch(e){if(page>1&&!/<tr[^>]*>[^]*detail\/\d/.test(html))break;throw e;}
-  for(const x of got.list)if(DEFAULTS[x.p]&&x.owner&&dsMine(x.owner))seen.set(x.id,x.valor);
+  for(const x of got.list)if(DEFAULTS[x.p]&&x.owner&&dsMine(x.owner)){seen.set(x.id,x.valor);cp.names.set(x.id,x.nome);}
   if(got.rows<100||!got.list.length)break;
  }
  const have=rcData().cards,now=Date.now(),recent=followDate(-35);
