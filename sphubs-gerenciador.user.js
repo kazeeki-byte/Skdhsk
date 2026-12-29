@@ -10108,7 +10108,7 @@ function avOpen(){if(ifV.min)ifFold();ifTab('avisos');}
 function avCrm(g){avSee(g.ids);if(!window.open('/admin/'+(g.k==='ass'?'contracts/contract/':'payments/payment/')+g.ref,'_blank'))throw Error('O Chrome bloqueou a nova aba. Permita pop-ups do CRM e tente de novo.');}
 async function avCard(g){
  ifSay('Procurando o card de '+g.who.name+'…');const c=monCard({day:'9999'},(await monFind(g.who.client,g.who.name)).cards);
- if(!c)throw Error('Não achei o card deste cliente no Kanban.');avSee(g.ids);await ifOpenCard(c.id,c.p);
+ if(!c)throw Error('Não achei o card deste cliente no Kanban. Toque no nome para ver '+(g.k==='ass'?'o contrato.':'o pagamento.'));avSee(g.ids);await ifOpenCard(c.id,c.p);
 }
 function avRow(m,g){
  const day=g.at.slice(0,10),n=ifGap(followDate(0),day),r=el('div',undefined,m,'cad'),t=el('div',undefined,r,'row0'),what=g.k==='ass'?'Assinou o contrato':g.refs.length>1?'Pagou '+g.refs.length+' faturas':'Pagou',b=ifB(t,'',()=>avCrm(g),'nm','v'+g.ids[0]);
