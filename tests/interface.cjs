@@ -278,5 +278,34 @@ const dentro=async p=>{const a=await p.j.locator('.tool').boundingBox(),v=p.view
   await p.b(/^Quando sugerir perdido/).click();await p.ficha.getByRole('button',{name:'Mais, Tentativas feitas'}).click();await p.ficha.getByRole('button',{name:'Salvar'}).click();await p.t(/6 tentativas/);
   await p.b(/^Voltar ao painel antigo/).click();const old=p.locator('#sphubs-carteira-v02');await old.getByRole('button',{name:'Meu dia',exact:true}).waitFor();assert.equal(await p.j.isVisible(),false);await old.getByRole('button',{name:'Interface nova'}).click();await p.b('Recolher').waitFor();assert.equal(await old.isVisible(),false);
  });
+ // Notificações do CRM: 60 no total, com 1 contrato e 3 pagamentos no meio de tarefas e faturas visualizadas.
+ const br=d=>d.split('-').reverse().join('/'),aviso=(id,link,description,n=0,lido='0')=>({id:String(id),link,description,isread:'1',isread_inline:lido,date:'x',full_date:br(day(-n))+' 10:'+String(id%60).padStart(2,'0')+':00'});
+ const avisos=()=>[aviso(900,'contracts/contract/70','Contrato com assunto <b>PGR</b> foi assinado pelo cliente'),aviso(899,'#taskid=5','comentou a tarefa'),aviso(898,'payments/payment/90','Novo pagamento de fatura'),aviso(897,'payments/payment/91','Novo pagamento de fatura'),aviso(896,'invoices/list_invoices/8','Uma fatura foi visualizada'),...Array.from({length:40},(_,i)=>aviso(890-i,'#taskid='+i,'atribuida uma tarefa',1)),aviso(800,'payments/payment/92','Novo pagamento de fatura',2),aviso(799,'payments/payment/80','Novo pagamento de fatura',3,'1'),...Array.from({length:13},(_,i)=>aviso(700-i,'payments/payment/'+i,'Novo pagamento de fatura',9))];
+ const tabelas=p=>p.context().route(/\/admin\/(payments|contracts)\/table|\/crm_kanban360\/opportunities\?q=/,r=>{const u=r.request().url(),cl=(c,n)=>'<a href="https://teste.invalid/admin/clients/client/'+c+'">'+n+'</a>';
+  if(/opportunities/.test(u))return r.fulfill({contentType:'text/html',body:'<table><tbody></tbody></table>'});
+  const rows=/payments/.test(u)?[[90,1,'ALFA'],[91,1,'ALFA'],[92,2,'BETA'],[80,2,'BETA']].map(([k,c,n])=>['<a href="/admin/payments/payment/'+k+'">'+k+'</a>','<a href="/admin/invoices/list_invoices/1">F</a>','PIX','E',cl(c,n),'R$100,00',br(day(0))]):[['70','<a href="https://teste.invalid/admin/contracts/contract/70">PGR + PCMSO</a>',cl(3,'GAMA'),'PGR','R$400,00',br(day(0)),br(day(365)),'','<span>Assinado</span>']];
+  return r.fulfill({json:{recordsFiltered:rows.length,data:rows}});});
+ const sino=p=>p.j.locator('.bell b');
+ await test('Avisos: o sino mostra só assinaturas e pagamentos, com nome, e Visto marca também no CRM',{s:crm(base(),{avisos:avisos()})},async(p,s)=>{
+  await tabelas(p);await sino(p).getByText('4',{exact:true}).waitFor({timeout:40000});await p.b('Recolher').click();assert.equal(await sino(p).isVisible(),true,'número some com a janela recolhida');await print(p,'12-sino-recolhido');
+  await p.b('4 avisos sem ver').click();await p.t('GAMA');await p.t('Assinou o contrato: PGR + PCMSO');await p.t(/^Pagou 2 faturas, R\$\s200,00$/);await print(p,'13-avisos');assert.equal(await p.j.getByText(/tarefa|visualizada/).count(),0);assert.equal((s.vistos||[]).length,0,'ler marcou alguma coisa');
+  await p.linha('GAMA').getByRole('button',{name:'Visto'}).click();await sino(p).getByText('3',{exact:true}).waitFor();await p.waitForTimeout(800);assert.deepEqual(s.vistos,['900']);
+  await p.b('Marcar todas como vistas').click();await p.t('Nenhum aviso novo');await p.waitForTimeout(1500);assert.equal(await sino(p).isVisible(),false);assert.deepEqual([...s.vistos].sort(),['800','897','898','900']);assert.equal(s.avisos.filter(x=>/task|invoices/.test(x.link)&&x.isread_inline==='1').length,0,'marcou aviso que não é da central');
+  await print(p,'14-avisos-vistos');await p.recarregar();await p.waitForTimeout(1000);assert.equal(await sino(p).isVisible(),false);assert.equal(s.posts.length,0);
+ });
+ await test('Avisos: chega um novo, o que foi marcado no CRM some, e a falha diz o motivo sem apagar nada',{s:crm(base(),{avisos:avisos()})},async(p,s)=>{
+  await tabelas(p);await sino(p).getByText('4',{exact:true}).waitFor({timeout:40000});await p.b('4 avisos sem ver').click();
+  s.avisos.unshift(aviso(901,'payments/payment/93','Novo pagamento de fatura'));s.avisos.find(x=>x.id==='800').isread_inline='1';const antes=s.log.length;await p.b('Atualizar').click();await p.t('Pagamento nº 93');await sino(p).getByText('4',{exact:true}).waitFor();assert.ok(s.log.slice(antes).filter(x=>/notifications/.test(x.url)).length<=4);
+  s.avisosFora=true;await p.b('Atualizar').click();await p.t(/^Não conferido\./);await p.t('Pagamento nº 93');s.avisosFora=false;await p.evaluate(()=>{for(const k of Object.keys(localStorage))if(/^sphubs-net/.test(k))localStorage.removeItem(k);});
+  await p.evaluate(()=>jQuery.ajax({url:'/admin/misc/mark_all_notifications_as_read_inline/'}));await p.t('Nenhum aviso novo');assert.equal((s.vistos||[]).length,0);
+ });
+ await test('Avisos: visto que o CRM não guardou é enviado de novo, no máximo 3 vezes, e continua visto aqui',{s:crm(base(),{avisos:avisos(),vistoFalha:true})},async(p,s)=>{
+  await tabelas(p);await sino(p).getByText('4',{exact:true}).waitFor({timeout:40000});await p.b('4 avisos sem ver').click();await p.t('GAMA');await p.linha('GAMA').getByRole('button',{name:'Visto'}).click();await sino(p).getByText('3',{exact:true}).waitFor();
+  for(let i=0;i<5;i++){await p.waitForTimeout(900);await p.b('Atualizar').click();await p.j.getByText(/^Conferido às/).waitFor();}await p.waitForTimeout(900);assert.deepEqual(s.vistos,['900','900','900']);await sino(p).getByText('3',{exact:true}).waitFor();
+ });
+ await test('Avisos: duas abas, uma lê por vez e o visto de uma vale na outra',{s:crm(base(),{avisos:avisos()})},async(p,s)=>{
+  await tabelas(p);await sino(p).getByText('4',{exact:true}).waitFor({timeout:40000});const {aba}=require('./crm-ficticio.cjs'),q=await aba(p.context(),s),antes=s.log.filter(x=>/notifications/.test(x.url)).length;await sino(q).getByText('4',{exact:true}).waitFor();await q.waitForTimeout(12000);assert.equal(s.log.filter(x=>/notifications/.test(x.url)).length,antes,'a segunda aba leu tudo de novo');
+  await q.b('4 avisos sem ver').click();await q.b('Marcar todas como vistas').click();await p.waitForTimeout(1500);assert.equal(await sino(p).isVisible(),false);await q.close();
+ });
  await browser.close();if(ruim){console.error(ruim+' cenário(s) falharam');process.exit(1);}
 })().catch(e=>{console.error(e);process.exit(1);});

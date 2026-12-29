@@ -6,8 +6,8 @@ Para quem abrir este projeto sem ter visto as conversas anteriores. Situação e
 
 | | |
 |---|---|
-| Em uso | 0.13.0.0, na `main`, publicada em 28/12/2026 ([PR 89](https://github.com/kazeeki-byte/Skdhsk/pull/89)) |
-| Em seguida | 0.13.1.0, filtro Duplicados na aba Clientes ([PR 90](https://github.com/kazeeki-byte/Skdhsk/pull/90)). Vale quando entrar na `main` |
+| Em uso | 0.14.0.0, na `main`, publicada em 28/12/2026 ([PR 91](https://github.com/kazeeki-byte/Skdhsk/pull/91)) |
+| Em seguida | 0.16.0.0, central de avisos. Vale quando entrar na `main`. A 0.15.0.0 (cópia no Google Drive, PR 92) mexe em arquivos em comum: a que entrar depois precisa ser juntada e ganhar número maior |
 | Versão anterior | 0.11.1.1 (commit `8901374`) |
 | O que já foi visto no CRM real | a leitura inteira, sem erro, e, em 27/12, 14 gravações certas: entrar na cadência (1), tag (1) e reagendar em lote (12) |
 | O que falta | conferir a primeira gravação real de cada tipo, pelo roteiro da parte J do [relatório final](RELATORIO-FINAL.md) |

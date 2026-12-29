@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         SPHubs - Gerenciador de Carteira
 // @namespace    caio-sp-segmed
-// @version      0.14.0.0
+// @version      0.16.0.0
 // @description  Atendimento por card com cadência de retomadas, retomada de marcados, preservação do retorno, rascunhos e conferência financeira
 // @match        https://app.crmsphubs.com.br/admin/*
 // @run-at       document-idle
@@ -62,7 +62,7 @@ const storageKey=e=>ownKey(ME_ID,e.key);
 // Se alguém trocou de login em outra aba, esta página ainda é do usuário anterior: não grava.
 function assertSameUser(b){if(b?.current_staff_id!=null&&String(b.current_staff_id)!==ME_ID)throw Error('O login do CRM mudou. Recarregue a página.');}
 // 0.9.1.0: configuração central. Versão num lugar só (a identidade do usuário fica em 09-usuario.js); as conferências de identidade continuam onde estavam.
-const VERSION='0.14.0.0';
+const VERSION='0.16.0.0';
 // 0.9.1.0: registro central de falhas. Guarda só o que ajuda a diagnosticar: quando, versão, módulo, operação, etapa,
 // categoria (critica | operacional | visual), um código técnico, se a operação pode ser recuperada e quantas vezes repetiu.
 // Não guarda nomes, telefones, valores, respostas do CRM nem tokens: o texto do erro perde números, aspas e trechos longos.
@@ -6498,16 +6498,16 @@ function payProgress(message){if(payState.busy){payState.note=message;payUI.stat
 
 
 const payMoney=v=>Number.isFinite(v)?'R$ '+v.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2}):'—';
-async function payTablePage(path,ncols,start,scope){
+async function payTablePage(path,ncols,start,scope,size=PAY_PAGE){
  const c=window.csrfData;if(!c?.token_name||!c.hash)throw Error('Token do CRM não encontrado. Recarregue a página.');
- const b=new URLSearchParams({draw:'1',start:String(start),length:String(PAY_PAGE),'search[value]':'','search[regex]':'false','order[0][column]':'0','order[0][dir]':'desc'});
+ const b=new URLSearchParams({draw:'1',start:String(start),length:String(size),'search[value]':'','search[regex]':'false','order[0][column]':'0','order[0][dir]':'desc'});
  for(let i=0;i<ncols;i++){b.set(`columns[${i}][data]`,String(i));b.set(`columns[${i}][searchable]`,'true');b.set(`columns[${i}][orderable]`,'true');}
  b.set(c.token_name,c.hash);
  const j=await readFinancialJSON('/admin/'+path,{method:'POST',body:b},scope);
  const rows=j.aaData??j.data,count=j.iTotalDisplayRecords??j.recordsFiltered??j.iTotalRecords??j.recordsTotal;
  if(j.iTotalDisplayRecords!=null&&j.recordsFiltered!=null&&+j.iTotalDisplayRecords!==+j.recordsFiltered)throw Error('Totais da listagem divergentes.');
  if(!Array.isArray(rows)||!/^\d+$/.test(String(count))||!Number.isSafeInteger(+count)||+count>20*PAY_PAGE)throw Error('Total da listagem não confirmado. Confira no CRM.');
- if(rows.length!==Math.min(PAY_PAGE,+count-start))throw Error('Página financeira incompleta. Atualize a leitura.');
+ if(rows.length!==Math.min(size,+count-start))throw Error('Página financeira incompleta. Atualize a leitura.');
  return {total:+count,rows:rows.map(row=>{
   if(!row||typeof row!=='object')throw Error('Formato de linha alterado.');
   const keys=Object.keys(row).filter(k=>/^\d+$/.test(k));
@@ -9970,6 +9970,164 @@ function rcLook(){
  if(rc.running||now<rc.next||rc.began&&now-rc.began<RC_GAP&&!rcTodo().length||traffic.paused('batch')||scanning||busy||jnRun.job)return;
  if(rcOld()||rcTodo().length)rcRun();
 }
+// 0.16.0.0: central de avisos. O sino da janela mostra só o que interessa das notificações do CRM: contrato assinado pelo cliente e pagamento de fatura.
+// Lê a mesma lista da página "Visualizar todas as notificações" (POST staff/notifications, 15 por página, 0,5 s; visto no CRM real em 29/12/2026). Ler não marca
+// nada como lido. "Visto" é a bolinha do próprio CRM (isread_inline): o que se marca aqui fica lido lá, e o que se marca lá some daqui. Nada além dos avisos
+// mostrados é marcado; tarefa, comentário e fatura visualizada ficam como estão no CRM.
+// No navegador ficam só números e horas (sphubs-avisos-v1). Nome, valor e assunto vêm das listagens do CRM e ficam na memória da aba.
+// <pure:avisos>
+const AV_DAYS=7;
+// Um aviso do CRM → {id,k,ref,at,seen}, ou null quando o assunto não interessa. k: 'pag' = pagamento, 'ass' = assinatura.
+function avOf(x){
+ const m=/(?:^|\/)(payments\/payment|contracts\/contract)\/(\d+)\/?$/.exec(String(x?.link||'')),d=/^(\d{2})\/(\d{2})\/(\d{4}) (\d{2}:\d{2})/.exec(String(x?.full_date||''));
+ if(!m||!d||m[1]==='contracts/contract'&&!/assinad[oa]\b/i.test(String(x.description||'')))return null;
+ return {id:String(x.id),k:m[1]==='contracts/contract'?'ass':'pag',ref:m[2],at:d[3]+'-'+d[2]+'-'+d[1]+' '+d[4],seen:String(x.isread_inline)==='1'};
+}
+// Junta o que já se sabia com o que acabou de ser lido. Visto não volta a ser não visto. Sai o que passou de 7 dias.
+function avMerge(old,got,since){
+ const map=new Map(old.map(x=>[x.id,x]));for(const x of got)map.set(x.id,{...x,seen:x.seen||!!map.get(x.id)?.seen});
+ return [...map.values()].filter(x=>x.at.slice(0,10)>=since).sort((a,b)=>b.at.localeCompare(a.at)||+b.id-+a.id);
+}
+// Linhas da tela: um contrato é uma linha só (o CRM às vezes repete o aviso); pagamentos do mesmo cliente no mesmo dia também (parcelas).
+function avGroups(list,names){
+ const map=new Map();
+ for(const x of list){
+  const who=names.get(x.k+x.ref),k=x.k==='pag'&&who?.client?'pag|'+who.client+'|'+x.at.slice(0,10)+'|'+x.seen:x.k+x.ref+'|'+x.seen,g=map.get(k);
+  if(!g){map.set(k,{key:k,k:x.k,ref:x.ref,at:x.at,seen:x.seen,ids:[x.id],refs:[x.ref],who,total:who?.value||0});continue;}
+  g.ids.push(x.id);if(!g.refs.includes(x.ref)){g.refs.push(x.ref);g.total=Math.round((g.total+(who?.value||0))*100)/100;}
+ }
+ return [...map.values()];
+}
+const avCount=list=>new Set(list.filter(x=>!x.seen).map(x=>x.k+x.ref)).size;
+// </pure:avisos>
+const AV_KEY='sphubs-avisos-v1',AV_SENT='sphubs-avisos-enviar-v1',AV_EVERY=12e4,AV_FULL=18e5,AV_PAGES=40;
+const av={busy:false,err:'',next:Date.now()+6000,more:false,tries:new Map(),sent:new Set(),asked:new Set(),looking:false,sending:false};
+const avNames=new Map(); // 'pag3765' → {client,name,value,doc}
+let avRaw=null,avValue=null;
+// Registro estragado vale como primeira vez: lê os 7 dias de novo, nunca esconde.
+function avData(){
+ const raw=localStorage.getItem(AV_KEY);if(avValue&&raw===avRaw)return avValue;let v=null;
+ try{v=JSON.parse(raw||'null');}catch{}
+ const ok=v&&Array.isArray(v.list)&&v.list.every(x=>/^\d+$/.test(x?.id)&&/^\d+$/.test(x.ref)&&['pag','ass'].includes(x.k)&&/^\d{4}-\d\d-\d\d \d\d:\d\d$/.test(x.at));
+ avRaw=raw;return avValue=ok?{at:+v.at||0,full:+v.full||0,top:+v.top||0,list:v.list}:{at:0,full:0,top:0,list:[]};
+}
+function avSave(v){try{localStorage.setItem(AV_KEY,JSON.stringify(v));}catch(e){avRaw=localStorage.getItem(AV_KEY);avValue=v;fault('avisos','lista','salvar','operacional',e,{recoverable:true});}}
+// Vistos aqui que o CRM ainda não confirmou.
+function avSent(){try{const v=JSON.parse(localStorage.getItem(AV_SENT)||'[]');return Array.isArray(v)?v.filter(x=>/^\d+$/.test(x)):[];}catch{return [];}}
+function avSentPut(ids){try{localStorage.setItem(AV_SENT,JSON.stringify([...new Set(ids)]));}catch(e){fault('avisos','visto','salvar','operacional',e,{recoverable:true});}}
+async function avPage(page){
+ const c=window.csrfData;if(!c?.token_name||!c.hash)throw Error('Token do CRM não encontrado. Recarregue a página.');
+ const j=await readFinancialJSON('/admin/staff/notifications',{method:'POST',body:new URLSearchParams({page:String(page),[c.token_name]:c.hash})},'auto');
+ if(!Array.isArray(j)||j.some(x=>!/^\d+$/.test(String(x?.id))||!('link' in x)||!('isread_inline' in x)||!('full_date' in x)))throw Error('O CRM mudou a lista de notificações.');
+ return j;
+}
+// Lê do mais novo para trás. Conferência comum: até o último aviso já conhecido. De meia em meia hora (ou no Atualizar): até o mais antigo ainda não visto, para
+// saber o que foi marcado direto no CRM. Primeira vez: os 7 dias, umas 20 páginas, com respiro entre elas para não segurar as outras leituras.
+async function avRead(force){
+ const v=avData(),since=followDate(-AV_DAYS),full=force||Date.now()-v.full>AV_FULL,ids=[...avSent(),...(full?v.list.filter(x=>!x.seen).map(x=>x.id):[])],stop=v.at?Math.min(v.top,...ids.map(Number)):0,got=[],seen=new Set(),sent=[...av.sent];let top=v.top;
+ for(let page=0;page<AV_PAGES;page++){
+  const rows=await avPage(page);
+  for(const x of rows){top=Math.max(top,+x.id);if(String(x.isread_inline)==='1')seen.add(String(x.id));const a=avOf(x);if(a)got.push(a);}
+  if(!rows.length||rows.some(x=>+x.id<=stop))break;
+  const d=/^(\d{2})\/(\d{2})\/(\d{4})/.exec(rows.at(-1).full_date);if(d&&d[3]+'-'+d[2]+'-'+d[1]<since)break;
+  if(page>1)await wait(500);
+ }
+ // Lê de novo antes de gravar: a pessoa pode ter marcado algum como visto enquanto a leitura andava.
+ const now=avData();avSave({at:Date.now(),full:full?Date.now():now.full,top,list:avMerge(now.list,got,since)});
+ const left=avSent().filter(k=>!seen.has(k)&&now.list.some(x=>x.id===k&&x.at.slice(0,10)>=since)&&(av.tries.get(k)||0)<3);avSentPut(left);for(const k of sent)av.sent.delete(k);
+}
+// Avisa o CRM dos vistos, um por um, pelo mesmo pedido da bolinha de lá. Quem confirma é a leitura seguinte; sem confirmação, tenta até 3 vezes.
+async function avSend(){
+ if(av.sending)return;av.sending=true;
+ try{
+  await navigator.locks.request('sphubs-avisos-envio',{ifAvailable:true},async lock=>{
+   if(!lock)return;
+   for(let k;(k=avSent().find(x=>!av.sent.has(x)&&(av.tries.get(x)||0)<3));){
+    if(traffic.paused('auto'))return;av.sent.add(k);av.tries.set(k,(av.tries.get(k)||0)+1);
+    await traffic.read(()=>performRead('/admin/misc/set_notification_read_inline/'+k,{},'auto','text'),'auto');avBell([k]);
+   }
+  });
+ }catch(e){fault('avisos','visto','enviar','operacional',e,{recoverable:true});}
+ finally{av.sending=false;}
+}
+// O menu do sino do CRM, nesta aba, acompanha.
+function avBell(ids){for(const k of ids)for(const e of document.querySelectorAll('.notification-wrapper[data-notification-id="'+k+'"]')){e.querySelector('.notification-handler')?.classList.remove('unread-notification');e.querySelector('.not-mark-as-read-inline')?.remove();}}
+function avSee(ids,tell=true){
+ const v=avData(),set=new Set(ids),hit=v.list.filter(x=>set.has(x.id)&&!x.seen).map(x=>x.id);if(!hit.length)return;
+ avSave({...v,list:v.list.map(x=>set.has(x.id)?{...x,seen:true}:x)});
+ if(tell){avSentPut([...avSent(),...hit]);avSend();}
+ ifDrawNow();
+}
+async function avRun(force=false){
+ if(av.busy)return;av.busy=true;ifDraw();
+ try{
+  await navigator.locks.request('sphubs-avisos',force?{}:{ifAvailable:true},async lock=>{
+   if(!lock||!force&&Date.now()-avData().at<AV_EVERY)return;
+   await avRead(force);av.err='';
+  });
+  av.next=Date.now()+5000;if(avSent().length)avSend();
+ }catch(e){av.err=e.message;av.next=Date.now()+3e5;fault('avisos','lista','ler','operacional',e,{recoverable:true});}
+ finally{av.busy=false;ifDraw();}
+}
+// Quem pagou e quem assinou: o aviso do CRM não diz. Vem das 100 linhas mais novas de Pagamentos e de Contratos; o que não estiver lá aparece sem o nome.
+async function avLook(){
+ if(av.looking)return;const need=k=>avData().list.filter(x=>x.k===k&&!avNames.has(k+x.ref)&&!av.asked.has(k+x.ref));
+ for(const p of monState.pays||[])avNames.set('pag'+p.id,{client:p.client,name:p.name,value:p.amount,doc:''});
+ if(!need('pag').length&&!need('ass').length)return;av.looking=true;
+ try{
+  for(const [k,path,n] of [['pag','payments/table',7],['ass','contracts/table',9]]){
+   const miss=need(k);if(!miss.length)continue;
+   for(const {html,cells} of (await payTablePage(path,n,0,'auto',100)).rows){
+    const ref=k==='pag'?(html.match(/\/payments\/payment\/(\d+)/)||[])[1]:id(cells[0]),client=payClientOf(html);if(!ref||!client)continue;
+    const t=document.createElement('template');t.innerHTML=html;const doc=k==='ass'?norm([...t.content.querySelectorAll('a[href]')].find(a=>/\/admin\/contracts\/contract\/\d+$/.test(a.getAttribute('href')))?.textContent):'';
+    avNames.set(k+ref,{client,name:monName(html)||'Cliente '+client,value:payNum(cells.find(c=>/R\$/.test(c))||'')||0,doc});
+   }
+   for(const x of miss)av.asked.add(k+x.ref);
+  }
+ }catch(e){av.lookAt=Date.now()+6e4;fault('avisos','nomes','ler','operacional',e,{recoverable:true});}
+ finally{av.looking=false;ifDraw();}
+}
+// Uma aba confere por todas: a hora da última fica no registro. Aba escondida só entra quando nenhuma à vista conferiu.
+function avTick(){
+ if(!ifOn()||!ifUI||av.busy||Date.now()<av.next||traffic.paused('auto')||scanning||busy||jnRun.running||ifV.feeding&&Date.now()<av.next+12e4)return;
+ if(Date.now()-avData().at>=AV_EVERY+(document.hidden?18e4:0))avRun();
+}
+setInterval(avTick,5000);
+window.addEventListener('storage',e=>{const k=storageKey(e);if(k===null||k===AV_KEY)ifDraw();});
+// Bolinha ou "Marcar todas como lidas" clicadas no próprio CRM: somem daqui na hora.
+if(typeof window.jQuery==='function')window.jQuery(document).on('ajaxSuccess.sphubsAvisos',(_e,_x,opts)=>{
+ try{const m=/\/admin\/misc\/(?:set_notification_read_inline\/(\d+)|(mark_all_notifications_as_read_inline))\/?$/.exec(new URL(opts.url,location.href).pathname);if(m)avSee(m[2]?avData().list.map(x=>x.id):[m[1]],false);}catch{}
+});
+// ---------- Tela ----------
+function avSays(){const at=avData().at;return av.busy?'Conferindo as notificações do CRM…':av.err?'Não conferido. '+av.err:at?'Conferido às '+new Date(at).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}):'A primeira conferência começa em alguns segundos.';}
+function avBadge(){
+ const n=avCount(avData().list),b=ifUI.bellN,t=n>99?'99+':String(n);b.hidden=!n;ifText(b,t);
+ const label=n?ifS(n,'aviso sem ver','avisos sem ver'):'Avisos';if(ifUI.bell.title!==label){ifUI.bell.title=label;ifUI.bell.setAttribute('aria-label',label);}
+}
+function avOpen(){if(ifV.min)ifFold();ifTab('avisos');}
+function avCrm(g){avSee(g.ids);if(!window.open('/admin/'+(g.k==='ass'?'contracts/contract/':'payments/payment/')+g.ref,'_blank'))throw Error('O Chrome bloqueou a nova aba. Permita pop-ups do CRM e tente de novo.');}
+async function avCard(g){
+ ifSay('Procurando o card de '+g.who.name+'…');const c=monCard({day:'9999'},(await monFind(g.who.client,g.who.name)).cards);
+ if(!c)throw Error('Não achei o card deste cliente no Kanban. Toque no nome para ver '+(g.k==='ass'?'o contrato.':'o pagamento.'));avSee(g.ids);await ifOpenCard(c.id,c.p);
+}
+function avRow(m,g){
+ const day=g.at.slice(0,10),n=ifGap(followDate(0),day),r=el('div',undefined,m,'cad'),t=el('div',undefined,r,'row0'),what=g.k==='ass'?'Assinou o contrato':g.refs.length>1?'Pagou '+g.refs.length+' faturas':'Pagou',b=ifB(t,'',()=>avCrm(g),'nm','v'+g.ids[0]);
+ b.title=g.k==='ass'?'Ver o contrato no CRM':'Ver o pagamento no CRM';
+ el('strong',g.who?.name||(g.k==='ass'?'Contrato nº '+g.ref:'Pagamento nº '+g.ref),b);el('small',what+(g.k==='ass'?g.who?.doc?': '+g.who.doc:'':g.total?', '+payMoney(g.total):''),b);
+ el('span',(n===0?'Hoje':n===1?'Ontem':dm(day))+', '+g.at.slice(11),t,'when');
+ if(g.seen&&!g.who)return;const w=el('div',undefined,r,'two');
+ if(g.who)ifB(w,'Abrir card',()=>avCard(g),'sec','vc'+g.ids[0]);else ifB(w,'Ver no CRM',()=>avCrm(g),'sec','vc'+g.ids[0]);
+ if(!g.seen)ifB(w,'Visto',()=>{if(!uiTwice)avSee(g.ids);},'sec','vv'+g.ids[0]);
+}
+function ifAvisos(m){
+ const v=avData(),news=v.list.filter(x=>!x.seen),old=avGroups(v.list.filter(x=>x.seen),avNames),n=avCount(v.list);if(!(av.lookAt>Date.now()))avLook();
+ if(!v.at){el('p',av.err?'Não consegui ler as notificações do CRM. Toque em Atualizar para tentar de novo.':'Lendo as notificações dos últimos 7 dias…',m);return;}
+ const h=el('div',undefined,m,'hd line');el('strong',n?n+' sem ver':'Nenhum aviso novo',h);
+ if(n)ifB(h,'Marcar todas como vistas',()=>{if(!uiTwice)avSee(news.map(x=>x.id));},'sec','all');
+ for(const g of avGroups(news,avNames))avRow(m,g);
+ if(!old.length)return;el('h2','Já vistos, últimos 7 dias',m);for(const g of old.slice(0,av.more?old.length:5))avRow(m,g);
+ if(old.length>5)ifB(ifWrap(m),av.more?'Mostrar menos':'Ver todos os '+old.length,()=>{av.more=!av.more;ifDrawNow();});
+}
 // 0.11.0.0: interface nova. Esta parte leva para a mesma fila de gravação (91-gravacao.js) o que antes só existia em lote no painel antigo:
 // marcar perdido e mudar tag, responsável e etapa. São os mesmos pedidos do CRM usados no Saneamento e nos Perdidos em lote.
 // Cada card é relido antes de gravar e conferido depois. Perda enviada e não confirmada nunca é reenviada.
@@ -10263,7 +10421,7 @@ const ifRenewDue=()=>new Map((driveBatch?.results||[]).filter(x=>x.due).map(x=>[
 function ifSay(t,ms=5000){ifV.msg=t;ifV.until=Date.now()+ms;ifFoot();}
 let ifSeen='';
 function ifFoot(){
- const u=ifUI;if(!u||!ifOn())return;
+ const u=ifUI;if(!u||!ifOn())return;avBadge();
  const q=jnQueue(),err=q.filter(j=>j.st==='erro').length,n=q.length-err,late=q.filter(j=>j.later).length,cur=q.find(j=>j.jid===jnRun.job);
  if(jnView.msg!==ifSeen){
   ifSeen=jnView.msg;
@@ -10304,10 +10462,10 @@ function ifDrawNow(){
   ifFoot();
   if(!ifV.min){
    for(const [k,b] of u.tabs)b.className='nav'+(ifV.tab===k?' on':'');
-   ifText(u.title,{hoje:'Hoje, '+dm(followDate(0)),clientes:'Clientes',cadencia:'Cadência',resultados:'Resultados',ajustes:'Ajustes'}[ifV.tab]);ifText(u.funil,ifV.p==='2'?'Renovações':'Comercial');
-   ifText(u.read,ifReadText());ifText(u.reload,jnRead.running||ifRead.busy?'Parar':'Atualizar');
+   ifText(u.title,{hoje:'Hoje, '+dm(followDate(0)),clientes:'Clientes',cadencia:'Cadência',resultados:'Resultados',ajustes:'Ajustes',avisos:'Avisos'}[ifV.tab]);u.funil.hidden=ifV.tab==='avisos';ifText(u.funil,ifV.p==='2'?'Renovações':'Comercial');
+   if(ifV.tab==='avisos'){ifText(u.read,avSays());ifText(u.reload,'Atualizar');}else{ifText(u.read,ifReadText());ifText(u.reload,jnRead.running||ifRead.busy?'Parar':'Atualizar');}
    const a=ifUI.sh.activeElement,fk=a?.dataset?.fk||'',sel=a&&a.type==='search'?[a.selectionStart,a.selectionEnd]:null,top=u.main.scrollTop;
-   u.main.replaceChildren();({hoje:ifHoje,clientes:ifClientes,cadencia:ifCadencia,resultados:ifResultados,ajustes:ifAjustes})[ifV.tab](u.main);
+   u.main.replaceChildren();({hoje:ifHoje,clientes:ifClientes,cadencia:ifCadencia,resultados:ifResultados,ajustes:ifAjustes,avisos:ifAvisos})[ifV.tab](u.main);
    u.main.scrollTop=top;
    if(fk){const e=[...u.main.querySelectorAll('[data-fk]')].find(e=>e.dataset.fk===fk);if(e){e.focus({preventScroll:true});if(sel)e.setSelectionRange(...sel);}}
   }
@@ -10772,7 +10930,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px soli
 .dots{display:flex;gap:5px;margin:8px 0 10px}.dot{flex:1;max-width:70px;height:8px;border-radius:4px;background:#dfe5e4}.dot.ok{background:#0b5d52}.dot.now{background:#f2a516}`;
 const IF_CSS=IF_BASE+`
 .tool{position:fixed;display:flex;flex-direction:column;background:#fff;color:#14211f;font:16px/1.4 Figtree,system-ui,"Segoe UI",Arial,sans-serif;border-radius:18px;overflow:hidden;box-shadow:0 10px 34px rgba(15,35,45,.32)}
-.grip{display:flex;align-items:center;background:#14211f;color:#fff;padding-left:20px;flex:none;height:44px}.grip strong{flex:1}.grip button{height:44px;padding:0 14px;font-weight:700;display:flex;align-items:center;gap:8px}.mv{cursor:grab;touch-action:none;user-select:none}.mv:active{cursor:grabbing}
+.grip{display:flex;align-items:center;background:#14211f;color:#fff;padding-left:20px;flex:none;height:44px}.grip strong{flex:1}.grip button{height:44px;padding:0 14px;font-weight:700;display:flex;align-items:center;gap:8px}.grip .bell{position:relative;padding:0 12px}.bell b{position:absolute;top:4px;left:24px;min-width:20px;height:20px;padding:0 5px;border-radius:10px;background:#d92d20;color:#fff;font-size:12.5px;line-height:20px;text-align:center}.mv{cursor:grab;touch-action:none;user-select:none}.mv:active{cursor:grabbing}
 header{display:flex;align-items:center;gap:8px;padding:10px 12px 2px 20px;flex:none}h1{font-size:26px;line-height:1.15;flex:1}h2{font-size:18px;line-height:1.25}.cfg{width:44px;height:44px;display:grid;place-items:center}
 .read{display:flex;align-items:center;gap:8px;padding:0 20px;flex:none;min-height:32px}.read span{flex:1}.lk{min-height:32px;text-decoration:underline;text-underline-offset:3px;font-weight:600}
 main{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;padding:6px 20px 24px}main>h2{margin:24px 0 4px}main>.wrap{margin:12px 0}
@@ -10792,7 +10950,7 @@ nav{display:flex;border-top:1px solid #dfe5e4;flex:none}.nav{flex:1;min-height:5
 .cover{position:absolute;inset:0;background:rgba(10,25,23,.5);display:flex;flex-direction:column;justify-content:flex-end;z-index:5}.cover>button{flex:1;min-height:36px}.sheet{background:#fff;border-radius:20px 20px 0 0;padding:16px 20px 20px;max-height:90%;overflow:auto;overscroll-behavior:contain}.sheet>.hd{margin:0;align-items:flex-start}.sheet .hd h2{font-size:22px;padding-top:7px;overflow-wrap:anywhere}.sheet>p{margin:0 0 12px}.back{min-height:44px;padding:0 4px;font-weight:700;color:#0b5d52}.fld{display:block;margin:0 0 14px}.fld span{display:block;margin-bottom:4px}.sheet .wrap{margin-bottom:4px}
 .go{min-height:52px;width:100%;border-radius:14px;background:#0b5d52;color:#fff;font-weight:700;font-size:17px;text-align:center;padding:6px 16px;margin-top:4px}.go.red{background:#b3261e}.go.off{background:#dfe5e4;color:#55615f;opacity:1}
 .tool.min>*:not(.grip):not(.show){display:none!important}`;
-const IF_ICON={hoje:'M4 6h16v14H4zM4 10h16M8 3v4M16 3v4',clientes:'M4 6h16M4 12h16M4 18h10',cadencia:'M20 11a8 8 0 1 0-2 6M20 5v6h-6',resultados:'M5 20V11M12 20V4M19 20v-6',mover:'M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3',ajustes:'M4 7h9M19 7h1M4 17h1M11 17h9M13 7a3 3 0 1 0 6 0a3 3 0 1 0-6 0M5 17a3 3 0 1 0 6 0a3 3 0 1 0-6 0'};
+const IF_ICON={sino:'M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4',hoje:'M4 6h16v14H4zM4 10h16M8 3v4M16 3v4',clientes:'M4 6h16M4 12h16M4 18h10',cadencia:'M20 11a8 8 0 1 0-2 6M20 5v6h-6',resultados:'M5 20V11M12 20V4M19 20v-6',mover:'M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3',ajustes:'M4 7h9M19 7h1M4 17h1M11 17h9M13 7a3 3 0 1 0 6 0a3 3 0 1 0-6 0M5 17a3 3 0 1 0 6 0a3 3 0 1 0-6 0'};
 function ifIcon(parent,k,size=22){const N='http://www.w3.org/2000/svg',s=document.createElementNS(N,'svg'),d=document.createElementNS(N,'path');for(const [a,v] of Object.entries({width:size,height:size,viewBox:'0 0 24 24',fill:'none',stroke:'currentColor','stroke-width':2,'stroke-linecap':'round','stroke-linejoin':'round','aria-hidden':'true'}))s.setAttribute(a,v);d.setAttribute('d',IF_ICON[k]);s.append(d);parent.prepend(s);return s;}
 function ifTab(k){ifV.tab=k;ifV.limit=IF_LIST;ifCloseSheet();ifUI.main.scrollTop=0;ifDrawNow();ifFeed();}
 function ifFunil(p){if(ifV.p===p)return;ifV.p=p;ifOwnMarks.clear();ifV.f={...ifV.f,etapa:'',tempo:null,dup:false};ifV.limit=IF_LIST;ifV.more=false;if(ifUI){ifCloseSheet();ifDrawNow();ifFeed();}}
@@ -10869,10 +11027,10 @@ function ifBuild(){
  for(const t of ['keydown','keyup','keypress','focusin'])host.addEventListener(t,e=>{if(t==='keydown'&&e.key==='Escape'&&ifV.sheet)ifCloseSheet();e.stopPropagation();});
  const t=u.tool=el('section',undefined,sh,'tool');t.setAttribute('aria-label','Gerenciador');
  t.addEventListener('pointerdown',()=>{ifV.press=true;});for(const n of ['pointerup','pointercancel','blur'])window.addEventListener(n,()=>{ifV.press=false;},true);
- const g=el('div',undefined,t,'grip');el('strong','Gerenciador',g);const mv=el('button',undefined,g,'mv');mv.type='button';el('span','Mover',mv);ifIcon(mv,'mover',18);mv.title='Clique para trocar de lado. Segure e arraste para pôr onde quiser.';ifMoveOn(mv);
+ const g=el('div',undefined,t,'grip');el('strong','Gerenciador',g);u.bell=ifB(g,'',avOpen,'bell');ifIcon(u.bell,'sino',22);u.bellN=el('b','',u.bell);u.bellN.hidden=true;const mv=el('button',undefined,g,'mv');mv.type='button';el('span','Mover',mv);ifIcon(mv,'mover',18);mv.title='Clique para trocar de lado. Segure e arraste para pôr onde quiser.';ifMoveOn(mv);
  u.fold=ifB(g,'',ifFold,'');u.foldText=el('span','',u.fold);
  const h=el('header',undefined,t);u.title=el('h1','',h);u.funil=ifB(h,'',()=>ifFunil(ifV.p==='2'?'1':'2'),'chip');u.funil.title='Trocar entre Comercial e Renovações';const c=ifB(h,'',()=>ifTab('ajustes'),'cfg');ifIcon(c,'ajustes',24);c.setAttribute('aria-label','Ajustes');
- const r=el('div',undefined,t,'read');u.read=el('span','',r,'mut');u.reload=ifB(r,'Atualizar',()=>{if(jnRead.running||ifRead.busy){jnRead.stop=true;return;}if(ifV.tab==='resultados'){rc.next=0;rcRun(true);}ifFeed(true);},'lk');
+ const r=el('div',undefined,t,'read');u.read=el('span','',r,'mut');u.reload=ifB(r,'Atualizar',()=>{if(ifV.tab==='avisos'){avRun(true);return;}if(jnRead.running||ifRead.busy){jnRead.stop=true;return;}if(ifV.tab==='resultados'){rc.next=0;rcRun(true);}ifFeed(true);},'lk');
  u.main=el('main',undefined,t);
  u.strip=el('div',undefined,t,'strip show');u.stripText=el('span','',u.strip);u.stripGo=ifB(u.strip,'',()=>u.stripFn?.(),'');u.strip.setAttribute('role','status');
  u.round=el('div',undefined,t,'dark show');u.roundText=el('span','',u.round);ifB(u.round,'Parar',()=>{ifV.round=null;ifDrawNow();},'plain');u.roundNext=ifB(u.round,'',()=>ifRoundGo(ifV.round.i+1),'');

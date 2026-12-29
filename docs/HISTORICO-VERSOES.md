@@ -2,6 +2,16 @@
 
 O que mudou em cada versão do Gerenciador, da mais nova para a mais antiga. Até a 0.11.1.1 este texto ficava dentro do próprio script (27 KB em toda página do CRM). A partir da 0.12.0.0 fica só aqui.
 
+## 0.16.0.0
+
+**Central de avisos.** Um sino na barra da janela, com o número de avisos sem ver, também quando ela está recolhida e nas outras páginas do CRM.
+- Só entram contrato assinado pelo cliente e pagamento de fatura. Tarefa, comentário, anexo e fatura visualizada ficam de fora.
+- Mostra quem assinou ou pagou, o contrato ou o valor, e a hora. Parcelas do mesmo cliente no mesmo dia ficam numa linha.
+- **Visto** e **Marcar todas como vistas** marcam os mesmos avisos como lidos no CRM. O que é marcado no CRM some daqui. Os outros avisos do CRM não são mexidos.
+- Confere a cada 2 minutos, numa aba só; com todas as abas escondidas, a cada 5. O CRM só atualiza o sino dele quando a página é recarregada.
+- Os já vistos dos últimos 7 dias ficam embaixo, para consulta.
+- O número 0.15.0.0 está reservado para a cópia no Google Drive.
+
 ## 0.14.0.0
 
 **Mensagem pronta com os textos aprovados pelo Caio em 28/12/2026.**
