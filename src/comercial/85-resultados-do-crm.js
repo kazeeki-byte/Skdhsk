@@ -84,7 +84,7 @@ function rcPut(change){
  const v=rcData();change(v);const old=followDate(-RC_DAYS);
  for(const [k,t] of Object.entries(v.tries))if((t.last||'').slice(0,10)<old)delete v.tries[k];
  try{const raw=JSON.stringify(v);localStorage.setItem(RC_KEY,raw);rcRaw=raw;}catch(e){fault('resultados','leitura','salvar','operacional',e,{recoverable:true});}
- rc.rev++;rcDraw();
+ rc.rev++;cpSoon();rcDraw();
 }
 function rcDraw(){if(ifV.tab==='resultados'&&!ifV.min)ifDraw();}
 function rcSay(t){rc.text=t;rcDraw();}

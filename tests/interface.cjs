@@ -278,5 +278,31 @@ const dentro=async p=>{const a=await p.j.locator('.tool').boundingBox(),v=p.view
   await p.b(/^Quando sugerir perdido/).click();await p.ficha.getByRole('button',{name:'Mais, Tentativas feitas'}).click();await p.ficha.getByRole('button',{name:'Salvar'}).click();await p.t(/6 tentativas/);
   await p.b(/^Voltar ao painel antigo/).click();const old=p.locator('#sphubs-carteira-v02');await old.getByRole('button',{name:'Meu dia',exact:true}).waitFor();assert.equal(await p.j.isVisible(),false);await old.getByRole('button',{name:'Interface nova'}).click();await p.b('Recolher').waitFor();assert.equal(await old.isVisible(),false);
  });
+ // A pasta do teste é a área reservada do Chromium: mesma forma de ler e gravar da pasta de verdade.
+ const pasta=(p,fn)=>p.evaluate(async fn=>{const d=await (await navigator.storage.getDirectory()).getDirectoryHandle('copia',{create:true}),o={};for await(const [n,h] of d.entries())o[n]=await (await h.getFile()).text();return o;}),
+  escolhe=p=>p.evaluate(()=>{window.showDirectoryPicker=async()=>(await navigator.storage.getDirectory()).getDirectoryHandle('copia',{create:true});}),
+  registros=p=>p.evaluate(()=>new Promise((z,r)=>{const q=indexedDB.open('sphubs-eventos');q.onerror=()=>r(q.error);q.onsuccess=()=>{const db=q.result;if(!db.objectStoreNames.contains('eventos')){db.close();return z([]);}const g=db.transaction('eventos').objectStore('eventos').getAll();g.onsuccess=()=>{db.close();z(g.result);};};})),
+  limpa=p=>p.evaluate(async()=>{localStorage.clear();for(const {name} of await indexedDB.databases())await new Promise(z=>{const q=indexedDB.deleteDatabase(name);q.onsuccess=q.onerror=q.onblocked=z;});});
+ await test('Cópia: liga, grava, apaga tudo no navegador e volta da pasta sem duplicar',{s:crm([...base(),venda(301,day(0),'300.00')])},async(p,s)=>{
+  await escolhe(p);await p.b('Respondeu',{exact:true}).first().click();await p.aba('Resultados');await p.t(/^Lido no CRM/);for(let i=0;i<50&&!(await registros(p)).length;i++)await p.waitForTimeout(100);
+  const antes=await registros(p);assert.ok(antes.some(e=>e.eventType==='resposta_confirmada'));
+  await p.b('Ajustes').click();await print(p,'20-copia-desligada');await p.b(/^Cópia no Google Drive/).click();await p.t(/^Pasta copia\. Última cópia: /);await print(p,'21-copia-ligada');
+  let a=await pasta(p);const mes=Object.keys(a).find(n=>/^historico-137-\d{4}-\d{2}\.json$/.test(n));assert.equal(JSON.parse(a[mes]).eventos.length,antes.length);assert.equal(JSON.parse(a['vendas-e-perdas-137.json']).cards['301'].v,300);
+  assert.doesNotMatch(JSON.stringify(a),/Vale Verde|Padaria|Venda 301/,'nome de cliente na cópia');
+  await limpa(p);await p.recarregar();await escolhe(p);assert.equal((await registros(p)).length,0);
+  await p.b('Ajustes').click();await p.b(/^Cópia no Google Drive/).click();await p.t(/(voltou|voltaram) de lá/);assert.deepEqual((await registros(p)).map(e=>e.eventId).sort(),antes.map(e=>e.eventId).sort());
+  await p.b(/^Cópia no Google Drive/).click();await p.waitForTimeout(800);assert.equal((await registros(p)).length,antes.length);assert.equal(JSON.parse((await pasta(p))[mes]).eventos.length,antes.length,'duplicou');
+  // Depois de recarregar, a pasta continua ligada sem pedir nada.
+  await p.recarregar();await p.b('Ajustes').click();await p.t(/^Pasta copia\. Última cópia: /);
+  await p.b(/^Desligar a cópia/).click();await p.b(/^Cópia no Google Drive.*Ligar/s).waitFor();assert.ok((await pasta(p))[mes]);
+ });
+ await test('Cópia: arquivo estragado é guardado à parte, permissão perdida avisa e a gravação no CRM não depende dela',{},async(p,s)=>{
+  await escolhe(p);await p.b('Respondeu',{exact:true}).first().click();for(let i=0;i<50&&!(await registros(p)).length;i++)await p.waitForTimeout(100);await p.b('Ajustes').click();await p.b(/^Cópia no Google Drive/).click();await p.t(/^Pasta copia\. Última cópia: /);
+  const mes=Object.keys(await pasta(p)).find(n=>/^historico-/.test(n));await p.evaluate(async n=>{const d=await (await navigator.storage.getDirectory()).getDirectoryHandle('copia'),w=await (await d.getFileHandle(n)).createWritable();await w.write('{"tipo":"sph');await w.close();},mes);
+  await p.b(/^Trocar a pasta/).click();let a={};for(let i=0;i<50&&!Object.keys(a).some(n=>/estragado/.test(n));i++){await p.waitForTimeout(100);a=await pasta(p);}await p.waitForTimeout(500);a=await pasta(p);assert.ok(JSON.parse(a[mes]).eventos.length);assert.equal(a[Object.keys(a).find(n=>/estragado/.test(n))],'{"tipo":"sph');
+  await p.evaluate(()=>{window.perm='prompt';FileSystemHandle.prototype.queryPermission=async()=>window.perm;FileSystemHandle.prototype.requestPermission=async()=>window.perm='granted';});
+  await p.b(/^Cópia no Google Drive/).click();await p.t(/^O Chrome pede a permissão da pasta copia de novo/);await p.aba('Hoje');await p.t(/^A cópia no Google Drive parou/);await print(p,'22-copia-parada');
+  await p.b('Não respondeu').first().click();await p.gravou(2);await p.b('Ajustes').click();await p.b(/^Cópia no Google Drive/).click();await p.t(/^Pasta copia\. Última cópia: /);await p.aba('Hoje');assert.equal(await p.j.getByText(/^A cópia no Google Drive parou/).count(),0);
+ });
  await browser.close();if(ruim){console.error(ruim+' cenário(s) falharam');process.exit(1);}
 })().catch(e=>{console.error(e);process.exit(1);});

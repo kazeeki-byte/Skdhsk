@@ -2,6 +2,16 @@
 
 O que mudou em cada versão do Gerenciador, da mais nova para a mais antiga. Até a 0.11.1.1 este texto ficava dentro do próprio script (27 KB em toda página do CRM). A partir da 0.12.0.0 fica só aqui.
 
+## 0.15.0.0
+
+**Cópia do histórico no Google Drive**, em Ajustes. Desligada até a pessoa escolher a pasta.
+- Grava numa pasta do computador que o Google Drive sincroniza. Sem servidor e sem senha. Nada é enviado pelo Gerenciador: quem leva para a nuvem é o programa do Google.
+- Um arquivo por mês com o histórico comercial (inclui as respostas marcadas, que o CRM não tem) e um com as vendas, perdas e contatos já lidos. Sem nomes, telefones, documentos nem textos.
+- Um minuto depois de uma mudança, só o arquivo do mês que mudou é regravado.
+- Ao escolher uma pasta que já tem cópia, o que falta no navegador volta sozinho, sem duplicar. Vale para navegador limpo ou computador novo.
+- Se o Chrome tirar a permissão da pasta, um aviso aparece em Hoje e um clique em Ajustes libera.
+- Não volta da pasta: a situação "Respondeu" de cada cliente na aba Cadência. O registro da resposta volta e conta em Resultados.
+
 ## 0.14.0.0
 
 **Mensagem pronta com os textos aprovados pelo Caio em 28/12/2026.**

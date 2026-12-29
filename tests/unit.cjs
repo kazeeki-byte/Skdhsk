@@ -209,6 +209,25 @@ test('Prova 3.7 · próxima ação precisa ser outra pendente anterior',()=>{
  assert.equal(otherHeaderProof(boot([act(4483,'2026-12-22 09:10:00')],null),'4483','2026-12-22 09:10'),false);
 });
 
+// ---------- Cópia na pasta (0.15.0.0) ----------
+{
+ const {cpMonths,cpParse,cpText,cpSales}=pure('copia',['cpMonths','cpParse','cpText','cpSales']);
+ const e=(id,at)=>({eventId:id,recordedAt:at});
+ test('Cópia 1 · separa por mês, vai e volta igual, e a ordem não muda o arquivo',()=>{
+  const a=e('b','2026-12-31T23:00:00Z'),b=e('a','2026-12-01T00:00:00Z'),c=e('c','2027-01-01T00:00:00Z'),m=cpMonths([a,b,c]);
+  assert.deepEqual(Object.keys(m),['2026-12','2027-01']);assert.deepEqual(cpParse(cpText('137',m['2026-12']),'137'),[b,a]);assert.equal(cpText('137',[a,b]),cpText('137',[b,a]));
+ });
+ test('Cópia 2 · vazio é arquivo novo; estragado ou de outra pessoa é recusado',()=>{
+  assert.deepEqual(cpParse('','137'),[]);assert.equal(cpParse('{"tipo":"sphubs-hist','137'),null);assert.equal(cpParse(cpText('1',[]),'137'),null);assert.equal(cpParse('null','137'),null);
+ });
+ test('Cópia 3 · venda que saiu da lista do CRM continua no arquivo, com o dia; a que voltou perde a marca',()=>{
+  const um=cpSales(null,{1:{s:'won',v:10,t:5,g:'x'},2:{s:'won',v:20}},{},'137','2026-12-29'),dois=cpSales(um,{2:{s:'won',v:20}},{7:{d:['2026-12-20']}},'137','2026-12-30');
+  assert.deepEqual(um.cards['1'],{s:'won',v:10});assert.equal(dois.cards['1'].saiu,'2026-12-30');assert.equal(dois.cards['2'].saiu,undefined);
+  const tres=cpSales(dois,{1:{s:'won',v:10},2:{s:'won',v:20}},{},'137','2026-12-31');assert.equal(tres.cards['1'].saiu,undefined);assert.deepEqual(tres.contatos['7'].d,['2026-12-20']);
+  assert.equal(cpSales(dois,{},{},'1','x').cards['1'],undefined,'misturou pessoas');
+ });
+}
+
 // ---------- Eventos comerciais (0.9.3.0) ----------
 {
  const {evBuild,evCheck,EV_SCHEMA}=pure('eventos',['evBuild','evCheck','EV_SCHEMA','EV_TYPES']);
