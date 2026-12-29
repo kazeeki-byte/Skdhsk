@@ -23,6 +23,26 @@ function test(name,fn){if(process.env.FILTRO&&!new RegExp(process.env.FILTRO,'i'
  });
 }
 
+// ---------- Avisos (0.16.0.0) ----------
+{
+ const {avOf,avMerge,avGroups,avCount}=pure('avisos',['avOf','avMerge','avGroups','avCount']);
+ const x=(id,link,description='',isread_inline='0',full_date='29/12/2026 15:44:08')=>({id,link,description,isread_inline,full_date});
+ test('Avisos · só assinatura e pagamento; o resto do CRM fica de fora',()=>{
+  assert.deepEqual(avOf(x('9','payments/payment/3765','Novo pagamento de fatura - FAT-1')),{id:'9',k:'pag',ref:'3765',at:'2026-12-29 15:44',seen:false});
+  assert.deepEqual(avOf(x('8','contracts/contract/2873','Contrato com assunto <b>PGR</b> foi assinado pelo cliente','1')),{id:'8',k:'ass',ref:'2873',at:'2026-12-29 15:44',seen:true});
+  for(const y of [x('1','#taskid=2970','tarefa assinada'),x('2','invoices/list_invoices/4484','Uma fatura foi visualizada'),x('3','contracts/contract/5','Contrato vai vencer'),x('4','agenda360/tarefas/detalhe/733'),x('5',null),x('6','payments/payment/1','','0',''),null])assert.equal(avOf(y),null);
+ });
+ test('Avisos · visto não volta a ser não visto, e sai o que passou do prazo',()=>{
+  const a=(id,at,seen)=>({id,k:'pag',ref:id,at,seen});
+  assert.deepEqual(avMerge([a('1','2026-12-20 10:00',false),a('2','2026-12-28 10:00',true),a('3','2026-12-28 11:00',false)],[a('2','2026-12-28 10:00',false),a('3','2026-12-28 11:00',true),a('4','2026-12-29 09:00',false)],'2026-12-22').map(y=>[y.id,y.seen]),[['4',false],['3',true],['2',true]]);
+ });
+ test('Avisos · contrato repetido conta uma vez; parcelas do mesmo cliente no dia ficam numa linha',()=>{
+  const a=(id,k,ref,seen=false,at='2026-12-29 10:00')=>({id,k,ref,at,seen}),l=[a('1','ass','7'),a('2','ass','7'),a('3','pag','30'),a('4','pag','31'),a('5','pag','32'),a('6','pag','33',true),a('7','pag','34',false,'2026-12-28 10:00')];
+  const names=new Map([['pag30',{client:'1',name:'ALFA',value:10.1}],['pag31',{client:'1',name:'ALFA',value:20.2}],['pag33',{client:'1',name:'ALFA',value:5}],['pag34',{client:'1',name:'ALFA',value:5}]]);
+  assert.equal(avCount(l),5);assert.deepEqual(avGroups(l,names).map(g=>[g.ids.join(),g.total]),[['1,2',0],['3,4',30.3],['5',0],['6',5],['7',5]]);
+ });
+}
+
 // ---------- Mensagem pronta (0.14.0.0) ----------
 {
  const {msgDocs,msgText,msgMissing,msgHello,msgFrom,msgOrgs}=pure('mensagens',['msgDocs','msgText','msgMissing','msgHello','msgFrom','msgOrgs']);

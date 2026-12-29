@@ -86,6 +86,10 @@ async function responder(s,r,q,u){
   if(s.saiu&&!u.pathname.endsWith('/kanban'))return r.fulfill({status:302,headers:{location:'https://teste.invalid/admin/authentication'}}).catch(()=>{}); // sessão encerrada: manda para a tela de entrada
   const g=k=>u.searchParams.get(k);
   if(u.pathname.endsWith('/kanban')){const f=!!g('opportunity_id');return r.fulfill({contentType:'text/html',body:'<!doctype html><html><head><meta charset="utf-8"><script src="/jq.js"></script></head><body><script>('+(f?quadro:tela)+')('+(f?'':JSON.stringify([...s.cards.values()].filter(c=>c.p===g('pipeline_id')&&c.status==='open'&&!c.oculto).map(c=>({id:c.id,nome:c.nome})))+(s.consultas?',1':''))+')</script></body></html>'});}
+  // Notificações do CRM (formato visto em 29/12/2026): 15 por página, da mais nova para a mais antiga. s.avisos = lista; s.vistos guarda o que foi marcado.
+  if(u.pathname.endsWith('/staff/notifications')){if(s.avisosFora)return r.fulfill({status:500,body:''}).catch(()=>{});const n=+campos(q).get('page')*15;return r.fulfill({json:(s.avisos||[]).slice(n,n+15)}).catch(()=>{});}
+  const visto=u.pathname.match(/\/misc\/set_notification_read_inline\/(\d+)$/)?.[1];if(visto){(s.vistos||=[]).push(visto);if(!s.vistoFalha){const a=s.avisos.find(x=>x.id===visto);if(a)a.isread_inline='1';}return r.fulfill({body:''}).catch(()=>{});}
+  if(u.pathname.endsWith('/misc/mark_all_notifications_as_read_inline/')){for(const a of s.avisos)a.isread_inline='1';return r.fulfill({body:''}).catch(()=>{});}
   if(/\/(?:new_opportunities|due)$/.test(u.pathname))return r.fulfill({json:{success:true,data:[]}});
   // Lista de oportunidades (Ganho, Perdido): tabela de 100 em 100, com cards de todos, como no CRM real em 28/12/2026.
   if(u.pathname.endsWith('/crm_kanban360/opportunities')){
