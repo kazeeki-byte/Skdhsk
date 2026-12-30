@@ -326,5 +326,19 @@ const dentro=async p=>{const a=await p.j.locator('.tool').boundingBox(),v=p.view
   await as10(p);await p.b(/^2\s*compromissos atrasados/).waitFor();porFora(s.cards.get('301'),'Falei com o cliente',day(3));const c=s.cards.get('303');c.acts[0].due_at=day(0)+' 09:30:00';c.lock++;c.mudou=now();
   await p.b('Atualizar',{exact:true}).click();await p.b(/^1\s*compromisso de hoje/).waitFor();await p.b(/^2\s*compromissos atrasados/).waitFor();await p.aba('Clientes');await p.linha('Empresa das Quinze').getByText('Atrasado desde 09:30').waitFor();assert.equal(await p.linha('Empresa das Nove').getByText(/Atrasado/).count(),0);assert.equal(s.posts.length,0);
  });
+ // Renovações: 401 e 402 na cadência e atrasados (dia e hora), 403 na cadência ainda por vencer, 404 fora da cadência, 405 de amanhã em diante.
+ const cadAtraso=()=>{const h=(c,t)=>{c.acts[0].due_at=day(0)+' '+t+':00';return c;};return crm([card(401,'Clínica Essencial','2',1,day(-6)),h(card(402,'Pet Center Lua','2',2,day(0)),'09:30'),h(card(403,'Farmácia Nova','2',1,day(0)),'15:00'),card(404,'Padaria Central','2',0,day(-2)),card(405,'Ótica Sol','2',1,util(day(4)))]);};
+ await test('Atrasados da cadência: linha própria, lista com a tentativa e entra sozinho quando passa da hora',{p:'2',s:cadAtraso()},async(p,s)=>{
+  await as10(p);await p.b(/^2\s*atrasados da cadência/).waitFor();await p.b(/^1\s*compromisso atrasado/).waitFor();await print(p,'40-hoje-cadencia');await p.b(/atrasados da cadência/).click();
+  const l=await p.ficha.locator('.row').allInnerTexts();assert.equal(l.length,2);assert.match(l[0],/Clínica Essencial[\s\S]*2ª de 6[\s\S]*Atrasado 6 dias/);assert.match(l[1],/Pet Center Lua[\s\S]*3ª de 6[\s\S]*Atrasado desde 09:30/);await print(p,'41-lista-cadencia');
+  await p.ficha.getByRole('button',{name:'Atender'}).first().click();await p.ficha.getByRole('button',{name:'Não respondeu',exact:true}).waitFor();await p.ficha.getByRole('button',{name:'Voltar',exact:true}).click();
+  await p.clock.fastForward(5*3600e3+60e3);await p.b(/^3\s*atrasados da cadência/).waitFor();assert.equal(s.posts.length,0);
+ });
+ await test('Atrasados da cadência: reagendar todos muda a data e mantém a tentativa; quem não está na linha não muda',{p:'2',s:cadAtraso()},async(p,s)=>{
+  await as10(p);await p.b(/atrasados da cadência/).click();await p.ficha.getByRole('button',{name:'Reagendar os 2'}).click();await p.ficha.getByLabel('Outra data').fill(day(9));await p.ficha.getByRole('button',{name:/^Reagendar 2 para/}).click();
+  for(let i=0;i<12&&s.posts.length<2;i++){await p.clock.fastForward(2000);await p.waitForTimeout(300);}await p.gravou(2);assert.deepEqual([...new Set(s.posts.map(x=>x.id))].sort(),['401','402']);
+  for(const [k,n] of [['401',1],['402',2]]){assert.equal(pend(s.cards.get(k))[0].due_at.slice(0,10),util(day(9)));const c=await cad(p,k,'2');assert.deepEqual([c.n,c.st,c.next],[n,'ativa',util(day(9))]);}
+  assert.equal(await p.b(/da cadência/).count(),0);await p.b(/^1\s*compromisso atrasado/).waitFor();
+ });
  await browser.close();if(ruim){console.error(ruim+' cenário(s) falharam');process.exit(1);}
 })().catch(e=>{console.error(e);process.exit(1);});

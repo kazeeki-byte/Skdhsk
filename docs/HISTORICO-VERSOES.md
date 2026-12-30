@@ -2,6 +2,12 @@
 
 O que mudou em cada versão do Gerenciador, da mais nova para a mais antiga. Até a 0.11.1.1 este texto ficava dentro do próprio script (27 KB em toda página do CRM). A partir da 0.12.0.0 fica só aqui.
 
+## 0.16.2.0
+
+- **Atrasados da cadência**, linha nova em Hoje. Entra quem está na cadência e passou da hora do compromisso, como no CRM, ou do dia da tentativa. A janela confere sozinha, a cada minuto.
+- A lista mostra a tentativa e o atraso de cada um. **Atender** abre o cliente; **Reagendar** leva todos para a data escolhida, na mesma tentativa.
+- Quem já fez todas as tentativas continua em **clientes sem retorno**.
+
 ## 0.16.1.0
 
 **Compromisso atrasado pela hora, não só pelo dia.**

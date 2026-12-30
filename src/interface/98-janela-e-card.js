@@ -158,7 +158,7 @@ function ifTickNow(){
  if(bt&&bt!==ifTakeBoot){ifTakeBoot=bt;const k=id(bt.opportunity?.id??bt.opportunity?.opportunity_id);ifTake(bt,jnShownAt.get(k)||0).catch(e=>fault('interface','card','aberto','operacional',e,{recoverable:true}));}
  if(p!==ifPipe){ifPipe=p;if(DEFAULTS[p])ifFunil(p);}
  // Virou o dia, ou passou da hora de um compromisso: a tela muda na hora, não na próxima leitura. Confere uma vez por minuto.
- const at=ifNow();if(at!==ifClock){const was=ifClock;ifClock=at;if(was.slice(0,10)!==at.slice(0,10)||[...ifSnap().values()].some(c=>c.late&&!ifPast(c.due,was))){ifDraw();if(ifV.sheet?.k==='agenda')ifSheet();}}
+ const at=ifNow();if(at!==ifClock){const was=ifClock;ifClock=at;if(was.slice(0,10)!==at.slice(0,10)||[...ifSnap().values()].some(c=>c.late&&!ifPast(c.due,was))){ifDraw();if(['agenda','cadatraso'].includes(ifV.sheet?.k))ifSheet();}}
  // Seleção no Kanban sempre ligada, sem botão de ativar.
  if(DEFAULTS[p]&&one('#crm360-kanban-board')&&(!boardMode||boardPid!==p)&&!scanning&&!busy){if(ifV.p===p)for(const k of ifOwnMarks)boardSelection.add(k);ifOwnMarks.clear();boardMode=true;boardPid=p;try{syncBoardMarks();}catch{}}
  if(!!d!==ifDrawerOn){
