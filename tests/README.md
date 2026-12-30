@@ -36,7 +36,7 @@ Durante o trabalho, rode os rápidos e as suítes da parte mexida. Antes de publ
 |---|---|---|
 | `unit` | 107 | Regras puras: cadência, datas e feriados, respostas do CRM, lotes, contratos, perdas, desempenho, falhas |
 | `trafego` | 16 | Modo lento, pausas, sessão vencida, uma leitura por vez entre abas, limites de tempo |
-| `interface` | 51 | Interface nova de ponta a ponta: Hoje, Clientes, Cadência, Resultados, fichas, botões no card, clique duplo |
+| `interface` | 53 | Interface nova de ponta a ponta: Hoje, Clientes, Cadência, Resultados, fichas, botões no card, clique duplo |
 | `leitura` | 21 | O que aparece primeiro ao abrir, quando a carteira é lida de novo, o que a tela diz quando falha, cadência, virada do dia, pagamentos |
 | `lote-janela` | 15 | Lotes da interface nova: conferência em bloco, um cliente na frente, mudança no meio do lote, total do topo do Kanban |
 | `crm-doente` | 17 | CRM que recusa, cai, demora, encerra a sessão ou grava pela metade |

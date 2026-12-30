@@ -132,6 +132,12 @@ const IF_SHEETS={
   }
   sync();
  },
+ cadatraso(x,s){
+  const l=ifCadLate([...ifSnap().values()]),ids=l.map(c=>c.id),max=s.all?l.length:30;x.head('Atrasados da cadência',l.length?'Ao reagendar, cada um continua na mesma tentativa.':'Nenhum atrasado na cadência.');
+  for(const c of l.slice(0,max))ifB(x.row(c.nome,ifStep(c)+'. '+ifWhen(ifCadWhen(c)),'late'),'Atender',()=>ifOpen({k:'cliente',ids:[c.id]}));
+  if(l.length>max)ifB(ifWrap(x.box),'Ver todos os '+l.length,()=>{s.all=true;ifSheet();});
+  if(l.length)x.go(l.length===1?'Reagendar':'Reagendar os '+l.length,true,()=>{ifClear();ifMark(ids,true);ifV.lent=new Set(ids);ifOpen({k:'reagendar',ids});});else x.go('Pronto',true,ifCloseSheet);
+ },
  agenda(x){
   const l=ifAhead([...ifSnap().values()]);x.head('Compromissos de hoje',l.length?'Quando passar da hora, o cliente vai sozinho para compromissos atrasados.':'Nenhum compromisso de hoje para vencer.');
   for(const c of l)ifB(x.row(c.nome,[c.due.slice(11),c.stage].filter(Boolean).join(', ')),'Abrir card',()=>ifOpenCard(c.id,c.p));

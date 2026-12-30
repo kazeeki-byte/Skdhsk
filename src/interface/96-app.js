@@ -215,6 +215,9 @@ async function ifMsgRead(s,c){
 // ---------- Abas ----------
 // Compromissos de hoje que ainda vão vencer, fora da cadência: a cadência já mostra os dela no alto de Hoje.
 const ifAhead=l=>l.filter(c=>c.mine&&(!c.s||c.s.st!=='ativa')&&!c.job&&!c.wait&&!c.late&&c.day===followDate(0)).sort(ifByDay);
+// Na cadência e atrasado: passou da hora do compromisso, como no CRM, ou do dia da tentativa. Quem já fez todas fica em "sem retorno".
+const ifCadWhen=c=>c.late?c.due:c.s.next;
+const ifCadLate=l=>l.filter(c=>c.mine&&c.s?.st==='ativa'&&!c.job&&!c.wait&&(c.late||c.s.next<followDate(0))&&!ifHopeless(c)).sort((a,b)=>ifCadWhen(a).localeCompare(ifCadWhen(b))||+b.id-+a.id);
 function ifHoje(m){
  const snap=ifSnap(),all=[...snap.values()],mine=all.filter(c=>c.mine),free=c=>!c.job&&!c.wait,due=mine.filter(c=>c.kind==='hoje'&&free(c)).sort(ifByCad),next=due[0];
  const issue=ifIssue();if(issue)el('p',issue,m,'note');
@@ -233,10 +236,11 @@ function ifHoje(m){
   if(driveBusy)el('p',renewProgress.textContent||renewNote.textContent,m,'mut');
  }
  el('h2','Para resolver',m);
- const fora=c=>!c.s||c.s.st!=='ativa',late=mine.filter(c=>fora(c)&&c.late&&free(c)),soon=ifAhead(mine),none=mine.filter(c=>fora(c)&&c.kind!=='lendo'&&!c.day&&free(c)&&!ifFresh(c)),noTag=mine.filter(c=>ifMyTag()&&c.tags!=null&&!c.tags.includes(ifMyTag())&&free(c)&&!ifFresh(c)),end=mine.filter(ifHopeless),gone=all.filter(c=>IF_LEFT.includes(c.ownerId)&&free(c)),check=ifChecks();
+ const fora=c=>!c.s||c.s.st!=='ativa',late=mine.filter(c=>fora(c)&&c.late&&free(c)),cadLate=ifCadLate(mine),soon=ifAhead(mine),none=mine.filter(c=>fora(c)&&c.kind!=='lendo'&&!c.day&&free(c)&&!ifFresh(c)),noTag=mine.filter(c=>ifMyTag()&&c.tags!=null&&!c.tags.includes(ifMyTag())&&free(c)&&!ifFresh(c)),end=mine.filter(ifHopeless),gone=all.filter(c=>IF_LEFT.includes(c.ownerId)&&free(c)),check=ifChecks();
  let n=0;const task=(q,a,b,does,go,cls='')=>{if(!q)return;n++;const r=ifB(m,'',go,'row');el('strong',String(q),r,'num '+cls);const t=el('span',undefined,r,'nm');el('strong',q===1?a:b,t);el('small',does,t);el('span','›',r,'go1');};
  const ids=l=>l.map(c=>c.id),mark=(l,open)=>()=>{ifClear();ifMark(ids(l),true);ifV.lent=new Set(ids(l));open();};
  task(late.length,'compromisso atrasado','compromissos atrasados','Escolher a nova data de todos',mark(late,()=>ifOpen({k:'reagendar',ids:ids(late)})),'late');
+ task(cadLate.length,'atrasado da cadência','atrasados da cadência','Atender um por um ou reagendar todos',()=>ifOpen({k:'cadatraso'}),'late');
  task(soon.length,'compromisso de hoje','compromissos de hoje','Ainda não venceram. Ver os horários',()=>ifOpen({k:'agenda'}));
  task(none.length,'cliente sem compromisso','clientes sem compromisso','Pôr na cadência',mark(none,()=>ifStart(ids(none))));
  task(noTag.length,'cliente sem a sua tag','clientes sem a sua tag','Colocar a tag em todos',mark(noTag,()=>ifOpen({k:'tag',ids:ids(noTag),pick:{tag:'sync'}})));

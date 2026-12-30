@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         SPHubs - Gerenciador de Carteira
 // @namespace    caio-sp-segmed
-// @version      0.16.1.0
+// @version      0.16.2.0
 // @description  Atendimento por card com cadência de retomadas, retomada de marcados, preservação do retorno, rascunhos e conferência financeira
 // @match        https://app.crmsphubs.com.br/admin/*
 // @run-at       document-idle
@@ -62,7 +62,7 @@ const storageKey=e=>ownKey(ME_ID,e.key);
 // Se alguém trocou de login em outra aba, esta página ainda é do usuário anterior: não grava.
 function assertSameUser(b){if(b?.current_staff_id!=null&&String(b.current_staff_id)!==ME_ID)throw Error('O login do CRM mudou. Recarregue a página.');}
 // 0.9.1.0: configuração central. Versão num lugar só (a identidade do usuário fica em 09-usuario.js); as conferências de identidade continuam onde estavam.
-const VERSION='0.16.1.0';
+const VERSION='0.16.2.0';
 // 0.9.1.0: registro central de falhas. Guarda só o que ajuda a diagnosticar: quando, versão, módulo, operação, etapa,
 // categoria (critica | operacional | visual), um código técnico, se a operação pode ser recuperada e quantas vezes repetiu.
 // Não guarda nomes, telefones, valores, respostas do CRM nem tokens: o texto do erro perde números, aspas e trechos longos.
@@ -10577,6 +10577,9 @@ async function ifMsgRead(s,c){
 // ---------- Abas ----------
 // Compromissos de hoje que ainda vão vencer, fora da cadência: a cadência já mostra os dela no alto de Hoje.
 const ifAhead=l=>l.filter(c=>c.mine&&(!c.s||c.s.st!=='ativa')&&!c.job&&!c.wait&&!c.late&&c.day===followDate(0)).sort(ifByDay);
+// Na cadência e atrasado: passou da hora do compromisso, como no CRM, ou do dia da tentativa. Quem já fez todas fica em "sem retorno".
+const ifCadWhen=c=>c.late?c.due:c.s.next;
+const ifCadLate=l=>l.filter(c=>c.mine&&c.s?.st==='ativa'&&!c.job&&!c.wait&&(c.late||c.s.next<followDate(0))&&!ifHopeless(c)).sort((a,b)=>ifCadWhen(a).localeCompare(ifCadWhen(b))||+b.id-+a.id);
 function ifHoje(m){
  const snap=ifSnap(),all=[...snap.values()],mine=all.filter(c=>c.mine),free=c=>!c.job&&!c.wait,due=mine.filter(c=>c.kind==='hoje'&&free(c)).sort(ifByCad),next=due[0];
  const issue=ifIssue();if(issue)el('p',issue,m,'note');
@@ -10595,10 +10598,11 @@ function ifHoje(m){
   if(driveBusy)el('p',renewProgress.textContent||renewNote.textContent,m,'mut');
  }
  el('h2','Para resolver',m);
- const fora=c=>!c.s||c.s.st!=='ativa',late=mine.filter(c=>fora(c)&&c.late&&free(c)),soon=ifAhead(mine),none=mine.filter(c=>fora(c)&&c.kind!=='lendo'&&!c.day&&free(c)&&!ifFresh(c)),noTag=mine.filter(c=>ifMyTag()&&c.tags!=null&&!c.tags.includes(ifMyTag())&&free(c)&&!ifFresh(c)),end=mine.filter(ifHopeless),gone=all.filter(c=>IF_LEFT.includes(c.ownerId)&&free(c)),check=ifChecks();
+ const fora=c=>!c.s||c.s.st!=='ativa',late=mine.filter(c=>fora(c)&&c.late&&free(c)),cadLate=ifCadLate(mine),soon=ifAhead(mine),none=mine.filter(c=>fora(c)&&c.kind!=='lendo'&&!c.day&&free(c)&&!ifFresh(c)),noTag=mine.filter(c=>ifMyTag()&&c.tags!=null&&!c.tags.includes(ifMyTag())&&free(c)&&!ifFresh(c)),end=mine.filter(ifHopeless),gone=all.filter(c=>IF_LEFT.includes(c.ownerId)&&free(c)),check=ifChecks();
  let n=0;const task=(q,a,b,does,go,cls='')=>{if(!q)return;n++;const r=ifB(m,'',go,'row');el('strong',String(q),r,'num '+cls);const t=el('span',undefined,r,'nm');el('strong',q===1?a:b,t);el('small',does,t);el('span','›',r,'go1');};
  const ids=l=>l.map(c=>c.id),mark=(l,open)=>()=>{ifClear();ifMark(ids(l),true);ifV.lent=new Set(ids(l));open();};
  task(late.length,'compromisso atrasado','compromissos atrasados','Escolher a nova data de todos',mark(late,()=>ifOpen({k:'reagendar',ids:ids(late)})),'late');
+ task(cadLate.length,'atrasado da cadência','atrasados da cadência','Atender um por um ou reagendar todos',()=>ifOpen({k:'cadatraso'}),'late');
  task(soon.length,'compromisso de hoje','compromissos de hoje','Ainda não venceram. Ver os horários',()=>ifOpen({k:'agenda'}));
  task(none.length,'cliente sem compromisso','clientes sem compromisso','Pôr na cadência',mark(none,()=>ifStart(ids(none))));
  task(noTag.length,'cliente sem a sua tag','clientes sem a sua tag','Colocar a tag em todos',mark(noTag,()=>ifOpen({k:'tag',ids:ids(noTag),pick:{tag:'sync'}})));
@@ -10876,6 +10880,12 @@ const IF_SHEETS={
   }
   sync();
  },
+ cadatraso(x,s){
+  const l=ifCadLate([...ifSnap().values()]),ids=l.map(c=>c.id),max=s.all?l.length:30;x.head('Atrasados da cadência',l.length?'Ao reagendar, cada um continua na mesma tentativa.':'Nenhum atrasado na cadência.');
+  for(const c of l.slice(0,max))ifB(x.row(c.nome,ifStep(c)+'. '+ifWhen(ifCadWhen(c)),'late'),'Atender',()=>ifOpen({k:'cliente',ids:[c.id]}));
+  if(l.length>max)ifB(ifWrap(x.box),'Ver todos os '+l.length,()=>{s.all=true;ifSheet();});
+  if(l.length)x.go(l.length===1?'Reagendar':'Reagendar os '+l.length,true,()=>{ifClear();ifMark(ids,true);ifV.lent=new Set(ids);ifOpen({k:'reagendar',ids});});else x.go('Pronto',true,ifCloseSheet);
+ },
  agenda(x){
   const l=ifAhead([...ifSnap().values()]);x.head('Compromissos de hoje',l.length?'Quando passar da hora, o cliente vai sozinho para compromissos atrasados.':'Nenhum compromisso de hoje para vencer.');
   for(const c of l)ifB(x.row(c.nome,[c.due.slice(11),c.stage].filter(Boolean).join(', ')),'Abrir card',()=>ifOpenCard(c.id,c.p));
@@ -11093,7 +11103,7 @@ function ifTickNow(){
  if(bt&&bt!==ifTakeBoot){ifTakeBoot=bt;const k=id(bt.opportunity?.id??bt.opportunity?.opportunity_id);ifTake(bt,jnShownAt.get(k)||0).catch(e=>fault('interface','card','aberto','operacional',e,{recoverable:true}));}
  if(p!==ifPipe){ifPipe=p;if(DEFAULTS[p])ifFunil(p);}
  // Virou o dia, ou passou da hora de um compromisso: a tela muda na hora, não na próxima leitura. Confere uma vez por minuto.
- const at=ifNow();if(at!==ifClock){const was=ifClock;ifClock=at;if(was.slice(0,10)!==at.slice(0,10)||[...ifSnap().values()].some(c=>c.late&&!ifPast(c.due,was))){ifDraw();if(ifV.sheet?.k==='agenda')ifSheet();}}
+ const at=ifNow();if(at!==ifClock){const was=ifClock;ifClock=at;if(was.slice(0,10)!==at.slice(0,10)||[...ifSnap().values()].some(c=>c.late&&!ifPast(c.due,was))){ifDraw();if(['agenda','cadatraso'].includes(ifV.sheet?.k))ifSheet();}}
  // Seleção no Kanban sempre ligada, sem botão de ativar.
  if(DEFAULTS[p]&&one('#crm360-kanban-board')&&(!boardMode||boardPid!==p)&&!scanning&&!busy){if(ifV.p===p)for(const k of ifOwnMarks)boardSelection.add(k);ifOwnMarks.clear();boardMode=true;boardPid=p;try{syncBoardMarks();}catch{}}
  if(!!d!==ifDrawerOn){
