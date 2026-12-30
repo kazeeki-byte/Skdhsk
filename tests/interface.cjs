@@ -1,6 +1,6 @@
 // node tests/interface.cjs · Interface nova de ponta a ponta contra um CRM fictício (servidor no Node). Sem acesso ao CRM; nomes inventados.
 // FILTRO=texto roda só os cenários com esse texto; PRINTS=pasta salva as telas; PARTE=1/3 roda um terço deles.
-const {chromium}=require('playwright'),assert=require('node:assert/strict'),{day,util,now,card,base,crm,pend,nativo,open,mais}=require('./crm-ficticio.cjs');
+const {chromium}=require('playwright'),assert=require('node:assert/strict'),{day,util,now,card,base,crm,pend,nativo,open,mais,porFora}=require('./crm-ficticio.cjs');
 const cad=(p,k,f='1')=>p.evaluate(([k,f])=>JSON.parse(localStorage.getItem('sphubs-cadencia-v085')||'{}')[f]?.[k],[k,f]);
 const dentro=async p=>{const a=await p.j.locator('.tool').boundingBox(),v=p.viewportSize();assert.ok(a.x>=0&&a.y>=0&&a.x+a.width<=v.width&&a.y+a.height<=v.height,'fora da tela: '+JSON.stringify(a));return a;};
 (async()=>{
@@ -306,6 +306,25 @@ const dentro=async p=>{const a=await p.j.locator('.tool').boundingBox(),v=p.view
  await test('Avisos: duas abas, uma lê por vez e o visto de uma vale na outra',{s:crm(base(),{avisos:avisos()})},async(p,s)=>{
   await tabelas(p);await sino(p).getByText('4',{exact:true}).waitFor({timeout:40000});const {aba}=require('./crm-ficticio.cjs'),q=await aba(p.context(),s),antes=s.log.filter(x=>/notifications/.test(x.url)).length;await sino(q).getByText('4',{exact:true}).waitFor();await q.waitForTimeout(12000);assert.equal(s.log.filter(x=>/notifications/.test(x.url)).length,antes,'a segunda aba leu tudo de novo');
   await q.b('4 avisos sem ver').click();await q.b('Marcar todas como vistas').click();await p.waitForTimeout(1500);assert.equal(await sino(p).isVisible(),false);await q.close();
+ });
+ // Compromisso com hora: [número, nome, hora de hoje]. O relógio da página começa às 10:00 e anda por ordem do teste.
+ const hora=(id,nome,h,o)=>{const c=card(id,nome,'1',0,day(0),o);c.acts[0].due_at=day(0)+' '+h+':00';return c;},as10=async p=>{await p.clock.install({time:new Date(day(0)+'T10:00:00-03:00')});await p.recarregar();await p.lido();};
+ const agenda=()=>crm([hora(301,'Empresa das Nove','09:00'),hora(302,'Empresa das Dez e Cinco','10:05'),hora(303,'Empresa das Quinze','15:00'),card(304,'Empresa de Anteontem','1',0,day(-2)),card(305,'Empresa Sem Data','1',0,''),card(306,'Empresa na Cadência','1',1,day(0))]);
+ await test('Compromisso de hoje vira atrasado quando passa da hora, sozinho e sem ler o CRM de novo',{s:agenda()},async(p,s)=>{
+  await as10(p);await p.b(/^2\s*compromissos atrasados/).waitFor();await p.b(/^2\s*compromissos de hoje/).waitFor();await p.b(/^1\s*cliente sem compromisso/).waitFor();await print(p,'30-hoje-pela-hora');
+  const de=s.log.length;await p.clock.fastForward(6*60e3);await p.b(/^3\s*compromissos atrasados/).waitFor();await p.b(/^1\s*compromisso de hoje/).waitFor();
+  assert.equal(s.log.slice(de).filter(x=>!x.auto&&/^(data|stage_cards|cards-status|load|bootstrap|timeline)$/.test(x.rota)).length,0,'leu o CRM de novo');assert.equal(s.posts.length,0);
+ });
+ await test('Compromissos de hoje abre a lista por hora; os filtros separam o que passou do que falta',{s:agenda()},async(p,s)=>{
+  await as10(p);await p.b(/compromissos de hoje/).click();const l=await p.ficha.locator('.row').allInnerTexts();assert.equal(l.length,2);assert.match(l[0],/Empresa das Dez e Cinco[\s\S]*10:05/);assert.match(l[1],/Empresa das Quinze[\s\S]*15:00/);await print(p,'31-lista-de-hoje');
+  await p.ficha.getByRole('button',{name:'Voltar'}).click();await p.aba('Clientes');await p.linha('Empresa das Nove').getByText('Atrasado desde 09:00').waitFor();await p.linha('Empresa das Quinze').getByText('Hoje às 15:00').waitFor();await print(p,'32-clientes-pela-hora');
+  const filtra=async(de,para)=>{await p.b(de,{exact:true}).click();await p.ficha.getByRole('button',{name:para,exact:true}).click();await p.ficha.getByRole('button',{name:/^Ver/}).click();};
+  await filtra('Compromisso','Atrasado');assert.equal(await p.linha('Empresa das Nove').count(),1);assert.equal(await p.linha('Empresa das Quinze').count(),0);
+  await filtra('Atrasado','Hoje, ainda não venceu');assert.equal(await p.linha('Empresa das Nove').count(),0);assert.equal(await p.linha('Empresa das Quinze').count(),1);assert.equal(s.posts.length,0);
+ });
+ await test('Compromisso concluído ou remarcado no CRM sai dos atrasados na leitura seguinte',{s:agenda()},async(p,s)=>{
+  await as10(p);await p.b(/^2\s*compromissos atrasados/).waitFor();porFora(s.cards.get('301'),'Falei com o cliente',day(3));const c=s.cards.get('303');c.acts[0].due_at=day(0)+' 09:30:00';c.lock++;c.mudou=now();
+  await p.b('Atualizar',{exact:true}).click();await p.b(/^1\s*compromisso de hoje/).waitFor();await p.b(/^2\s*compromissos atrasados/).waitFor();await p.aba('Clientes');await p.linha('Empresa das Quinze').getByText('Atrasado desde 09:30').waitFor();assert.equal(await p.linha('Empresa das Nove').getByText(/Atrasado/).count(),0);assert.equal(s.posts.length,0);
  });
  await browser.close();if(ruim){console.error(ruim+' cenário(s) falharam');process.exit(1);}
 })().catch(e=>{console.error(e);process.exit(1);});

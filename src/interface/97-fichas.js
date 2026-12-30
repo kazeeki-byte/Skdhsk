@@ -27,7 +27,7 @@ const msgJoin=l=>l.length>1?l.slice(0,-1).join(', ')+' e '+l.at(-1):l.join('');
 const IF_SHEETS={
  cliente(x,s){
   const c=ifFind(s.ids[0]),h=c.s?.hist||[];
-  x.head(c.nome,['Card nº '+c.id,ifWho(c.ownerId),c.stage,ifTagText(c),c.valor,ifWhen(c.day)].filter(Boolean).join(', ')+'.');
+  x.head(c.nome,['Card nº '+c.id,ifWho(c.ownerId),c.stage,ifTagText(c),c.valor,ifWhen(c.due)].filter(Boolean).join(', ')+'.');
   if(c.mine)el('p',ifStep(c)+(c.s&&c.s.next&&c.kind!=='conv'&&c.kind!=='fora'?', '+ifWhen(c.s.next).toLowerCase():'')+'.'+(h.length?' Já feitas em '+h.map(dm).join(', ')+'.':''),x.box);
   if(ifBusyText(c))el('p',ifBusyText(c)+'.',x.box,'note');
   else{const w=c.mine?jnBlock(c.r):'';if(w)el('p','Este card '+w+'.',x.box,'note');}
@@ -94,7 +94,7 @@ const IF_SHEETS={
   x.group('Motivo',PL_REASONS,p.motivo,k=>{p.motivo=k;});
   let b;const ready=()=>ok.length>0&&!!name&&(p.motivo!=='9'||(p.outro||'').trim().length>2),sync=()=>{b.disabled=!ready();b.className='go red'+(b.disabled?' off':'');b.textContent=!ok.length?'Nenhum cliente na lista':!name?'Escolha o motivo':!ready()?'Descreva o motivo':'Marcar '+ifS(ok.length,'cliente','clientes')+' como '+(ok.length===1?'perdido':'perdidos');};
   if(p.motivo==='9')x.input('Qual motivo?','text',p.outro||'',v=>{p.outro=v;sync();});
-  const l=el('div',undefined,x.box,'grp'),max=s.all?ok.length:30;for(const c of ok.slice(0,max)){const r=el('div',undefined,l,'row');const n=el('span',undefined,r,'nm');el('strong',c.nome,n);el('small',[ifWho(c.ownerId),c.stage,ifWhen(c.day)].filter(Boolean).join(', '),n);ifB(r,'Tirar',()=>{s.ids=s.ids.filter(k=>k!==c.id);ifMarks().delete(c.id);try{syncBoardMarks();}catch{}ifSheet();},'back');}
+  const l=el('div',undefined,x.box,'grp'),max=s.all?ok.length:30;for(const c of ok.slice(0,max)){const r=el('div',undefined,l,'row');const n=el('span',undefined,r,'nm');el('strong',c.nome,n);el('small',[ifWho(c.ownerId),c.stage,ifWhen(c.due)].filter(Boolean).join(', '),n);ifB(r,'Tirar',()=>{s.ids=s.ids.filter(k=>k!==c.id);ifMarks().delete(c.id);try{syncBoardMarks();}catch{}ifSheet();},'back');}
   if(ok.length>max)ifB(l,'Ver todos os '+ok.length,()=>{s.all=true;ifSheet();});
   // Do filtro Duplicados: avisa quando não sobraria nenhum card do cliente.
   if(ifDupOn()){const k=new Set(ok.map(c=>c.id));for(const g of dupNow())if(g.cards.every(c=>k.has(c.id)))el('p','Atenção: todos os cards de '+g.cards[0].nome+' estão na lista. Não ficaria nenhum aberto.',x.box,'note');}
@@ -131,6 +131,11 @@ const IF_SHEETS={
    if(!s.own)s.body=bad?'':make();area.value=s.body;area.parentElement.hidden=bad;b.disabled=bad;b.className='go'+(bad?' off':'');
   }
   sync();
+ },
+ agenda(x){
+  const l=ifAhead([...ifSnap().values()]);x.head('Compromissos de hoje',l.length?'Quando passar da hora, o cliente vai sozinho para compromissos atrasados.':'Nenhum compromisso de hoje para vencer.');
+  for(const c of l)ifB(x.row(c.nome,[c.due.slice(11),c.stage].filter(Boolean).join(', ')),'Abrir card',()=>ifOpenCard(c.id,c.p));
+  x.go('Pronto',true,ifCloseSheet);
  },
  conferir(x,s){
   const l=ifChecks(),js=l.filter(e=>e.job).map(e=>e.job.jid);x.head('Para conferir',l.length?'Veja o card no CRM antes de repetir.':'Nada para conferir.');

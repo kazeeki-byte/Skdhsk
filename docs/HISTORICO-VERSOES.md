@@ -2,6 +2,14 @@
 
 O que mudou em cada versão do Gerenciador, da mais nova para a mais antiga. Até a 0.11.1.1 este texto ficava dentro do próprio script (27 KB em toda página do CRM). A partir da 0.12.0.0 fica só aqui.
 
+## 0.16.1.0
+
+**Compromisso atrasado pela hora, não só pelo dia.**
+- Passou da hora marcada, o cliente entra em **compromissos atrasados** no mesmo dia, como no CRM. Antes, só no dia seguinte. A janela confere o relógio a cada minuto, sem ler o CRM de novo.
+- Linha nova em Hoje: **compromissos de hoje**, com os que ainda vão vencer, em ordem de hora. Antes, um compromisso de hoje fora da cadência não aparecia em nenhuma linha.
+- Em Clientes, o de hoje mostra a hora: "Hoje às 15:00" ou "Atrasado desde 09:00". O filtro Compromisso separa os dois.
+- A cadência não mudou: a tentativa continua valendo pelo dia.
+
 ## 0.16.0.0
 
 **Central de avisos.** Um sino na barra da janela, com o número de avisos sem ver, também quando ela está recolhida e nas outras páginas do CRM.

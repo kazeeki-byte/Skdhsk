@@ -31,7 +31,10 @@ function ifPlaceAt({pos,dock,w,h,bar,W,H}){
 }
 // Ao abrir: para baixo se couber; se não couber, para o lado com mais espaço.
 function ifOpensUp(y,{h,bar,H}){const below=H-y-8,above=y+bar-8;return below<Math.min(h,H-16)&&above>below;}
+// Compromisso vencido: na hora marcada, como no CRM. Sem hora, só no dia seguinte. due e now = 'AAAA-MM-DD HH:MM'.
+const ifPast=(due,now)=>!!due&&(due.length>10?due<=now:due<now.slice(0,10));
 // </pure:interface>
+const ifNow=()=>{const d=new Date();return dateKey(d)+' '+String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');};
 let ifOwnerNow=null; // responsável recém-gravado, enquanto o card aberto ainda mostra o antigo
 const ifNames=new Map(); // número → nome dos cards já vistos nesta aba
 const ifBoards={'1':null,'2':null}; // funil → {at,stages:[{id,name}],cards:Map}: todos os responsáveis, só memória
@@ -62,7 +65,7 @@ function ifLooseSet(k,p){
 function ifLooseGet(k){
  const c=ifLoose?.c;if(c?.id!==k||c.ownerId===ME_ID)return null;
  const job=jnQueue().find(j=>j.id===k),wait=!!jnPending?.items.some(x=>x.id===k),day=c.due.slice(0,10);
- return {...c,r:null,mine:false,job,wait,day,late:!!day&&day<followDate(0),s:null,P:null,kind:'fora'};
+ return {...c,r:null,mine:false,job,wait,day,late:ifPast(c.due,ifNow()),s:null,P:null,kind:'fora'};
 }
 // Gravação feita no meio de uma leitura geral: a lista que chega depois ainda traz o card como era. O que foi gravado aqui vale mais.
 const ifTouched=new Map(); // card → {at,lost} ou {at,card}
