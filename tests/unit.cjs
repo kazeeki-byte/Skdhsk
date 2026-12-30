@@ -758,7 +758,7 @@ test('Conferência · modelos de e-mail lentos não contam como pedido pendente;
 
 // ---------- Interface nova (0.11.0.0) ----------
 {
- const {ifTagIds,ifSteps,ifPlaceAt,ifOpensUp}=pure('interface',['ifTagIds','ifSteps','ifPlaceAt','ifOpensUp']);
+ const {ifTagIds,ifSteps,ifPlaceAt,ifOpensUp,ifPast}=pure('interface',['ifTagIds','ifSteps','ifPlaceAt','ifOpensUp','ifPast']);
  const R={me:'137',ownerTag:{137:'11',1:'2',24:'4'}},b=(o={})=>({owner:'137',tags:['1','4'],stage:'1',stageName:'Novo Lead',...o}),kinds=(x,o)=>ifSteps(x,o,R).map(s=>s.kind);
  test('Interface 1 · tag troca só a de responsável e mantém as comerciais',()=>{
   assert.deepEqual(ifTagIds([{id:11},'2',{id:0}]),['11','2']);assert.equal(ifTagIds(undefined),null);
@@ -767,6 +767,10 @@ test('Conferência · modelos de e-mail lentos não contam como pedido pendente;
  test('Interface 2 · quem vem troca de dono primeiro, quem sai por último, de outro não mexe',()=>{
   assert.deepEqual(kinds(b({owner:'24'}),{owner:'137',tag:'sync',stage:'2'}),['owner','tag','stage']);assert.deepEqual(kinds(b(),{owner:'1',tag:'sync'}),['tag','owner']);
   assert.throws(()=>ifSteps(b({owner:'24'}),{tag:'11'},R),/outra pessoa/);assert.throws(()=>ifSteps(b(),{owner:'99',tag:'sync'},R),/Não sei/);
+ });
+ test('Interface · compromisso vence na hora marcada; sem hora, só no dia seguinte',()=>{
+  const now='2026-12-30 09:00';
+  for(const [due,late] of [['2026-12-30 08:59',true],['2026-12-30 09:00',true],['2026-12-30 09:01',false],['2026-12-29 18:00',true],['2026-12-31 08:00',false],['2026-12-30',false],['2026-12-29',true],['',false]])assert.equal(ifPast(due,now),late,due);
  });
  test('Interface 3 · a janela nunca sai da tela, solta ou encostada, aberta ou recolhida',()=>{
   for(const [W,H] of [[1366,768],[1920,1080],[900,500],[420,640]])for(const x of [-300,0,400,W])for(const y of [-50,0,H/2,H-44,H+200])for(const h of [44,620,760])for(const up of [true,false]){

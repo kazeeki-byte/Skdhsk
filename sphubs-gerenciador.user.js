@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         SPHubs - Gerenciador de Carteira
 // @namespace    caio-sp-segmed
-// @version      0.16.0.0
+// @version      0.16.1.0
 // @description  Atendimento por card com cadência de retomadas, retomada de marcados, preservação do retorno, rascunhos e conferência financeira
 // @match        https://app.crmsphubs.com.br/admin/*
 // @run-at       document-idle
@@ -62,7 +62,7 @@ const storageKey=e=>ownKey(ME_ID,e.key);
 // Se alguém trocou de login em outra aba, esta página ainda é do usuário anterior: não grava.
 function assertSameUser(b){if(b?.current_staff_id!=null&&String(b.current_staff_id)!==ME_ID)throw Error('O login do CRM mudou. Recarregue a página.');}
 // 0.9.1.0: configuração central. Versão num lugar só (a identidade do usuário fica em 09-usuario.js); as conferências de identidade continuam onde estavam.
-const VERSION='0.16.0.0';
+const VERSION='0.16.1.0';
 // 0.9.1.0: registro central de falhas. Guarda só o que ajuda a diagnosticar: quando, versão, módulo, operação, etapa,
 // categoria (critica | operacional | visual), um código técnico, se a operação pode ser recuperada e quantas vezes repetiu.
 // Não guarda nomes, telefones, valores, respostas do CRM nem tokens: o texto do erro perde números, aspas e trechos longos.
@@ -10161,7 +10161,10 @@ function ifPlaceAt({pos,dock,w,h,bar,W,H}){
 }
 // Ao abrir: para baixo se couber; se não couber, para o lado com mais espaço.
 function ifOpensUp(y,{h,bar,H}){const below=H-y-8,above=y+bar-8;return below<Math.min(h,H-16)&&above>below;}
+// Compromisso vencido: na hora marcada, como no CRM. Sem hora, só no dia seguinte. due e now = 'AAAA-MM-DD HH:MM'.
+const ifPast=(due,now)=>!!due&&(due.length>10?due<=now:due<now.slice(0,10));
 // </pure:interface>
+const ifNow=()=>{const d=new Date();return dateKey(d)+' '+String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');};
 let ifOwnerNow=null; // responsável recém-gravado, enquanto o card aberto ainda mostra o antigo
 const ifNames=new Map(); // número → nome dos cards já vistos nesta aba
 const ifBoards={'1':null,'2':null}; // funil → {at,stages:[{id,name}],cards:Map}: todos os responsáveis, só memória
@@ -10192,7 +10195,7 @@ function ifLooseSet(k,p){
 function ifLooseGet(k){
  const c=ifLoose?.c;if(c?.id!==k||c.ownerId===ME_ID)return null;
  const job=jnQueue().find(j=>j.id===k),wait=!!jnPending?.items.some(x=>x.id===k),day=c.due.slice(0,10);
- return {...c,r:null,mine:false,job,wait,day,late:!!day&&day<followDate(0),s:null,P:null,kind:'fora'};
+ return {...c,r:null,mine:false,job,wait,day,late:ifPast(c.due,ifNow()),s:null,P:null,kind:'fora'};
 }
 // Gravação feita no meio de uma leitura geral: a lista que chega depois ainda traz o card como era. O que foi gravado aqui vale mais.
 const ifTouched=new Map(); // card → {at,lost} ou {at,card}
@@ -10374,16 +10377,18 @@ const IF_LEFT=['25','136','24','31']; // Amanda, Juliana, Thiago e Delmar não a
 const ifWho=k=>k===ME_ID?ME_SHORT:k?ffOwnerName(k):'Sem responsável';
 const ifWeek=d=>['dom','seg','ter','qua','qui','sex','sáb'][new Date(d+'T12:00:00').getDay()];
 const ifGap=(a,b)=>Math.round((new Date(a+'T12:00:00')-new Date(b+'T12:00:00'))/864e5);
-function ifWhen(day){
- if(!day)return 'Sem compromisso';const n=ifGap(day,followDate(0));
- return n<0?'Atrasado '+ifS(-n,'dia','dias'):n===0?'Hoje':n===1?'Amanhã':'Dia '+dm(day);
+// at = dia, ou dia e hora do compromisso. Com hora, o de hoje diz se já passou.
+function ifWhen(at){
+ if(!at)return 'Sem compromisso';const n=ifGap(at.slice(0,10),followDate(0)),h=at.slice(11);
+ if(n===0&&h)return ifPast(at,ifNow())?'Atrasado desde '+h:'Hoje às '+h;
+ return n<0?'Atrasado '+ifS(-n,'dia','dias'):n===0?'Hoje':n===1?'Amanhã':'Dia '+dm(at.slice(0,10));
 }
 // ---------- Dados da tela ----------
 // Um card como a tela mostra: o que está gravado, na fila ou esperando o Desfazer. null = está saindo (perdido na fila).
 function ifCardOf(c,mine,{all,queue,held}){
  const job=queue.get(c.id),pend=held.get(c.id),wait=pend?.job;if(wait?.how==='perder'||job?.how==='perder'&&job.st!=='erro')return null;
- const r=mine?jnRow(c.id,all,queue,held):null,own=mine?jnCards()[c.id]:null,due=wait?.date||job?.st!=='erro'&&job?.date||(own?own.pend[0]?.due:c.due)||'',day=due.slice(0,10);
- return {...c,r,mine,job,wait:!!pend,day,late:!!day&&day<followDate(0),s:r?.s||null,P:r?.P||null,kind:r?.kind||'fora'};
+ const r=mine?jnRow(c.id,all,queue,held):null,own=mine?jnCards()[c.id]:null,set=wait?.date?wait:job?.st!=='erro'&&job?.date?job:null,due=set?set.date+(set.time?' '+set.time:''):(own?own.pend[0]?.due:c.due)||'',day=due.slice(0,10);
+ return {...c,r,mine,job,wait:!!pend,due,day,late:ifPast(due,ifNow()),s:r?.s||null,P:r?.P||null,kind:r?.kind||'fora'};
 }
 const ifCtx=()=>({all:cadAll(),queue:jnJobs(),held:jnHeld()});
 // Um retrato por desenho, com os cards do funil.
@@ -10405,13 +10410,13 @@ function ifFind(k,snap,p){
 }
 const ifTagText=c=>c.tags===null||c.tags===undefined?'':c.tags.length?'tag '+c.tags.map(t=>sanTagCatalog[t]||'nº '+t).join(', '):'sem tag';
 const ifMyTag=()=>SAN_OWNER_TAG[ME_ID];
-const ifByDay=(a,b)=>(a.day||'9')<(b.day||'9')?-1:(a.day||'9')>(b.day||'9')?1:+b.id-+a.id;
+const ifByDay=(a,b)=>(a.due||'9')<(b.due||'9')?-1:(a.due||'9')>(b.due||'9')?1:+b.id-+a.id;
 const ifByCad=(a,b)=>(a.s?.next||'').localeCompare(b.s?.next||'')||(b.s?.n||0)-(a.s?.n||0)||+b.id-+a.id;
 function ifMatch(c){
  const f=ifV.f,q=fold(ifV.q),today=followDate(0);
  if(q)return fold(c.nome+' '+(c.sub||'')+' '+c.id).includes(q);
  return (!f.dono||(f.dono==='livre'?!c.ownerId:c.ownerId===f.dono))&&(!f.tag||(c.tags!=null&&(f.tag==='nenhuma'?!c.tags.length:f.tag==='sem'?!c.tags.includes(ifMyTag()):c.tags.includes(f.tag))))&&(!f.etapa||c.stageId===f.etapa)&&
-  (!f.comp||(f.comp==='atrasado'?c.late:f.comp==='sem'?!c.day:f.comp==='hoje'?c.day===today:c.day>today))&&(!f.tempo?.ids||f.tempo.ids.has(c.id));
+  (!f.comp||(f.comp==='atrasado'?c.late:f.comp==='sem'?!c.day:f.comp==='hoje'?c.day===today&&!c.late:c.day>today))&&(!f.tempo?.ids||f.tempo.ids.has(c.id));
 }
 const ifFresh=c=>c.p==='2'&&c.mine&&c.kind==='fora'&&!c.s&&!c.day&&c.tags!=null&&!c.tags.length&&!c.job&&!c.wait;
 // Sugestão de perdido: terminou todas as tentativas, ou passou das tentativas e dos dias escolhidos em Ajustes.
@@ -10570,6 +10575,8 @@ async function ifMsgRead(s,c){
  s.loading=false;ifSheetSoon(s);
 }
 // ---------- Abas ----------
+// Compromissos de hoje que ainda vão vencer, fora da cadência: a cadência já mostra os dela no alto de Hoje.
+const ifAhead=l=>l.filter(c=>c.mine&&(!c.s||c.s.st!=='ativa')&&!c.job&&!c.wait&&!c.late&&c.day===followDate(0)).sort(ifByDay);
 function ifHoje(m){
  const snap=ifSnap(),all=[...snap.values()],mine=all.filter(c=>c.mine),free=c=>!c.job&&!c.wait,due=mine.filter(c=>c.kind==='hoje'&&free(c)).sort(ifByCad),next=due[0];
  const issue=ifIssue();if(issue)el('p',issue,m,'note');
@@ -10588,10 +10595,11 @@ function ifHoje(m){
   if(driveBusy)el('p',renewProgress.textContent||renewNote.textContent,m,'mut');
  }
  el('h2','Para resolver',m);
- const fora=c=>!c.s||c.s.st!=='ativa',late=mine.filter(c=>fora(c)&&c.late&&free(c)),none=mine.filter(c=>fora(c)&&c.kind!=='lendo'&&!c.day&&free(c)&&!ifFresh(c)),noTag=mine.filter(c=>ifMyTag()&&c.tags!=null&&!c.tags.includes(ifMyTag())&&free(c)&&!ifFresh(c)),end=mine.filter(ifHopeless),gone=all.filter(c=>IF_LEFT.includes(c.ownerId)&&free(c)),check=ifChecks();
+ const fora=c=>!c.s||c.s.st!=='ativa',late=mine.filter(c=>fora(c)&&c.late&&free(c)),soon=ifAhead(mine),none=mine.filter(c=>fora(c)&&c.kind!=='lendo'&&!c.day&&free(c)&&!ifFresh(c)),noTag=mine.filter(c=>ifMyTag()&&c.tags!=null&&!c.tags.includes(ifMyTag())&&free(c)&&!ifFresh(c)),end=mine.filter(ifHopeless),gone=all.filter(c=>IF_LEFT.includes(c.ownerId)&&free(c)),check=ifChecks();
  let n=0;const task=(q,a,b,does,go,cls='')=>{if(!q)return;n++;const r=ifB(m,'',go,'row');el('strong',String(q),r,'num '+cls);const t=el('span',undefined,r,'nm');el('strong',q===1?a:b,t);el('small',does,t);el('span','›',r,'go1');};
  const ids=l=>l.map(c=>c.id),mark=(l,open)=>()=>{ifClear();ifMark(ids(l),true);ifV.lent=new Set(ids(l));open();};
  task(late.length,'compromisso atrasado','compromissos atrasados','Escolher a nova data de todos',mark(late,()=>ifOpen({k:'reagendar',ids:ids(late)})),'late');
+ task(soon.length,'compromisso de hoje','compromissos de hoje','Ainda não venceram. Ver os horários',()=>ifOpen({k:'agenda'}));
  task(none.length,'cliente sem compromisso','clientes sem compromisso','Pôr na cadência',mark(none,()=>ifStart(ids(none))));
  task(noTag.length,'cliente sem a sua tag','clientes sem a sua tag','Colocar a tag em todos',mark(noTag,()=>ifOpen({k:'tag',ids:ids(noTag),pick:{tag:'sync'}})));
  task(end.length,'cliente sem retorno','clientes sem retorno','Já fizeram as tentativas. Conferir e marcar como perdidos',mark(end,()=>ifOpen({k:'perdido',ids:ids(end),pick:{motivo:'4'}})));
@@ -10602,9 +10610,9 @@ function ifHoje(m){
 }
 function ifRow(m,c,more=''){
  const r=el('div',undefined,m,'row tight');ifTick(r,c);const b=ifB(r,'',()=>ifOpen({k:'cliente',ids:[c.id]}),'nm','n'+c.id);el('strong',c.nome,b);el('small',ifBusyText(c)||[ifWho(c.ownerId),c.stage,ifTagText(c)].filter(Boolean).join(', '),b,c.job?.st==='erro'?'late':'');if(more)el('small',more,b);
- el('span',ifWhen(c.day),r,'when'+(c.late?' late':''));
+ el('span',ifWhen(c.due),r,'when'+(c.late?' late':''));
 }
-const IF_COMP={atrasado:'Atrasado',hoje:'Hoje',sem:'Sem compromisso',dia:'Nos próximos dias'};
+const IF_COMP={atrasado:'Atrasado',hoje:'Hoje, ainda não venceu',sem:'Sem compromisso',dia:'Nos próximos dias'};
 function ifFilterText(k){
  const f=ifV.f;return k==='dono'?f.dono?f.dono==='livre'?'Sem responsável':ifWho(f.dono):'De todos':k==='tag'?f.tag?{nenhuma:'Sem tag',sem:'Sem a minha tag'}[f.tag]||'Tag '+(sanTagCatalog[f.tag]||f.tag):'Tag':k==='etapa'?f.etapa?ifStages().find(s=>s.id===f.etapa)?.name||'Etapa':'Etapa':k==='comp'?IF_COMP[f.comp]||'Compromisso':
   f.tempo?(f.tempo.kind==='etapa'?'Na etapa ':'No funil ')+(f.tempo.max==null?'há '+f.tempo.days+' dias ou mais':'de '+f.tempo.days+' a '+f.tempo.max+' dias'):'Tempo';
@@ -10651,7 +10659,7 @@ function ifCadencia(m){
  const list=L[ifV.cad].sort(ifV.cad==='fora'?ifByDay:ifByCad),h=el('div',undefined,m,'hd line');el('strong',ifS(list.length,'cliente','clientes'),h);ifMarkAll(h,list);
  for(const c of list.slice(0,ifV.limit)){
   const r=el('div',undefined,m,'cad'),t=el('div',undefined,r,'row0');ifTick(t,c);const b=ifB(t,'',()=>ifOpen({k:'cliente',ids:[c.id]}),'nm','n'+c.id);el('strong',c.nome,b);el('small',ifBusyText(c)||(c.kind==='fora'?c.stage||'Fora da cadência':ifStep(c)),b,c.job?.st==='erro'?'late':'');
-  const day=c.kind==='fora'?c.day:c.kind==='conv'?'':c.s.next;if(c.kind!=='conv')el('span',ifWhen(day),t,'when'+(day&&day<followDate(0)?' late':''));
+  const day=c.kind==='fora'?c.due:c.kind==='conv'?'':c.s.next;if(c.kind!=='conv')el('span',ifWhen(day),t,'when'+(ifPast(day,ifNow())?' late':''));
   if(c.kind!=='fora')ifBarDots(r,c);
   const off=!!c.job||c.wait,g=el('div',undefined,r,'two'),x=(n,fn,id)=>{const y=ifB(g,n,fn,'sec',id+c.id);y.disabled=off;};
   if(c.kind==='hoje'||c.kind==='prox'){x('Não respondeu',()=>ifAct([c.id],'nao'),'x');x('Respondeu',()=>ifAct([c.id],'resp'),'y');}
@@ -10763,7 +10771,7 @@ const msgJoin=l=>l.length>1?l.slice(0,-1).join(', ')+' e '+l.at(-1):l.join('');
 const IF_SHEETS={
  cliente(x,s){
   const c=ifFind(s.ids[0]),h=c.s?.hist||[];
-  x.head(c.nome,['Card nº '+c.id,ifWho(c.ownerId),c.stage,ifTagText(c),c.valor,ifWhen(c.day)].filter(Boolean).join(', ')+'.');
+  x.head(c.nome,['Card nº '+c.id,ifWho(c.ownerId),c.stage,ifTagText(c),c.valor,ifWhen(c.due)].filter(Boolean).join(', ')+'.');
   if(c.mine)el('p',ifStep(c)+(c.s&&c.s.next&&c.kind!=='conv'&&c.kind!=='fora'?', '+ifWhen(c.s.next).toLowerCase():'')+'.'+(h.length?' Já feitas em '+h.map(dm).join(', ')+'.':''),x.box);
   if(ifBusyText(c))el('p',ifBusyText(c)+'.',x.box,'note');
   else{const w=c.mine?jnBlock(c.r):'';if(w)el('p','Este card '+w+'.',x.box,'note');}
@@ -10830,7 +10838,7 @@ const IF_SHEETS={
   x.group('Motivo',PL_REASONS,p.motivo,k=>{p.motivo=k;});
   let b;const ready=()=>ok.length>0&&!!name&&(p.motivo!=='9'||(p.outro||'').trim().length>2),sync=()=>{b.disabled=!ready();b.className='go red'+(b.disabled?' off':'');b.textContent=!ok.length?'Nenhum cliente na lista':!name?'Escolha o motivo':!ready()?'Descreva o motivo':'Marcar '+ifS(ok.length,'cliente','clientes')+' como '+(ok.length===1?'perdido':'perdidos');};
   if(p.motivo==='9')x.input('Qual motivo?','text',p.outro||'',v=>{p.outro=v;sync();});
-  const l=el('div',undefined,x.box,'grp'),max=s.all?ok.length:30;for(const c of ok.slice(0,max)){const r=el('div',undefined,l,'row');const n=el('span',undefined,r,'nm');el('strong',c.nome,n);el('small',[ifWho(c.ownerId),c.stage,ifWhen(c.day)].filter(Boolean).join(', '),n);ifB(r,'Tirar',()=>{s.ids=s.ids.filter(k=>k!==c.id);ifMarks().delete(c.id);try{syncBoardMarks();}catch{}ifSheet();},'back');}
+  const l=el('div',undefined,x.box,'grp'),max=s.all?ok.length:30;for(const c of ok.slice(0,max)){const r=el('div',undefined,l,'row');const n=el('span',undefined,r,'nm');el('strong',c.nome,n);el('small',[ifWho(c.ownerId),c.stage,ifWhen(c.due)].filter(Boolean).join(', '),n);ifB(r,'Tirar',()=>{s.ids=s.ids.filter(k=>k!==c.id);ifMarks().delete(c.id);try{syncBoardMarks();}catch{}ifSheet();},'back');}
   if(ok.length>max)ifB(l,'Ver todos os '+ok.length,()=>{s.all=true;ifSheet();});
   // Do filtro Duplicados: avisa quando não sobraria nenhum card do cliente.
   if(ifDupOn()){const k=new Set(ok.map(c=>c.id));for(const g of dupNow())if(g.cards.every(c=>k.has(c.id)))el('p','Atenção: todos os cards de '+g.cards[0].nome+' estão na lista. Não ficaria nenhum aberto.',x.box,'note');}
@@ -10867,6 +10875,11 @@ const IF_SHEETS={
    if(!s.own)s.body=bad?'':make();area.value=s.body;area.parentElement.hidden=bad;b.disabled=bad;b.className='go'+(bad?' off':'');
   }
   sync();
+ },
+ agenda(x){
+  const l=ifAhead([...ifSnap().values()]);x.head('Compromissos de hoje',l.length?'Quando passar da hora, o cliente vai sozinho para compromissos atrasados.':'Nenhum compromisso de hoje para vencer.');
+  for(const c of l)ifB(x.row(c.nome,[c.due.slice(11),c.stage].filter(Boolean).join(', ')),'Abrir card',()=>ifOpenCard(c.id,c.p));
+  x.go('Pronto',true,ifCloseSheet);
  },
  conferir(x,s){
   const l=ifChecks(),js=l.filter(e=>e.job).map(e=>e.job.jid);x.head('Para conferir',l.length?'Veja o card no CRM antes de repetir.':'Nada para conferir.');
@@ -11054,12 +11067,12 @@ function ifCardDraw(){
   ifCard={id:ctx.r.id,p:ctx.p,host,sh,sig:'',box:el('div',undefined,sh,'k')};ifNames.set(ctx.r.id,ctx.r.name);
   ifEnsure(ctx.r.id,ctx.p).catch(e=>{if(ifCard?.id===ctx.r.id){ifCard.error=e.message;ifCardDraw();}});
  }
- ifLooseSet(ctx.r.id,ctx.p);const c=ifFind(ctx.r.id,null,ctx.p),bt=window.crm360CenterState?.bootstrap,owner=ifOwnerNow?.k===ctx.r.id&&ifOwnerNow.boot===bt?ifOwnerNow.owner:id(bt?.opportunity?.owner_id),who=owner||c.ownerId,sig=JSON.stringify([c.s,c.kind,c.day,c.tags,who,ifBusyText(c),c.unread,ifCard.error,jnRead.running]);
+ ifLooseSet(ctx.r.id,ctx.p);const c=ifFind(ctx.r.id,null,ctx.p),bt=window.crm360CenterState?.bootstrap,owner=ifOwnerNow?.k===ctx.r.id&&ifOwnerNow.boot===bt?ifOwnerNow.owner:id(bt?.opportunity?.owner_id),who=owner||c.ownerId,sig=JSON.stringify([c.s,c.kind,c.due,c.late,c.tags,who,ifBusyText(c),c.unread,ifCard.error,jnRead.running]);
  if(ifCard.sig===sig)return;ifCard.sig=sig;const b=ifCard.box;b.replaceChildren();c.p=ctx.p;
  const alert=(t,l,opt)=>{const a=el('div',undefined,b,'al');el('span',t,a);ifB(a,l,()=>ifSend([{...c,nome:ctx.r.name,ownerId:who}],()=>({how:'dados',opt}),l==='Assumir'?'agora é seu'+(ifMyTag()?', com a sua tag':''):'tag '+sanTagCatalog[ifMyTag()]));};
  if(who&&who!==ME_ID&&!c.job&&!c.wait)alert('Este card é de '+ifWho(who)+'.','Assumir',{owner:ME_ID,tag:ifMyTag()?'sync':''});
  else if(c.mine&&ifMyTag()&&c.tags&&!c.tags.includes(ifMyTag())&&!c.job&&!c.wait)alert('Este card está sem a sua tag.','Pôr a tag',{owner:'',tag:'sync'});
- const t=el('div',undefined,b,'top');el('strong',ifBusyText(c)||(c.unread?ifCard.error?'Não consegui ler este card':who&&who!==ME_ID?'Card de outra pessoa':'Lendo a cadência deste card…':ifStep(c)),t);const day=c.s&&!['conv','fora'].includes(c.kind)?c.s.next:c.day;if(!c.unread&&!c.noDue&&c.kind!=='conv')el('span',ifWhen(day),t,day&&day<followDate(0)?'late':'');
+ const t=el('div',undefined,b,'top');el('strong',ifBusyText(c)||(c.unread?ifCard.error?'Não consegui ler este card':who&&who!==ME_ID?'Card de outra pessoa':'Lendo a cadência deste card…':ifStep(c)),t);const day=c.s&&!['conv','fora'].includes(c.kind)?c.s.next:c.due;if(!c.unread&&!c.noDue&&c.kind!=='conv')el('span',ifWhen(day),t,ifPast(day,ifNow())?'late':'');
  const r=el('div',undefined,t,'push');ifB(r,'Conferir ganho',async()=>{const ctx=quickContext();ifOpen({k:'ganho',ids:[ctx.r.id]});const s=ifV.sheet;try{s.pv=await wonPreview(ctx);}catch(e){s.pv={ok:false,text:e.message};}if(ifV.sheet===s)ifSheet();});
  ifB(r,'Preparar venda',()=>{const ctx=quickContext(),h=ctx&&one(quickSelector,ctx.d)?.querySelector('.sphubs-result');if(!h)throw Error('O card ainda está carregando. Tente de novo.');const before=msg.textContent;openSale(ctx,h);if(msg.textContent!==before)ifSay(msg.textContent);});
  if(c.s&&c.P&&['hoje','prox','fim'].includes(c.kind))ifBarDots(b,c);
@@ -11072,15 +11085,15 @@ function ifSwitch(mode){
  if(ifUI){ifCloseSheet();ifUI.host.hidden=true;}ifCardDraw();ifClear();if(boardMode){boardMode=false;try{syncBoardMarks();}catch{}}
  if(body.hidden)toggle.click();
 }
-let ifPipe='',ifDrawerOn=false,ifToday=followDate(0); // ifPipe = funil do Kanban visto por último: a janela só acompanha quando ele muda
+let ifPipe='',ifDrawerOn=false,ifClock=ifNow(); // ifPipe = funil do Kanban visto por último: a janela só acompanha quando ele muda
 function ifTickNow(){
  if(!ifOn()||!ifUI||document.hidden||ifV.press)return;
  const p=activePipeline(),d=drawer(),bt=window.crm360CenterState?.bootstrap;
  // Todo card que a pessoa abre chega com os dados do momento: a janela aproveita.
  if(bt&&bt!==ifTakeBoot){ifTakeBoot=bt;const k=id(bt.opportunity?.id??bt.opportunity?.opportunity_id);ifTake(bt,jnShownAt.get(k)||0).catch(e=>fault('interface','card','aberto','operacional',e,{recoverable:true}));}
  if(p!==ifPipe){ifPipe=p;if(DEFAULTS[p])ifFunil(p);}
- // Virou o dia com a janela aberta: Hoje, atrasados e botões de data mudam na hora, não na próxima leitura.
- if(ifToday!==followDate(0)){ifToday=followDate(0);ifDraw();}
+ // Virou o dia, ou passou da hora de um compromisso: a tela muda na hora, não na próxima leitura. Confere uma vez por minuto.
+ const at=ifNow();if(at!==ifClock){const was=ifClock;ifClock=at;if(was.slice(0,10)!==at.slice(0,10)||[...ifSnap().values()].some(c=>c.late&&!ifPast(c.due,was))){ifDraw();if(ifV.sheet?.k==='agenda')ifSheet();}}
  // Seleção no Kanban sempre ligada, sem botão de ativar.
  if(DEFAULTS[p]&&one('#crm360-kanban-board')&&(!boardMode||boardPid!==p)&&!scanning&&!busy){if(ifV.p===p)for(const k of ifOwnMarks)boardSelection.add(k);ifOwnMarks.clear();boardMode=true;boardPid=p;try{syncBoardMarks();}catch{}}
  if(!!d!==ifDrawerOn){
